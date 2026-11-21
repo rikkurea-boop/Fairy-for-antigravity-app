@@ -478,11 +478,11 @@ const USER_SPEECH_FILTER_RE = new RegExp(
   '(\\?\\s*$|' +
   B_L + '(?:' +
     'giúp\\s+tôi|cho\\s+tôi|của\\s+tôi|của\\s+mình|ý\\s+tôi|nhưng\\s+mà|nếu\\s+mà|với\\s+cả|à\\s+trước|trước\\s+tôi|sao\\s+tôi|tại\\s+sao|' +
-    'gửi\\s+bạn|gửi\\s+cho\\s+bạn|hãy\\s+kiểm\\s+tra|cho\\s+thấy\\s+(?:fairy|ferry)|ferry\\s+vẫn|khá\\s+là\\s+ngắt|kiểu\\s+nó\\s+bị|' +
-    'tôi\\s+(?:muốn|thấy|cảm\\s+giác|nghĩ|chỉ\\s+hỏi|đã\\s+chọn|đồng\\s+ý|vẫn\\s+(?:chưa|không|thấy)|đang\\s+(?:nghĩ|thử|test|thắc\\s+mắc|bị|xài)|không\\s+(?:thấy|nghĩ|nghe|hiểu)|có\\s+gửi|vừa\\s+gửi|chỉ\\s+cần|nhớ\\s+là|bảo\\s+là|cam\\s+kết|test\\s+thử|xác\\s+nhận|đưa\\s+đường\\s+dẫn|kiểm\\s+tra)|' +
-    'vậy\\s+để\\s+tôi|chúng\\s+ta\\s+chỉ\\s+chỉnh\\s+sửa|bao\\s+giờ\\s+tôi\\s+bảo|' +
-    'bạn\\s+(?:thử|hãy|làm|xóa|tìm|kiểm\\s+tra|đã\\s+tìm|đã\\s+có|tiến\\s+hành|update)|' +
-    'fairy\\s+(?:nó|bị|chưa|còn|mới\\s+chỉ|vừa\\s+mới|nãy|vẫn\\s+(?:bị|không|chưa|đang\\s+bị))|' +
+    'gửi\\s+bạn|gửi\\s+cho\\s+bạn|hãy\\s+kiểm\\s+tra|cho\\s+thấy\\s+(?:fairy|ferry)|ferry\\s+vẫn|khá\\s+là\\s+ngắt|kiểu\\s+nó\\s+bị|những\\s+bước\\s+để\\s+triển\\s+khai|' +
+    'tôi\\s+(?:muốn|thấy|cảm\\s+giác|nghĩ|chỉ\\s+hỏi|đã\\s+chọn|đồng\\s+ý|vẫn\\s+(?:chưa|không|thấy)|đang\\s+(?:nghĩ|thử|test|thắc\\s+mắc|bị|xài)|không\\s+(?:thấy|nghĩ|nghe|hiểu)|có\\s+gửi|vừa\\s+gửi|chỉ\\s+cần|nhớ\\s+là|bảo\\s+là|cam\\s+kết|test\\s+thử|xác\\s+nhận|đưa\\s+đường\\s+dẫn|kiểm\\s+tra|hỏi\\s+một\\s+cái)|' +
+    'vậy\\s+để\\s+tôi|chúng\\s+ta\\s+chỉ\\s+chỉnh\\s+sửa|bao\\s+giờ\\s+tôi\\s+bảo|vậy\\s+tức\\s+là|vậy\\s+hãy|' +
+    'bạn\\s+(?:thử|hãy|làm|xóa|tìm|kiểm\\s+tra|đã\\s+tìm|đã\\s+có|tiến\\s+hành|update|chưa\\s+update|mở\\s+cho\\s+tôi)|' +
+    'fairy\\s+(?:nó|bị|chưa|còn|mới\\s+chỉ|vừa\\s+mới|nãy|vẫn\\s+(?:bị|không|chưa|đang\\s+bị)|thi\\s+thoảng)|' +
     'dùng\\s+trực\\s+tiếp\\s+trên|cửa\\s+sổ\\s+tab|pop-?up\\s+xin\\s+quyền|bản\\s+backup\\s+đúng\\s+không|thêm\\s+cái|với\\s+cái|' +
     'được\\s+không|đúng\\s+không|phải\\s+không|có\\s+thể\\s+dùng\\s+cái\\s+này\\s+không|nhé|nhỉ|thì\\s+mới' +
   ')' + B_R + ')',
@@ -491,19 +491,21 @@ const USER_SPEECH_FILTER_RE = new RegExp(
 const AI_SPEECH_FILTER_RE = new RegExp(
   B_L + '(?:' +
     'ngài|master|ting~|khẳng\\s+định|đề\\s+xuất|kiến\\s+nghị|cảnh\\s+báo|ghi\\s+nhận|đính\\s+chính|tỷ\\s+lệ\\s+thành\\s+công|' +
-    'tôi\\s+(?:sẽ|đang|đã|hiểu|rất\\s+vui|ghi\\s+nhận|tìm\\s+thấy|không\\s+thể|không\\s+hỗ\\s+trợ|cần|đề\\s+xuất|dự\\s+định|khuyến\\s+nghị|can\\s+thiệp|cũng|chưa|chỉ\\s+xóa|giữ|hạ|giữ\\s+nguyên|vừa)|' +
-    'để\\s+(?:tôi|fairy|giúp|giấu|xử\\s+lý|đổi|ưu\\s+tiên|đảm\\s+bảo|giữ|bỏ|chặn|kiểm\\s+tra|giải\\s+quyết|ghi\\s+đè|bảo\\s+vệ|thực\\s+hiện)|' +
-    'chính\\s+xác|chắc\\s+chắn\\s+rồi|đúng\\s+vậy|hoàn\\s+tất|hiện\\s+trạng|kết\\s+luận|tóm\\s+tắt|' +
-    'hệ\\s+thống\\s+(?:đã|hiện|sẽ|này|h\\.?d\\.?d)|luồng\\s+ipc|đường\\s+ống|việc\\s+(?:giữ|tạo|đổi|tra\\s+cứu|tắt\\s+tiếng|chuyển)|' +
+    'tôi\\s+(?:sẽ|đang|đã|xác\\s+nhận\\s+(?:chưa|không)|hiểu|rất\\s+vui|ghi\\s+nhận|tìm\\s+thấy|thấy|không\\s+thể|không\\s+hỗ\\s+trợ|cần|đề\\s+xuất|dự\\s+định|khuyến\\s+nghị|can\\s+thiệp|cũng|chưa|chỉ\\s+xóa|giữ|hạ|giữ\\s+nguyên|vừa)|' +
+    'fairy\\s+(?:sẽ|đã|đang|khuyến\\s+nghị|vẫn)|' +
+    'để\\s+(?:tôi|fairy|giúp|giấu|xử\\s+lý|đổi|ưu\\s+tiên|đảm\\s+bảo|giữ|bỏ|chặn|kiểm\\s+tra|giải\\s+quyết|ghi\\s+đè|bảo\\s+vệ|thực\\s+hiện|đạt|có|nắm\\s+bắt|tối\\s+ưu|tích\\s+hợp|triển\\s+khai|chuyển|lưu\\s+trữ|mở)|' +
+    'chính\\s+xác|chắc\\s+chắn\\s+rồi|đúng\\s+vậy|chưa\\s+đâu|ngắn\\s+gọn\\s+là|hoàn\\s+tất|hiện\\s+trạng|kết\\s+luận|tóm\\s+tắt|' +
+    'hệ\\s+thống\\s+(?:đã|hiện|sẽ|này|h\\.?d\\.?d|vừa|chưa)|luồng\\s+ipc|đường\\s+ống|quy\\s+trình\\s+này|tư\\s+duy\\s+hàng\\s+đầu|động\\s+cơ\\s+thực\\s+thi|hai\\s+bản\\s+nằm|đẩy\\s+lên\\s+nhánh|bản\\s+mới\\s+chạy|' +
+    'việc\\s+(?:giữ|tạo|đổi|tra\\s+cứu|tắt\\s+tiếng|chuyển|đóng\\s+gói)|' +
     'toàn\\s+bộ\\s+(?:dự\\s+án|cấu\\s+hình|luồng|đường\\s+ống|mã\\s+nguồn|commit|nội\\s+dung|tệp)|' +
-    'mọi\\s+(?:thứ|tính\\s+năng|chỉ\\s+số|thay\\s+đổi|dữ\\s+liệu)|' +
-    'kho\\s+(?:cũ|mới|lưu\\s+trữ)|bản\\s+(?:dự\\s+phòng|fork|public)|phương\\s+án\\s+(?:một|hai)|thứ\\s+(?:nhất|hai|ba)|' +
-    'smoke\\s+test|trên\\s+card|cơ\\s+chế|với\\s+cấu\\s+hình|bạn\\s+hoàn\\s+toàn\\s+có\\s+thể|không\\s+(?:thể\\s+can\\s+thiệp|phải\\s+lọc)|' +
-    "i'll|i\\s+will|let\\s+me|checking" +
+    'mọi\\s+(?:thứ|tính\\s+năng|chỉ\\s+số|thay\\s+đổi|dữ\\s+liệu|cấu\\s+hình)|' +
+    'kho\\s+(?:cũ|mới|lưu\\s+trữ|tổng\\s+hợp)|bản\\s+(?:dự\\s+phòng|fork|public)|phương\\s+án\\s+(?:một|hai)|thứ\\s+(?:nhất|hai|ba)|' +
+    'smoke\\s+test|trên\\s+card|cơ\\s+chế|với\\s+cấu\\s+hình|bạn\\s+(?:hoàn\\s+toàn\\s+có\\s+thể|có\\s+thể\\s+sử\\s+dụng\\s+các\\s+công\\s+cụ)|không\\s+(?:thể\\s+can\\s+thiệp|phải\\s+lọc)|' +
+    "i'll|tôi'll|i\\s+will|let\\s+me|checking" +
   ')' + B_R,
   'i'
 );
-const MASTER_ADDRESS_RE = new RegExp(B_L + '(?:ngài|master)' + B_R, 'i');
+const MASTER_ADDRESS_RE = new RegExp(B_L + '(?:ngài|master|khẳng\\s+định|ghi\\s+nhận\\s+dữ\\s+liệu|chưa\\s+đâu,\\s+hệ\\s+thống|tôi\\s+thấy\\s+thông\\s+báo|để\\s+tôi\\s+kiểm\\s+tra)' + B_R, 'i');
 
 function normalizeSpeechKey(text) {
   return String(text || '')
@@ -811,7 +813,11 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
     const isRunning = Boolean(startedAtMs > 0 && !stoppedAtMs && now - Math.max(startedAtMs, lastVoiceTime, st.mtimeMs) < 120000);
     const isRecentLine = Boolean(lastVoiceText) && lastVoiceTime > 0 && now - lastVoiceTime < 25000 && !voiceSessionEnded;
 
+    const fileBase = String(filePath).split(/[\\/]/).pop() || '';
+    const fileConvId = fileBase.endsWith('.json') ? fileBase.slice(0, -5) : '';
+
     return {
+      voiceConvId: fileConvId,
       voiceActive: isRunning || isRecentLine,
       voiceSessionEnded,
       lastVoiceText,
@@ -829,23 +835,28 @@ function readLatestVoiceChatState(convId, now = Date.now()) {
   const MAX_VOICE_AGE_MS = 10 * 60 * 1000;
   try {
     if (!existsSync(VOICE_CHATS_DIR)) {
-      return { voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+      return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
     }
+    let exact = null;
     if (convId && CONV_ID_RE.test(convId)) {
-      const exact = parseVoiceChatFile(join(VOICE_CHATS_DIR, `${convId}.json`), now, MAX_VOICE_AGE_MS);
-      if (exact) return exact;
+      exact = parseVoiceChatFile(join(VOICE_CHATS_DIR, `${convId}.json`), now, MAX_VOICE_AGE_MS);
     }
-    let best = null;
+    let best = exact;
+    let bestStamp = exact ? Math.max(Number(exact.lastVoiceTime) || 0, Number(exact.mtimeMs) || 0) : 0;
     for (const file of readdirSync(VOICE_CHATS_DIR)) {
       if (!file.endsWith('.json')) continue;
+      if (exact && file === `${convId}.json`) continue;
       const parsed = parseVoiceChatFile(join(VOICE_CHATS_DIR, file), now, MAX_VOICE_AGE_MS);
-      if (parsed && (!best || parsed.mtimeMs > best.mtimeMs)) {
+      if (!parsed) continue;
+      const stamp = Math.max(Number(parsed.lastVoiceTime) || 0, Number(parsed.mtimeMs) || 0);
+      if (!best || stamp > bestStamp + 500) {
         best = parsed;
+        bestStamp = stamp;
       }
     }
-    return best || { voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+    return best || { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
   } catch {
-    return { voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+    return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
   }
 }
 
@@ -1239,6 +1250,7 @@ function discoverSidecarPort() {
 
     return {
       conversationId: entry.conversationId || '',
+      voiceConvId: voiceChat.voiceConvId || entry.conversationId || '',
       mood: analysis.mood,
       emotionMood: analysis.emotionMood,
       dialogueQuip: analysis.dialogueQuip,
@@ -1369,7 +1381,7 @@ function pushStateToRenderer() {
   const b = snap.butler || {};
   const tu = b.tokenUsage || {};
   const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.aiBrand || ''}`;
-  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
+  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
   mainWin.webContents.send('fairy:state', snap);
@@ -2076,7 +2088,7 @@ let vcDebounceTimer = null;
 let stopDebounceTimer = null;
 
 const spokenVoiceKeys = new Set();
-const spokenVoiceNorms = new Set();
+const spokenVoiceNorms = new Map();
 
 function markSpokenVoiceKey(key) {
   if (!key) return;
@@ -2087,22 +2099,23 @@ function markSpokenVoiceKey(key) {
   }
 }
 
-function markSpokenVoiceNorm(text) {
+function markSpokenVoiceNorm(text, now = Date.now()) {
   const norm = normalizeSpeechKey(text);
   if (!norm || norm.length < 4) return;
-  spokenVoiceNorms.add(norm);
+  spokenVoiceNorms.set(norm, now);
   if (spokenVoiceNorms.size > 150) {
-    const oldest = spokenVoiceNorms.values().next().value;
+    const oldest = spokenVoiceNorms.keys().next().value;
     if (oldest !== undefined) spokenVoiceNorms.delete(oldest);
   }
 }
 
-function isAlreadySpokenNorm(norm) {
+function isAlreadySpokenNorm(norm, now = Date.now()) {
   if (!norm) return false;
-  if (spokenVoiceNorms.has(norm)) return true;
+  const exactTs = spokenVoiceNorms.get(norm);
+  if (exactTs !== undefined && now - exactTs < 75_000) return true;
   if (norm.length >= 14) {
-    for (const prev of spokenVoiceNorms) {
-      if (prev.length >= 14 && (prev.includes(norm) || prev.startsWith(norm))) {
+    for (const [prev, ts] of spokenVoiceNorms.entries()) {
+      if (now - ts < 35_000 && prev.length >= 14 && (prev.includes(norm) || prev.startsWith(norm))) {
         return true;
       }
     }
@@ -2111,7 +2124,8 @@ function isAlreadySpokenNorm(norm) {
   if (curWords.length >= 5) {
     const curSet = new Set(curWords);
     const curHead = curWords.slice(0, 3);
-    for (const prev of spokenVoiceNorms) {
+    for (const [prev, ts] of spokenVoiceNorms.entries()) {
+      if (now - ts >= 28_000) continue;
       const prevWords = prev.split(' ').filter(Boolean);
       if (prevWords.length < 5) continue;
       const prevSet = new Set(prevWords);
@@ -2337,8 +2351,9 @@ function getVcCandidate(snap) {
   const text = cleanTextForSpeech(snap.lastVoiceText, 680);
   if (!text) return { key: '', text: '', rawText: '' };
   const stamp = snap.lastVoiceTime || snap.updatedAt || '';
+  const vcId = snap.voiceConvId || snap.conversationId;
   return {
-    key: `vc:${snap.conversationId}:${stamp}:${text.slice(0, 80)}`,
+    key: `vc:${vcId}:${stamp}:${text.slice(0, 80)}`,
     text,
     rawText: snap.lastVoiceText,
   };
@@ -2379,20 +2394,22 @@ function dispatchVoiceCandidate(cand, st) {
 }
 
 function scheduleSpeechFromSnapshot(snap) {
-  if (!snap || !snap.conversationId) return;
+  if (!snap || (!snap.conversationId && !snap.voiceConvId)) return;
   const voiceInit = getVoiceCandidate(snap);
   const vcInit = getVcCandidate(snap);
   const stopInit = getStopCandidate(snap);
-  const convState = getConvSpokenState(snap.conversationId);
+  const convState = getConvSpokenState(snap.conversationId || snap.voiceConvId);
+  const vcState = getConvSpokenState(snap.voiceConvId || snap.conversationId);
 
   if (!ttsBaselineReady) {
     ttsBaselineReady = true;
     convState.lastVoiceKey = voiceInit.key;
     markSpokenVoiceKey(voiceInit.key);
-    convState.lastVcKey = vcInit.key;
+    vcState.lastVcKey = vcInit.key;
     markSpokenVoiceKey(vcInit.key);
     convState.lastStopKey = stopInit.key;
     convState.lastText = voiceInit.text || vcInit.text || stopInit.text || '';
+    vcState.lastText = convState.lastText;
     markSpokenVoiceNorm(voiceInit.text);
     markSpokenVoiceNorm(voiceInit.rawText);
     markSpokenVoiceNorm(vcInit.text);
@@ -2421,14 +2438,15 @@ function scheduleSpeechFromSnapshot(snap) {
     }
   }
 
-  // Luồng 2: Đối chiếu voice_chats/*.json (ROLE_VOICE xác thực 100% AI, phát bù mọi câu UIA lỡ bỏ sót)
-  if (vcInit.key && vcInit.key !== convState.lastVcKey && !spokenVoiceKeys.has(vcInit.key)) {
-    convState.lastVcKey = vcInit.key;
+  // Luồng 2: Đối chiếu voice_chats/*.json (ROLE_VOICE xác thực 100% AI, phát bù mọi câu UIA lỡ bỏ sót kể cả ở cuộc hội thoại mới chưa chạy hook)
+  if (vcInit.key && vcInit.key !== vcState.lastVcKey && !spokenVoiceKeys.has(vcInit.key)) {
+    vcState.lastVcKey = vcInit.key;
     clearTimeout(vcDebounceTimer);
     const capturedVc = { ...vcInit };
+    const capturedVcState = vcState;
     vcDebounceTimer = setTimeout(() => {
       vcDebounceTimer = null;
-      dispatchVoiceCandidate(capturedVc, convState);
+      dispatchVoiceCandidate(capturedVc, capturedVcState);
     }, 160);
   }
 
