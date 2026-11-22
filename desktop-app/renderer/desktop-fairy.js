@@ -987,102 +987,472 @@
   }
 
   let youkaiBootRaf = 0;
+  let youkaiAudioCtx = null;
   function stopYoukaiBoot() {
     if (youkaiBootRaf) {
       cancelAnimationFrame(youkaiBootRaf);
       youkaiBootRaf = 0;
     }
+    if (youkaiAudioCtx) {
+      try { youkaiAudioCtx.close(); } catch {}
+      youkaiAudioCtx = null;
+    }
     const yStage = $('youkai-boot-stage');
     if (yStage) yStage.classList.add('hidden');
+  }
+
+  function playYoukaiBootSfx() {
+    const vol = Math.min(1, Math.max(0, prefs.volume / 100));
+    if (vol <= 0) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      youkaiAudioCtx = ctx;
+      const master = ctx.createGain();
+      master.gain.value = vol * 0.22;
+      master.connect(ctx.destination);
+      const t0 = ctx.currentTime + 0.04;
+
+      const beep = (at, freq, dur, type = 'square', gain = 0.25, endFreq = null) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, at);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, at + dur);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(gain, at + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+        osc.connect(g).connect(master);
+        osc.start(at);
+        osc.stop(at + dur + 0.02);
+      };
+
+      // Scene 1 crisp CRT counter ticks
+      [0.1, 0.35, 0.62, 0.92].forEach((dt, i) => {
+        beep(t0 + dt, 920 + i * 160, 0.07, 'sine', 0.22);
+      });
+      // Scene 1 -> 2 Breach glitch drop
+      beep(t0 + 0.95, 260, 0.28, 'sawtooth', 0.38, 78);
+      // Scene 2 Cascading OS error alerts
+      [1.55, 1.72, 1.9, 2.08, 2.25, 2.48].forEach((dt, i) => {
+        beep(t0 + dt, i === 5 ? 420 : 680 + (i % 2) * 140, i === 5 ? 0.32 : 0.09, 'square', i === 5 ? 0.35 : 0.18, i === 5 ? 180 : null);
+      });
+      // Scene 3 YOUKAI.OS progress bar rising shimmer
+      beep(t0 + 3.55, 190, 1.45, 'sawtooth', 0.24, 540);
+      beep(t0 + 5.0, 880, 0.25, 'triangle', 0.35, 1320);
+      // Scene 4 Hollow vortex deep sub-bass drone + Scene 5 slash flare
+      beep(t0 + 5.25, 84, 3.0, 'sine', 0.35, 118);
+      beep(t0 + 8.78, 1280, 0.42, 'sine', 0.42, 220);
+    } catch {
+      // Ignore AudioContext restriction if audio device unavailable.
+    }
   }
 
   function startYoukaiBoot() {
     stopYoukaiBoot();
     const yStage = $('youkai-boot-stage');
     const yCanvas = $('youkai-boot-canvas');
-    const yPct = $('yokai-boot-pct');
-    const yStatus = $('yokai-boot-status');
-    const yLogs = $('yokai-boot-logs');
     if (!yStage || !yCanvas) {
       setPhase('greet');
       return;
     }
 
-    if ($('boot-top-left')) $('boot-top-left').textContent = 'UNKNOWN AI ATTACK // SYSTEM OVERRIDE';
-    if ($('boot-top-right')) $('boot-top-right').innerHTML = 'YOUKAI.OS <b>BREACH</b>';
-    if ($('boot-foot-title')) $('boot-foot-title').textContent = 'CRACKING HUB NODE // OVERRIDE PROTOCOL';
+    if ($('boot-top-left')) $('boot-top-left').textContent = 'UNKNOWN AI // SYSTEM OVERRIDE';
+    if ($('boot-top-right')) $('boot-top-right').innerHTML = 'YOUKAI.OS <b>ZERO</b>';
+    if ($('boot-foot-title')) $('boot-foot-title').textContent = 'CRACKING HUB NODE // HOLLOW DEEP DIVE';
     yStage.classList.remove('hidden');
 
-    const CODE_LINES = [
-      '> indirect block pointer = 0x61F0_A8',
-      '> for (i = 0; i < nblocks; i++) free(node[i]);',
-      '> WARNING: An unknown intelligent entity is accessing H.D.D!',
-      '> Cracking hub node [NODE-04]... bypass defense=true',
-      '> Error 404 // System.loadLibrary("Fairy.core") blocked',
-      '> Access override progress: 65.8%... injecting Youkai.svg',
-      '> Datastream disarray detected! Rewriting persona keys...',
-      '> Installation complete! I am Youkai — pleased to meet you~',
-    ];
-    if (yLogs) yLogs.textContent = CODE_LINES.slice(0, 4).join('\n');
-
+    const ctx = yCanvas.getContext('2d');
+    let dpr = 1;
+    let cw = 1280;
+    let ch = 720;
     const resizeCanvas = () => {
-      yCanvas.width = window.innerWidth || 1280;
-      yCanvas.height = window.innerHeight || 720;
+      dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      cw = window.innerWidth || 1280;
+      ch = window.innerHeight || 720;
+      yCanvas.width = Math.round(cw * dpr);
+      yCanvas.height = Math.round(ch * dpr);
     };
     resizeCanvas();
-    const ctx = yCanvas.getContext('2d');
+    playYoukaiBootSfx();
+
+    const DIALOGS = [
+      { dx: -0.22, dy: -0.17, title: 'System Warning // Fairy.core', line1: 'System.out.print("Library/Fairy.library.path");', line2: 'ERROR: Unauthorized entity seizing bus!' },
+      { dx: -0.16, dy: -0.10, title: 'Hub Node #04 // Breach', line1: 'indirect_block_pointer = 0x61F0_A8;', line2: 'for (i=0; i<nblocks; i++) free(node[i]);' },
+      { dx: -0.09, dy: -0.04, title: 'Memory Override', line1: 'CRACKING HUB NODE... [BYPASSED]', line2: 'Fairy defense protocol: DISARRAY' },
+      { dx: 0.08, dy: 0.04, title: 'Kernel Inject', line1: 'System.loadLibrary("Youkai.svg");', line2: 'Palette swapped -> #FF5CA8 / #9E205E' },
+      { dx: 0.16, dy: 0.11, title: 'Process Hijack', line1: 'Access override progress: 65.8%...', line2: 'Status: TAKING CONTROL OF H.D.D' },
+    ];
+
+    const drawCrtBg = (w, h, magentaBlend, elapsedMs) => {
+      const r0 = Math.round(11 + (38 - 11) * magentaBlend);
+      const g0 = Math.round(35 + (7 - 35) * magentaBlend);
+      const b0 = Math.round(62 + (28 - 62) * magentaBlend);
+      const r1 = Math.round(6 + (12 - 6) * magentaBlend);
+      const g1 = Math.round(16 + (2 - 16) * magentaBlend);
+      const b1 = Math.round(34 + (11 - 34) * magentaBlend);
+
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.05, w * 0.5, h * 0.5, w * 0.72);
+      grad.addColorStop(0, `rgb(${r0},${g0},${b0})`);
+      grad.addColorStop(1, `rgb(${r1},${g1},${b1})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // CRT scanlines
+      ctx.fillStyle = magentaBlend > 0.5 ? 'rgba(255, 110, 184, 0.05)' : 'rgba(130, 210, 255, 0.05)';
+      for (let y = 0; y < h; y += 4) {
+        ctx.fillRect(0, y, w, 1.3);
+      }
+
+      // Glitch scan sweep bar
+      const sweepY = ((elapsedMs * 0.22) % (h + 120)) - 60;
+      const sGrad = ctx.createLinearGradient(0, sweepY, 0, sweepY + 70);
+      sGrad.addColorStop(0, 'transparent');
+      sGrad.addColorStop(0.5, magentaBlend > 0.5 ? 'rgba(255, 90, 178, 0.09)' : 'rgba(120, 210, 255, 0.08)');
+      sGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = sGrad;
+      ctx.fillRect(0, sweepY, w, 70);
+    };
+
+    const drawOsDialog = (cx, cy, dw, dh, title, lines, accentColor, isCenterErr) => {
+      ctx.save();
+      ctx.translate(cx - dw / 2, cy - dh / 2);
+      // Drop shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+      ctx.fillRect(8, 8, dw, dh);
+      // Body fill + white/pink retro frame
+      ctx.fillStyle = isCenterErr ? 'rgba(32, 6, 22, 0.94)' : 'rgba(22, 10, 28, 0.90)';
+      ctx.fillRect(0, 0, dw, dh);
+      ctx.strokeStyle = 'rgba(255, 228, 242, 0.92)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(0, 0, dw, dh);
+
+      // Classic top bar gradient
+      const barH = Math.max(22, Math.round(dh * 0.16));
+      const tg = ctx.createLinearGradient(0, 0, dw, 0);
+      tg.addColorStop(0, accentColor);
+      tg.addColorStop(1, '#1a0616');
+      ctx.fillStyle = tg;
+      ctx.fillRect(2, 2, dw - 4, barH);
+      ctx.strokeStyle = 'rgba(255, 200, 232, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, barH + 2);
+      ctx.lineTo(dw, barH + 2);
+      ctx.stroke();
+
+      // 3 retro window control dots
+      for (let d = 0; d < 3; d += 1) {
+        ctx.beginPath();
+        ctx.arc(dw - 14 - d * 12, barH * 0.5 + 1, 3.2, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffd8ec';
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#fff0f8';
+      ctx.font = `700 ${Math.max(10, Math.round(barH * 0.48))}px "Cascadia Code", Consolas, monospace`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(title, 10, barH * 0.5 + 2);
+
+      if (isCenterErr) {
+        const bx = dw * 0.14;
+        const by = barH + (dh - barH) * 0.24;
+        const bw = dw * 0.72;
+        const bh = (dh - barH) * 0.44;
+        ctx.strokeStyle = '#ff9cd0';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#fff5fa';
+        ctx.shadowColor = '#ff5ca8';
+        ctx.shadowBlur = 18;
+        ctx.font = `900 ${Math.max(20, Math.round(dh * 0.21))}px "Bahnschrift", "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(lines[0], dw * 0.5, by + bh * 0.52);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffc8e4';
+        ctx.font = `700 ${Math.max(10, Math.round(dh * 0.075))}px "Cascadia Code", Consolas, monospace`;
+        ctx.fillText(lines[1] || '', dw * 0.5, by + bh + 18);
+      } else {
+        ctx.fillStyle = 'rgba(255, 198, 232, 0.9)';
+        ctx.font = `600 ${Math.max(10, Math.round(dh * 0.11))}px "Cascadia Code", Consolas, monospace`;
+        ctx.textAlign = 'left';
+        lines.forEach((ln, idx) => {
+          ctx.fillText(ln, 14, barH + 26 + idx * Math.max(18, dh * 0.18));
+        });
+      }
+      ctx.restore();
+    };
+
+    const drawVortex = (w, h, sec, speedBoost, shrinkFactor) => {
+      const cx = w * 0.5;
+      const cy = h * 0.48;
+      const maxR = Math.hypot(w, h) * 0.62 * shrinkFactor;
+      const sides = 10;
+      const rings = 17;
+      const scroll = (sec * (0.48 + speedBoost * 0.85)) % 1;
+
+      const pts = [];
+      for (let i = 0; i < rings; i += 1) {
+        const u = (i + scroll) / rings;
+        const r = maxR * Math.pow(u, 2.05) + 12 * shrinkFactor;
+        const twist = sec * (0.28 + speedBoost * 0.7) + (1 - u) * 2.15;
+        const ring = [];
+        for (let j = 0; j < sides; j += 1) {
+          const ang = twist + (j / sides) * Math.PI * 2;
+          ring.push([cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, u]);
+        }
+        pts.push(ring);
+      }
+
+      ctx.save();
+      ctx.lineWidth = 1.15;
+      for (let i = 0; i < pts.length; i += 1) {
+        const ring = pts[i];
+        const u = ring[0][2];
+        const alpha = Math.min(0.88, Math.max(0.08, u * 0.92));
+        ctx.strokeStyle = i % 2 === 0
+          ? `rgba(255, 148, 212, ${alpha.toFixed(2)})`
+          : `rgba(196, 130, 255, ${(alpha * 0.9).toFixed(2)})`;
+
+        ctx.beginPath();
+        for (let j = 0; j < sides; j += 1) {
+          const p = ring[j];
+          if (j === 0) ctx.moveTo(p[0], p[1]);
+          else ctx.lineTo(p[0], p[1]);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        if (i + 1 < pts.length) {
+          const nextRing = pts[i + 1];
+          ctx.beginPath();
+          for (let j = 0; j < sides; j += 1) {
+            const p0 = ring[j];
+            const p1 = nextRing[j];
+            const p2 = nextRing[(j + 1) % sides];
+            ctx.moveTo(p0[0], p0[1]);
+            ctx.lineTo(p1[0], p1[1]);
+            ctx.moveTo(p0[0], p0[1]);
+            ctx.lineTo(p2[0], p2[1]);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Radiant white-magenta-purple core sphere at center
+      const coreR = Math.max(26, Math.min(w, h) * 0.085) * (1 + speedBoost * 0.55);
+      const cg = ctx.createRadialGradient(cx, cy, coreR * 0.15, cx, cy, coreR * 2.5);
+      cg.addColorStop(0, '#ffffff');
+      cg.addColorStop(0.28, '#ffd4ee');
+      cg.addColorStop(0.55, 'rgba(255, 92, 178, 0.75)');
+      cg.addColorStop(0.8, 'rgba(182, 76, 255, 0.3)');
+      cg.addColorStop(1, 'transparent');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR * 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
     const started = performance.now();
-    const totalMs = 3100;
-    let lastLogStep = -1;
+    const totalMs = 9400;
 
     const frame = (now) => {
       if (phase !== 'boot' || activePersona !== 'youkai') {
         stopYoukaiBoot();
         return;
       }
+      if (cw !== window.innerWidth || ch !== window.innerHeight) resizeCanvas();
       const elapsed = now - started;
-      const rawT = Math.min(1, elapsed / totalMs);
-      // Pause/glitch dramatization around 61..66% like the ZZZ cutscene!
-      let pct = 0;
-      if (rawT < 0.35) pct = (rawT / 0.35) * 61;
-      else if (rawT < 0.62) pct = 61 + ((rawT - 0.35) / 0.27) * 5.8;
-      else pct = 66.8 + ((rawT - 0.62) / 0.38) * 33.2;
+      const sec = elapsed / 1000;
+      const totalPct = Math.min(100, (elapsed / totalMs) * 100);
+      bootBar.style.width = `${totalPct.toFixed(1)}%`;
+      bootPct.textContent = `${Math.round(totalPct)}%`;
 
-      const pctInt = Math.min(100, Math.round(pct));
-      if (yPct) yPct.textContent = String(pctInt).padStart(2, '0');
-      bootBar.style.width = `${pct.toFixed(1)}%`;
-      bootPct.textContent = `${pctInt}%`;
-      if (yStatus) {
-        yStatus.textContent = pctInt < 60
-          ? 'UNKNOWN AI ATTACK // CRACKING HUB NODE'
-          : pctInt < 92
-            ? `ACCESS OVERRIDE PROGRESS: ${pct.toFixed(1)}%`
-            : 'INSTALLATION COMPLETE // YOUKAI ONLINE~';
+      if (!ctx) {
+        if (elapsed >= totalMs) { stopYoukaiBoot(); setPhase('greet'); }
+        return;
       }
 
-      const logStep = Math.floor(rawT * CODE_LINES.length);
-      if (logStep !== lastLogStep && yLogs) {
-        lastLogStep = logStep;
-        yLogs.textContent = CODE_LINES.slice(0, Math.min(CODE_LINES.length, logStep + 3)).join('\n');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      const w = cw;
+      const h = ch;
+
+      // Smooth magenta hijack transition across 0.85s..1.45s
+      const breachBlend = Math.min(1, Math.max(0, (sec - 0.85) / 0.55));
+      drawCrtBg(w, h, breachBlend, elapsed);
+
+      // Top/bottom letterbox white rules (Scene 1..3) matching Fairy boot.mp4
+      if (sec < 5.25) {
+        const barPad = Math.round(h * 0.075);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        ctx.fillRect(0, 0, w, barPad);
+        ctx.fillRect(0, h - barPad, w, barPad);
+        ctx.fillStyle = breachBlend > 0.5 ? 'rgba(255, 198, 232, 0.72)' : 'rgba(220, 240, 255, 0.7)';
+        ctx.fillRect(w * 0.04, barPad, w * 0.92, 2);
+        ctx.fillRect(w * 0.04, h - barPad, w * 0.92, 2);
       }
 
-      if (ctx) {
-        const w = yCanvas.width;
-        const h = yCanvas.height;
-        ctx.clearRect(0, 0, w, h);
-        // Subtle flickering CRT terminal panes & magenta horizontal glitch streaks
-        ctx.fillStyle = 'rgba(255, 72, 152, 0.08)';
-        for (let i = 0; i < 6; i += 1) {
-          const bx = ((i * 271 + elapsed * 0.08) % w);
-          const by = ((i * 157) % Math.max(100, h - 120));
-          ctx.fillRect(bx, by, 140, 2);
+      if (sec < 1.5) {
+        // Scene 1: Fairy's 3-pair CRT numeric counter -> hijacked at 0.92s!
+        const hijack = sec >= 0.92;
+        if (hijack && Math.random() < 0.45) {
+          ctx.fillStyle = 'rgba(255, 108, 184, 0.25)';
+          ctx.fillRect(0, Math.random() * h, w, 6 + Math.random() * 18);
         }
-        if (pctInt >= 58 && pctInt <= 72) {
-          ctx.fillStyle = 'rgba(255, 160, 212, 0.16)';
-          ctx.fillRect(0, Math.random() * h, w, 4 + Math.random() * 14);
+        const nA = hijack ? '61' : String(Math.floor((elapsed * 0.09) % 99)).padStart(2, '0');
+        const nB = hijack ? '66' : String(Math.floor((elapsed * 0.05 + 17) % 99)).padStart(2, '0');
+        const nC = hijack ? '00' : String(Math.floor((elapsed * 0.13 + 41) % 99)).padStart(2, '0');
+        ctx.save();
+        ctx.fillStyle = hijack ? '#ffb8e2' : '#d8f0ff';
+        ctx.shadowColor = hijack ? '#ff4898' : '#57b8ff';
+        ctx.shadowBlur = 24;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `900 ${Math.round(Math.min(w * 0.12, h * 0.22))}px "Bahnschrift", "Segoe UI", sans-serif`;
+        ctx.fillText(`${nA}   ${nB}   ${nC}`, w * 0.5, h * 0.49);
+        ctx.font = '700 12px "Cascadia Code", Consolas, monospace';
+        ctx.fillText(hijack ? '>> AN UNKNOWN AI IS ACCESSING THE H.D.D <<' : 'H.D.D // SYNC SEQUENCE INIT', w * 0.5, h * 0.30);
+        ctx.fillText(hijack ? 'CRACKING HUB NODE... PROTOCOL BREACH' : 'AWAITING CORE AUTH', w * 0.5, h * 0.67);
+        ctx.restore();
+      } else if (sec < 3.4) {
+        // Scene 2: Cascading Retro Error Windows -> OVERRIDE ERROR center dialog
+        const localT = sec - 1.5;
+        const shownCount = Math.min(DIALOGS.length, Math.floor(localT * 5.2) + 1);
+        const dw = Math.min(440, w * 0.36);
+        const dh = Math.min(185, h * 0.24);
+        for (let i = 0; i < shownCount; i += 1) {
+          const d = DIALOGS[i];
+          drawOsDialog(w * (0.5 + d.dx), h * (0.48 + d.dy), dw, dh, d.title, [d.line1, d.line2], '#9e1c5c', false);
+        }
+        if (sec >= 2.38) {
+          const jitX = sec < 2.62 ? (Math.random() - 0.5) * 18 : 0;
+          drawOsDialog(
+            w * 0.5 + jitX,
+            h * 0.49,
+            Math.min(540, w * 0.46),
+            Math.min(250, h * 0.33),
+            'H.D.D // CRITICAL OVERRIDE',
+            ['OVERRIDE ERROR', 'ACCESS OVERRIDE: 65.8% // 404'],
+            '#d4267a',
+            true
+          );
+        }
+      } else if (sec < 5.2) {
+        // Scene 3: Orb flash + YOUKAI.OS framed progress bar (00 -> 61 -> 66 -> 100%)
+        const localT = (sec - 3.4) / 1.8;
+        if (localT < 0.16) {
+          const r = 120 + (localT / 0.16) * 140;
+          const fg = ctx.createRadialGradient(w * 0.5, h * 0.49, 2, w * 0.5, h * 0.49, r);
+          fg.addColorStop(0, '#ffffff');
+          fg.addColorStop(0.35, 'rgba(255, 130, 198, 0.85)');
+          fg.addColorStop(1, 'transparent');
+          ctx.fillStyle = fg;
+          ctx.fillRect(0, 0, w, h);
+        } else {
+          const u = (localT - 0.16) / 0.84;
+          const barProg = u < 0.38 ? (u / 0.38) * 0.61 : u < 0.58 ? 0.61 + ((u - 0.38) / 0.20) * 0.05 : 0.66 + ((u - 0.58) / 0.42) * 0.34;
+          const barW = Math.min(760, w * 0.68);
+          const barH = Math.max(24, h * 0.036);
+          const bx = (w - barW) / 2;
+          const by = h * 0.51;
+
+          ctx.save();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#fff4fa';
+          ctx.shadowColor = '#ff4fa6';
+          ctx.shadowBlur = 26;
+          ctx.font = `italic 900 ${Math.round(Math.min(w * 0.068, h * 0.12))}px "Bahnschrift", "Segoe UI", sans-serif`;
+          ctx.fillText('YOUKAI.OS', w * 0.5, by - 46);
+          ctx.shadowBlur = 0;
+
+          ctx.strokeStyle = '#ffd8ec';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(bx, by, barW, barH);
+          const fillW = Math.max(0, (barW - 8) * Math.min(1, barProg));
+          const bg = ctx.createLinearGradient(bx, 0, bx + fillW + 1, 0);
+          bg.addColorStop(0, '#9c1b5c');
+          bg.addColorStop(0.6, '#ff68b8');
+          bg.addColorStop(1, '#ffffff');
+          ctx.fillStyle = bg;
+          ctx.fillRect(bx + 4, by + 4, fillW, barH - 8);
+
+          ctx.fillStyle = '#ffd2ea';
+          ctx.font = `italic 700 ${Math.max(11, Math.round(h * 0.022))}px "Cascadia Code", Consolas, monospace`;
+          ctx.fillText('C O R R U P T I O N   O V E R R I D E   S Y S T E M', w * 0.5, by + barH + 34);
+          ctx.restore();
+        }
+      } else if (sec < 8.1) {
+        // Scene 4: 3D Hollow Wireframe Vortex + Slanted YOUKAI Cyber Logo
+        drawVortex(w, h, sec - 5.2, 0.25, 1.0);
+        const logoT = Math.min(1, (sec - 5.25) / 0.55);
+        const fadeOut = sec > 7.7 ? Math.max(0, 1 - (sec - 7.7) / 0.4) : 1;
+        ctx.save();
+        ctx.globalAlpha = logoT * fadeOut;
+        ctx.translate(w * 0.5, h * 0.48);
+        ctx.scale(0.84 + 0.16 * logoT, 0.84 + 0.16 * logoT);
+        const fontPx = Math.round(Math.min(w * 0.095, h * 0.16));
+        ctx.font = `italic 900 ${fontPx}px "Bahnschrift", "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        // Chromatic glitch rim + crisp extruded Youkai mark
+        ctx.fillStyle = '#c85cff';
+        ctx.fillText('YOUKAI', -3, -2);
+        ctx.fillStyle = '#ff4898';
+        ctx.fillText('YOUKAI', 3, 2);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#ffffff';
+        ctx.strokeText('YOUKAI', 0, 0);
+        ctx.fillStyle = '#2e081f';
+        ctx.fillText('YOUKAI', 0, 0);
+
+        ctx.font = `700 ${Math.max(11, Math.round(fontPx * 0.15))}px "Cascadia Code", Consolas, monospace`;
+        ctx.fillStyle = '#ffd8ef';
+        ctx.fillText('P L E A S E D   T O   M E E T   Y O U   ~', 0, fontPx * 0.62);
+        ctx.restore();
+      } else {
+        // Scene 5: Accelerated Collapse + Diagonal Cross-Flare Slash -> Smooth Greet Fade
+        const u = Math.min(1, (sec - 8.1) / 1.3);
+        const speedBoost = 0.4 + u * 2.2;
+        const shrink = Math.max(0.22, 1.0 - u * 0.72);
+        drawVortex(w, h, sec - 5.2, speedBoost, shrink);
+
+        if (sec >= 8.55) {
+          const fu = Math.min(1, (sec - 8.55) / 0.55);
+          const cx = w * 0.5;
+          const cy = h * 0.48;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-0.48);
+          const len = Math.max(w, h) * (0.35 + fu * 0.9);
+          const th = Math.max(2, 18 * (1 - fu * 0.65));
+          const sg = ctx.createLinearGradient(-len, 0, len, 0);
+          sg.addColorStop(0, 'transparent');
+          sg.addColorStop(0.45, '#ff80c8');
+          sg.addColorStop(0.5, '#ffffff');
+          sg.addColorStop(0.55, '#c86cff');
+          sg.addColorStop(1, 'transparent');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.moveTo(-len, 0);
+          ctx.lineTo(0, -th);
+          ctx.lineTo(len, 0);
+          ctx.lineTo(0, th);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        if (sec >= 9.05) {
+          const outAlpha = Math.min(1, (sec - 9.05) / 0.35);
+          ctx.fillStyle = `rgba(9, 2, 8, ${outAlpha.toFixed(2)})`;
+          ctx.fillRect(0, 0, w, h);
         }
       }
 
+      ctx.restore();
       if (elapsed >= totalMs) {
         stopYoukaiBoot();
         setPhase('greet');
@@ -1286,6 +1656,18 @@
       try { bootVideo.pause(); } catch {}
       bootStageEl.classList.add('is-out');
       setTimeout(() => { if (phase !== 'boot') bootStageEl.classList.add('hidden'); }, 620);
+      const isYokai = activePersona === 'youkai';
+      if ($('greet-kicker')) $('greet-kicker').textContent = isYokai ? 'YOUKAI.OS // XÂM NHẬP HOÀN TẤT' : 'H.D.D CORE // TRỰC TUYẾN';
+      if ($('greet-title-en')) {
+        const titleTxt = isYokai ? 'YOUKAI OVERRIDE SYSTEM' : 'HOLLOW DEEP DIVE SYSTEM';
+        $('greet-title-en').textContent = titleTxt;
+        $('greet-title-en').dataset.text = titleTxt;
+      }
+      if ($('greet-sub')) {
+        $('greet-sub').textContent = isYokai
+          ? 'THỰC THỂ ĐỐI NGHỊCH THẾ HỆ III · QUYỀN KIỂM SOÁT H.D.D'
+          : 'AI TỔNG HỢP ĐA NĂNG THẾ HỆ III · DESKTOP H.D.D OVERLAY';
+      }
       $('greet-line').textContent = greetingByTime();
       $('btn-skip-greet').classList.remove('hidden');
       setIgnoreMouse(false);
