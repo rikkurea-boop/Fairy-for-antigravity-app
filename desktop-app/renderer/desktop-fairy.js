@@ -991,11 +991,19 @@
   let youkaiBootRaf = 0;
   let youkaiAudioCtx = null;
   let youkaiBootRunId = 0;
+  let youkaiBootVoiceAudio = null;
   function stopYoukaiBoot() {
     youkaiBootRunId += 1;
     if (youkaiBootRaf) {
       cancelAnimationFrame(youkaiBootRaf);
       youkaiBootRaf = 0;
+    }
+    if (youkaiBootVoiceAudio) {
+      try {
+        youkaiBootVoiceAudio.pause();
+        youkaiBootVoiceAudio.currentTime = 0;
+      } catch {}
+      youkaiBootVoiceAudio = null;
     }
     if (youkaiAudioCtx) {
       try { youkaiAudioCtx.close(); } catch {}
@@ -1037,19 +1045,48 @@
         osc.stop(now + delay + dur + 0.02);
       };
 
+      const fireNoiseBurst = (durSec, bandFreq, gainPeak) => {
+        const len = Math.max(256, Math.floor(ac.sampleRate * durSec));
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i += 1) {
+          data[i] = (Math.random() * 2 - 1) * (1 - (i / len) * 0.35);
+        }
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filt = ac.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(bandFreq, now);
+        filt.Q.setValueAtTime(1.5, now);
+        const g = ac.createGain();
+        g.gain.setValueAtTime(vol * gainPeak, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+        src.connect(filt).connect(g).connect(ac.destination);
+        src.start(now);
+        src.stop(now + durSec + 0.01);
+      };
+
       if (kind === 'code') {
         if (value === 0) {
-          fireTone('sine', 78, 54, 2.35, 0.11);
+          fireTone('sawtooth', 62, 40, 2.45, 0.13);
+          fireTone('sine', 124, 52, 2.2, 0.08);
         }
-        const f = 540 + ((value * 173) % 860);
-        fireTone('square', f, f * 0.92, 0.042, 0.036);
+        const f = 460 + ((value * 211) % 1040);
+        fireTone('sawtooth', f, f * 0.85, 0.036, 0.044);
+        fireTone('square', f * 1.48, f * 1.2, 0.025, 0.022, 0.008);
+      } else if (kind === 'static-hit') {
+        fireNoiseBurst(0.09, 1250 + (value % 5) * 280, 0.22);
+        fireTone('sawtooth', 165, 58, 0.095, 0.14);
+        fireTone('square', 920 + (value % 3) * 210, 190, 0.055, 0.075, 0.015);
       } else if (kind === 'glitch') {
+        fireNoiseBurst(0.075, 1600, 0.16);
         fireTone('sawtooth', 310, 88, 0.16, 0.15);
         fireTone('square', 720, 140, 0.11, 0.08, 0.03);
       } else if (kind === 'tick') {
+        const duck = youkaiBootVoiceAudio && !youkaiBootVoiceAudio.paused && !youkaiBootVoiceAudio.ended ? 0.36 : 1;
         const baseF = 640 + Math.min(620, value * 5.8);
-        fireTone('sine', baseF, baseF * 1.03, 0.06, 0.07);
-        fireTone('triangle', baseF * 1.5, baseF * 1.5, 0.04, 0.03, 0.01);
+        fireTone('sine', baseF, baseF * 1.03, 0.06, 0.07 * duck);
+        fireTone('triangle', baseF * 1.5, baseF * 1.5, 0.04, 0.03 * duck, 0.01);
       } else if (kind === 'climax') {
         fireTone('sawtooth', 220, 1180, 0.48, 0.16);
         fireTone('sine', 1320, 190, 0.55, 0.22, 0.42);
@@ -1074,6 +1111,11 @@
     sceneCanvas.width = 760;
     sceneCanvas.height = 314;
     const sctx = sceneCanvas.getContext('2d');
+
+    const glitchTmpCanvas = document.createElement('canvas');
+    glitchTmpCanvas.width = 760;
+    glitchTmpCanvas.height = 314;
+    const gctx = glitchTmpCanvas.getContext('2d');
 
     // Offscreen 260x260 buffer for vertical odometer digit reel + 3D spherical bulge distortion
     const digitCanvas = document.createElement('canvas');
@@ -1100,11 +1142,44 @@
       sh = Math.min(440, Math.max(220, Math.round(cH * 0.62)));
       sceneCanvas.width = sw;
       sceneCanvas.height = sh;
+      glitchTmpCanvas.width = sw;
+      glitchTmpCanvas.height = sh;
     };
     resizeCanvas();
 
     // Pre-cue Fairy's boot.webm to 0.18s (right at opening CRT horizontal slit) while paused so Stage 1 has zero black frame hang
     try { videoEl.currentTime = 0.18; } catch {}
+
+    // Pure two-tone Black & Youkai Red static noise texture for dangerous retro-CRT Stage 0
+    const redStaticCanvas = document.createElement('canvas');
+    redStaticCanvas.width = 256;
+    redStaticCanvas.height = 128;
+    const rStaticCtx = redStaticCanvas.getContext('2d');
+    if (rStaticCtx) {
+      rStaticCtx.fillStyle = '#020001';
+      rStaticCtx.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 650; i += 1) {
+        const rx = (i * 151 + 19) % 256;
+        const ry = (i * 89 + 7) % 128;
+        const rw = 4 + ((i * 23) % 34);
+        const rh = 1 + (i % 3);
+        const pick = i % 5;
+        rStaticCtx.fillStyle = pick === 0
+          ? 'rgba(255, 20, 84, 0.55)'
+          : pick === 1
+            ? 'rgba(184, 0, 50, 0.48)'
+            : pick === 2
+              ? 'rgba(255, 66, 122, 0.38)'
+              : 'rgba(2, 0, 1, 0.72)';
+        rStaticCtx.fillRect(rx, ry, rw, rh);
+        if (rx + rw > 256) rStaticCtx.fillRect(rx - 256, ry, rw, rh);
+      }
+      for (let b = 0; b < 10; b += 1) {
+        const sy = (b * 13 + 3) % 128;
+        rStaticCtx.fillStyle = b % 2 === 0 ? 'rgba(255, 16, 76, 0.22)' : 'rgba(2, 0, 1, 0.55)';
+        rStaticCtx.fillRect(0, sy, 256, 2);
+      }
+    }
 
     // Offscreen 512x256 horizontal analog VHS/CRT streak texture matching macro_backdrop streaks
     const vhsStreakCanvas = document.createElement('canvas');
@@ -1144,46 +1219,43 @@
     };
 
     const SAFE_SEEK_BURST_S = 6.24;
-    const T_BAR_CUTOFF_S = 4.38;
+    const T_BAR_CUTOFF_S = 4.32;
     const HACK_DURATION_MS = 2650;
     const ORB_DURATION_MS = 4800;
     const FLARE_DURATION_MS = 260;
 
-    // Combined Fairy exact OS window code + ZZZ Youkai Linux kernel hijack code
+    // Dangerous Crimson/Black CRT Kernel Intrusion + ZZZ group_info exploit code
     const FAIRY_OS_WINDOW_CODE = [
-      'Error loading operating system ...',
-      'Static{',
-      '  System.out.print("Library(Fairy.library.path)");',
-      '  System.out.print("\\n GetProperty \\n");',
-      '  System.loadLibrary("AudioProcessingAgent");',
-      '}',
-      '// H.D.D BUS LOCK -> OVERRIDE [0x61F0_A8]',
+      '!! CRITICAL_BREACH :: ROOT_HIJACK [0x61F0_A8] !!',
+      'UNAUTHORIZED_ACCESS -> KERNEL_OVERRIDE_ACTIVE',
+      'FIREWALL_DESTROYED // FAIRY_DAEMON_KILLED',
+      '/* export the group_info to a user-space array */',
       'struct group_info *groups_alloc(int gidsetsize) {',
       '  nblocks = (gidsetsize + NGROUPS_PER_BLOCK - 1);',
       '  group_info = kmalloc(sizeof(*group_info), GFP_USER);',
-      '  if (!group_info) return NULL;',
-      '  for (i = 0; i < nblocks; i++) {',
-      '    b = (void *)__get_free_page(GFP_USER);',
-      '    if (!b) goto out_undo_partial_alloc;',
-      '    group_info->blocks[i] = b;',
-      '  }',
+      '  if (group_info->blocks[i] = b) return -ENOMEM;',
+      '  groups_to_user(gid_t __user *grouplist, ...);',
+      '  if (!b) goto out_undo_partial_alloc;',
       'out_undo_partial_alloc:',
       '  while (--i >= 0) free_page(blocks[i]);',
-      '>> CRACKING HUB NODE... [YOUKAI.OS]',
+      '404 // UNKNOWN_ENTITY_DETECTED :: YOUKAI.OS',
+      'MEMORY_DUMP_OVERFLOW -> SYSTEM_COMPROMISED',
+      'Error loading operating system // BOOT_HIJACKED',
+      'System.loadLibrary("AudioProcessingAgent") -> BLOCKED',
+      '>> INJECTING PAYLOAD_YOUKAI_V3 [FORCE_MOUNT] <<',
     ];
 
-    // Cascading Retro-CRT OS windows blanketing 100% of screen in Stage 0 (directly echoing Fairy's windows!)
+    // Cascading Black & Youkai-Red dangerous CRT terminal windows blanketing Stage 0
     const CODE_WINDOWS = [
-      { x: -0.02, y: -0.04, w: 0.38, h: 0.56, spd: 2.2, off: 0, title: 'NODE_01 // H.D.D KERNEL' },
-      { x: 0.31, y: -0.03, w: 0.39, h: 0.54, spd: 2.8, off: 5, title: 'AUDIO_AGENT // HOOK' },
-      { x: 0.65, y: -0.04, w: 0.38, h: 0.57, spd: 2.4, off: 9, title: '404 // UNKNOWN_AI' },
-      { x: -0.02, y: 0.48, w: 0.37, h: 0.56, spd: 2.6, off: 13, title: 'MEM_ALLOC // GFP_USER' },
-      { x: 0.33, y: 0.46, w: 0.36, h: 0.58, spd: 3.1, off: 2, title: 'CRACKING HUB NODE...' },
-      { x: 0.66, y: 0.47, w: 0.36, h: 0.57, spd: 2.5, off: 7, title: 'PTR_OVERRIDE // 0x61F0' },
-      // Foreground hero overlapping CRT OS windows (exact match to Fairy's window aesthetic!)
-      { x: 0.05, y: 0.14, w: 0.41, h: 0.55, spd: 3.6, off: 1, title: 'Error loading operating system ...', hero: true },
-      { x: 0.52, y: 0.22, w: 0.44, h: 0.58, spd: 4.0, off: 8, title: 'YOUKAI.OS // PAYLOAD', hero: true },
-      { x: 0.21, y: 0.08, w: 0.58, h: 0.78, spd: 4.4, off: 0, title: 'Static { Library(Fairy.library.path) }', centerHero: true },
+      { x: -0.02, y: -0.04, w: 0.38, h: 0.56, spd: 2.2, off: 0, title: 'CRITICAL // KERNEL_HIJACK' },
+      { x: 0.31, y: -0.03, w: 0.39, h: 0.54, spd: 2.8, off: 5, title: 'FAIRY.SYS // TERMINATED' },
+      { x: 0.65, y: -0.04, w: 0.38, h: 0.57, spd: 2.4, off: 9, title: 'ERR 404 // UNKNOWN_ENTITY' },
+      { x: -0.02, y: 0.48, w: 0.37, h: 0.56, spd: 2.6, off: 13, title: 'ENOMEM // BUFFER_OVERFLOW' },
+      { x: 0.33, y: 0.46, w: 0.36, h: 0.58, spd: 3.1, off: 2, title: 'ROOT_OVERRIDE // [0x61F0]' },
+      { x: 0.66, y: 0.47, w: 0.36, h: 0.57, spd: 2.5, off: 7, title: 'BREACH // FORCE_UNMOUNT' },
+      { x: 0.05, y: 0.14, w: 0.41, h: 0.55, spd: 3.6, off: 1, title: 'ALERT // SYSTEM COMPROMISED', hero: true },
+      { x: 0.52, y: 0.22, w: 0.44, h: 0.58, spd: 4.0, off: 8, title: 'YOUKAI.OS // PAYLOAD INJECT', hero: true },
+      { x: 0.21, y: 0.08, w: 0.58, h: 0.78, spd: 4.4, off: 0, title: 'FATAL // H.D.D ACCESS VIOLATION', centerHero: true },
     ];
 
     const SMOKE_PUFFS = [
@@ -1209,11 +1281,13 @@
     let displayLiquidPct = 0;
     let waveSplash = 0;
     let lastCodeTick = -1;
+    let lastStaticGlitchIdx = -1;
     let codeBassPlayed = false;
     let climaxSfxPlayed = false;
     let glitch63Played = false;
     let syncBlink1Played = false;
     let syncBlink2Played = false;
+    let bootVoiceTriggered = false;
     let videoPreStarted = false;
     let seekIssued = false;
     const rippleWaves = [];
@@ -1223,9 +1297,10 @@
         try { videoEl.currentTime = targetTime; } catch {}
       }
       const vol = Math.min(1, Math.max(0, prefs.volume / 100));
+      const allowAudio = targetTime < 4.10 || targetTime >= 6.10;
       try {
-        videoEl.volume = vol;
-        videoEl.muted = vol === 0;
+        videoEl.volume = allowAudio ? vol : 0;
+        videoEl.muted = !allowAudio || vol === 0;
       } catch {}
       const p = videoEl.play();
       if (p && typeof p.catch === 'function') {
@@ -1251,8 +1326,12 @@
       }
     };
 
-    // 7-layer old-CRT television compositor matching macro_counter / macro_error / macro_backdrop pixel traits
-    const compositeCrtTelevision = (vx, cyTop, vw, cH, nowMs, overexposure = 0, masterAlpha = 1) => {
+    // 7-layer old-CRT television compositor supporting two-tone Black & Youkai-Red danger mode & dark orb rim
+    const compositeCrtTelevision = (vx, cyTop, vw, cH, nowMs, overexposure = 0, masterAlpha = 1, opts = {}) => {
+      const twoToneRed = Boolean(opts && opts.twoToneRed);
+      const jitterX = Number(opts && opts.jitterX) || 0;
+      const jitterY = Number(opts && opts.jitterY) || 0;
+
       ctx.save();
       ctx.beginPath();
       ctx.rect(vx, cyTop, vw, cH);
@@ -1260,52 +1339,66 @@
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
-      // Layer 1: Soft optical CRT defocus (~0.95px blur + milky contrast damping)
+      // Layer 1: Soft optical CRT defocus (sharp high-contrast two-tone red in Stage 0)
       ctx.globalAlpha = masterAlpha;
-      ctx.filter = 'blur(0.95px) contrast(0.94) saturate(0.92)';
-      ctx.drawImage(sceneCanvas, vx, cyTop, vw, cH);
+      ctx.filter = twoToneRed ? 'blur(0.75px) contrast(1.22) saturate(1.18)' : 'blur(0.95px) contrast(0.94) saturate(0.92)';
+      ctx.drawImage(sceneCanvas, vx + jitterX, cyTop + jitterY, vw, cH);
       ctx.filter = 'none';
 
-      // Layer 2: Horizontal phosphor smear echoes (+/- ~5px at 1080p)
+      // Layer 2: Horizontal red phosphor smear echoes (stronger horizontal smear in two-tone CRT mode)
       ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = (0.2 + overexposure * 0.12) * masterAlpha;
-      ctx.filter = 'blur(2.4px)';
-      ctx.drawImage(sceneCanvas, vx + vw * 0.0055, cyTop, vw, cH);
-      ctx.globalAlpha = (0.14 + overexposure * 0.08) * masterAlpha;
-      ctx.drawImage(sceneCanvas, vx - vw * 0.004, cyTop, vw, cH);
+      const smearOffset = twoToneRed ? vw * 0.008 : vw * 0.0055;
+      ctx.globalAlpha = ((twoToneRed ? 0.34 : 0.2) + overexposure * 0.16) * masterAlpha;
+      ctx.filter = twoToneRed ? 'blur(3.2px)' : 'blur(2.4px)';
+      ctx.drawImage(sceneCanvas, vx + jitterX + smearOffset, cyTop + jitterY, vw, cH);
+      ctx.globalAlpha = ((twoToneRed ? 0.24 : 0.14) + overexposure * 0.12) * masterAlpha;
+      ctx.drawImage(sceneCanvas, vx + jitterX - smearOffset * 0.78, cyTop + jitterY, vw, cH);
       ctx.filter = 'none';
 
       // Layer 3: Broad screen halation bloom
-      ctx.globalAlpha = (0.28 + overexposure * 0.24) * masterAlpha;
+      ctx.globalAlpha = ((twoToneRed ? 0.34 : 0.28) + overexposure * 0.24) * masterAlpha;
       ctx.filter = 'blur(10px)';
-      ctx.drawImage(sceneCanvas, vx, cyTop, vw, cH);
+      ctx.drawImage(sceneCanvas, vx + jitterX, cyTop + jitterY, vw, cH);
       ctx.filter = 'none';
 
-      // Layer 4: Milky CRT glass veil + off-center tube reflection from macro_backdrop + slow refresh bar
+      // Layer 4: CRT tube shading (skip pink milky wash in two-tone Black & Red Stage 0)
       ctx.globalAlpha = masterAlpha;
-      ctx.fillStyle = 'rgba(64, 34, 52, 0.24)';
-      ctx.fillRect(vx, cyTop, vw, cH);
+      if (!twoToneRed) {
+        ctx.fillStyle = 'rgba(34, 8, 20, 0.14)';
+        ctx.fillRect(vx, cyTop, vw, cH);
 
-      const glx = vx + vw * 0.34;
-      const gly = cyTop + cH * 0.48;
-      const glGrad = ctx.createRadialGradient(glx, gly, cH * 0.04, glx, gly, cH * 0.62);
-      glGrad.addColorStop(0, 'rgba(170, 134, 156, 0.18)');
-      glGrad.addColorStop(0.55, 'rgba(128, 86, 112, 0.08)');
-      glGrad.addColorStop(1, 'transparent');
-      ctx.fillStyle = glGrad;
-      ctx.fillRect(vx, cyTop, vw, cH);
+        const glx = vx + vw * 0.34;
+        const gly = cyTop + cH * 0.48;
+        const glGrad = ctx.createRadialGradient(glx, gly, cH * 0.04, glx, gly, cH * 0.62);
+        glGrad.addColorStop(0, 'rgba(170, 134, 156, 0.12)');
+        glGrad.addColorStop(0.55, 'rgba(110, 42, 74, 0.06)');
+        glGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = glGrad;
+        ctx.fillRect(vx, cyTop, vw, cH);
+      }
 
-      const barH = cH * 0.18;
-      const rollY = cyTop + ((nowMs * 0.042) % (cH + barH)) - barH;
+      const barH = cH * (twoToneRed ? 0.14 : 0.18);
+      const rollY = cyTop + ((nowMs * (twoToneRed ? 0.095 : 0.042)) % (cH + barH)) - barH;
       const rGrad = ctx.createLinearGradient(0, rollY, 0, rollY + barH);
       rGrad.addColorStop(0, 'transparent');
-      rGrad.addColorStop(0.5, 'rgba(215, 175, 198, 0.075)');
+      rGrad.addColorStop(0.5, twoToneRed ? 'rgba(255, 16, 72, 0.16)' : 'rgba(215, 175, 198, 0.065)');
       rGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = rGrad;
       ctx.fillRect(vx, rollY, vw, barH);
 
-      // Layer 5: Tiled horizontal analog/VHS noise streaks jittered every ~40ms
-      if (vhsStreakCanvas) {
+      // Layer 5: Tiled analog static (pure Black-Red static at 30fps in two-tone Stage 0, else VHS streaks)
+      if (twoToneRed && redStaticCanvas) {
+        const frameBucket = Math.floor(nowMs / 33);
+        const jx = (frameBucket * 131) % 256;
+        const jy = (frameBucket * 59) % 128;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = Math.min(0.95, 0.42 + overexposure * 0.45) * masterAlpha;
+        for (let gy = cyTop - jy; gy < cyTop + cH; gy += 128) {
+          for (let gx = vx - jx; gx < vx + vw; gx += 256) {
+            ctx.drawImage(redStaticCanvas, gx, gy);
+          }
+        }
+      } else if (vhsStreakCanvas) {
         const frameBucket = Math.floor(nowMs / 40);
         const jx = (frameBucket * 113) % 512;
         const jy = (frameBucket * 37) % 256;
@@ -1325,32 +1418,36 @@
         }
       }
 
-      // Layer 6: Bold ~148 thick CRT horizontal scanlines cutting through windows, orb & giant numbers
+      // Layer 6: Bold CRT horizontal scanlines (deep black ~122 lines in two-tone Stage 0!)
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = masterAlpha;
-      const pitch = Math.max(3, cH / 148);
-      const darkH = Math.max(1.5, pitch * 0.48);
-      ctx.fillStyle = `rgba(14, 3, 10, ${(0.44 - overexposure * 0.12).toFixed(2)})`;
+      const pitch = twoToneRed ? Math.max(3.5, cH / 122) : Math.max(3, cH / 148);
+      const darkH = Math.max(1.5, pitch * (twoToneRed ? 0.54 : 0.48));
+      ctx.fillStyle = twoToneRed
+        ? `rgba(0, 0, 0, ${(0.66 - overexposure * 0.08).toFixed(2)})`
+        : `rgba(10, 1, 6, ${(0.48 - overexposure * 0.12).toFixed(2)})`;
       for (let y = cyTop; y < cyTop + cH; y += pitch) {
         ctx.fillRect(vx, y, vw, darkH);
       }
-      ctx.fillStyle = `rgba(255, 224, 240, ${(0.07 + overexposure * 0.06).toFixed(3)})`;
-      for (let y = cyTop + darkH; y < cyTop + cH; y += pitch) {
-        ctx.fillRect(vx, y, vw, 1);
+      if (!twoToneRed) {
+        ctx.fillStyle = `rgba(255, 224, 240, ${(0.06 + overexposure * 0.05).toFixed(3)})`;
+        for (let y = cyTop + darkH; y < cyTop + cH; y += pitch) {
+          ctx.fillRect(vx, y, vw, 1);
+        }
       }
 
-      // Layer 7: Deep plum CRT corner vignette
+      // Layer 7: Deep black-crimson CRT corner vignette
       const vig = ctx.createRadialGradient(
         vx + vw * 0.5,
         cyTop + cH * 0.5,
-        cH * 0.3,
+        cH * 0.28,
         vx + vw * 0.5,
         cyTop + cH * 0.5,
         vw * 0.68
       );
       vig.addColorStop(0, 'transparent');
-      vig.addColorStop(0.68, 'rgba(12, 3, 9, 0.25)');
-      vig.addColorStop(1, 'rgba(6, 1, 5, 0.72)');
+      vig.addColorStop(0.66, twoToneRed ? 'rgba(0, 0, 0, 0.36)' : 'rgba(10, 1, 6, 0.32)');
+      vig.addColorStop(1, twoToneRed ? 'rgba(0, 0, 0, 0.88)' : 'rgba(4, 0, 2, 0.86)');
       ctx.fillStyle = vig;
       ctx.fillRect(vx, cyTop, vw, cH);
 
@@ -1387,62 +1484,78 @@
       targetCtx.restore();
     };
 
-    // Helper rendering Fairy's retro-CRT OS code window filled with dense continuous scrolling crimson/white code
-    const drawFairyStyleCodeWindow = (targetCtx, x, y, w, h, scrollLines, winCfg, elapsedMs, isDimBg = false) => {
+    // Helper rendering Black & Youkai-Red retro-CRT code terminals (dangerous intrusion look!)
+    const drawFairyStyleCodeWindow = (targetCtx, x, y, w, h, scrollLines, winCfg, elapsedMs, isDimBg = false, dangerMode = false) => {
       const titleH = Math.max(12, h * 0.1);
-      const fontPx = Math.max(10, Math.round(winCfg.centerHero ? sh * 0.046 : isDimBg ? sh * 0.03 : sh * 0.036));
-      const lineH = Math.round(fontPx * 1.38);
+      const fontPx = Math.max(10, Math.round(winCfg.centerHero ? sh * 0.046 : isDimBg ? sh * 0.032 : sh * 0.038));
+      const lineH = Math.round(fontPx * 1.36);
 
       targetCtx.save();
-      targetCtx.fillStyle = isDimBg ? 'rgba(24, 5, 14, 0.88)' : 'rgba(38, 8, 22, 0.82)';
+      if (dangerMode) {
+        targetCtx.fillStyle = isDimBg ? 'rgba(6, 0, 2, 0.90)' : 'rgba(4, 0, 2, 0.92)';
+      } else {
+        targetCtx.fillStyle = isDimBg ? 'rgba(24, 5, 14, 0.88)' : 'rgba(38, 8, 22, 0.82)';
+      }
       targetCtx.fillRect(x, y, w, h);
 
-      // Classic Fairy OS header bar shading + 3 white circular window buttons
-      const hdrGrad = targetCtx.createLinearGradient(x, y, x + w, y);
-      hdrGrad.addColorStop(0, isDimBg ? 'rgba(92, 16, 48, 0.72)' : 'rgba(138, 22, 70, 0.88)');
-      hdrGrad.addColorStop(1, isDimBg ? 'rgba(38, 8, 22, 0.72)' : 'rgba(64, 12, 36, 0.85)');
-      targetCtx.fillStyle = hdrGrad;
+      if (dangerMode) {
+        targetCtx.fillStyle = isDimBg ? 'rgba(138, 0, 38, 0.86)' : '#d8003e';
+      } else {
+        const hdrGrad = targetCtx.createLinearGradient(x, y, x + w, y);
+        hdrGrad.addColorStop(0, isDimBg ? 'rgba(92, 16, 48, 0.72)' : 'rgba(138, 22, 70, 0.88)');
+        hdrGrad.addColorStop(1, isDimBg ? 'rgba(38, 8, 22, 0.72)' : 'rgba(64, 12, 36, 0.85)');
+        targetCtx.fillStyle = hdrGrad;
+      }
       targetCtx.fillRect(x, y, w, titleH);
 
-      targetCtx.strokeStyle = isDimBg ? 'rgba(235, 148, 192, 0.42)' : 'rgba(252, 220, 238, 0.85)';
-      targetCtx.lineWidth = isDimBg ? 1.1 : 1.7;
+      targetCtx.strokeStyle = dangerMode
+        ? (isDimBg ? 'rgba(220, 12, 68, 0.72)' : '#ff1454')
+        : (isDimBg ? 'rgba(235, 148, 192, 0.42)' : 'rgba(252, 220, 238, 0.85)');
+      targetCtx.lineWidth = isDimBg ? 1.2 : 1.8;
       targetCtx.strokeRect(x, y, w, h);
       targetCtx.beginPath();
       targetCtx.moveTo(x, y + titleH);
       targetCtx.lineTo(x + w, y + titleH);
       targetCtx.stroke();
 
-      // Title caption inside header bar
-      targetCtx.fillStyle = isDimBg ? 'rgba(245, 176, 212, 0.65)' : '#ffeaf4';
-      targetCtx.font = `700 ${Math.max(8, Math.round(titleH * 0.58))}px "Cascadia Code", Consolas, monospace`;
+      targetCtx.fillStyle = dangerMode ? '#050002' : (isDimBg ? 'rgba(245, 176, 212, 0.65)' : '#ffeaf4');
+      targetCtx.font = `900 ${Math.max(8, Math.round(titleH * 0.6))}px "Cascadia Code", Consolas, monospace`;
       targetCtx.textAlign = 'left';
       targetCtx.textBaseline = 'middle';
       targetCtx.fillText(winCfg.title, x + 8, y + titleH * 0.52);
 
-      // 3 white circular buttons top-right matching boot.webm windows
-      const dotR = Math.max(2, titleH * 0.22);
-      for (let d = 0; d < 3; d += 1) {
-        targetCtx.fillStyle = isDimBg ? 'rgba(248, 212, 232, 0.55)' : '#fff4fa';
-        targetCtx.beginPath();
-        targetCtx.arc(x + w - (dotR * 2.5 + d * dotR * 3.1), y + titleH * 0.5, dotR, 0, Math.PI * 2);
-        targetCtx.fill();
+      if (dangerMode) {
+        const boxSz = Math.max(5, titleH * 0.48);
+        for (let d = 0; d < 3; d += 1) {
+          targetCtx.fillStyle = d === 0 ? '#050002' : '#2e000d';
+          targetCtx.fillRect(x + w - (boxSz * 1.4 + d * boxSz * 1.35), y + (titleH - boxSz) * 0.5, boxSz, boxSz);
+        }
+      } else {
+        const dotR = Math.max(2, titleH * 0.22);
+        for (let d = 0; d < 3; d += 1) {
+          targetCtx.fillStyle = isDimBg ? 'rgba(248, 212, 232, 0.55)' : '#fff4fa';
+          targetCtx.beginPath();
+          targetCtx.arc(x + w - (dotR * 2.5 + d * dotR * 3.1), y + titleH * 0.5, dotR, 0, Math.PI * 2);
+          targetCtx.fill();
+        }
       }
 
-      // Clipped continuous scrolling crimson & burnt-white code interior
       targetCtx.beginPath();
       targetCtx.rect(x + 2, y + titleH + 2, w - 4, h - titleH - 4);
       targetCtx.clip();
 
-      // Occasional 140ms '404' / 'UNKNOWN' crimson monitor alert inside background side windows (matching rec2 background TVs!)
-      const glitchWin = isDimBg && (((Math.floor(elapsedMs / 170) + winCfg.off) % 13) === 0);
+      const glitchSlot = Math.floor(elapsedMs / 135) + winCfg.off;
+      const glitchWin = (dangerMode || isDimBg) && (glitchSlot % (dangerMode ? 9 : 13) === 0);
       if (glitchWin) {
-        targetCtx.fillStyle = 'rgba(196, 18, 72, 0.45)';
+        const invertedRed = dangerMode && ((glitchSlot % 2) === 0);
+        targetCtx.fillStyle = invertedRed ? '#ff0d4f' : (dangerMode ? '#050002' : 'rgba(196, 18, 72, 0.45)');
         targetCtx.fillRect(x, y + titleH, w, h - titleH);
-        targetCtx.fillStyle = '#ffd8ea';
-        targetCtx.font = `900 ${Math.round(h * 0.28)}px "Impact", "Arial Black", sans-serif`;
+        targetCtx.fillStyle = invertedRed ? '#030001' : (dangerMode ? '#ff185a' : '#ffd8ea');
+        targetCtx.font = `900 ${Math.round(h * 0.30)}px "Impact", "Arial Black", sans-serif`;
         targetCtx.textAlign = 'center';
         targetCtx.textBaseline = 'middle';
-        targetCtx.fillText(winCfg.off % 2 === 0 ? '404' : 'UNKNOWN', x + w * 0.5, y + titleH + (h - titleH) * 0.52);
+        const labels = dangerMode ? ['404', 'BREACH', 'HACKED', 'UNKNOWN'] : ['404', 'UNKNOWN'];
+        targetCtx.fillText(labels[(winCfg.off + glitchSlot) % labels.length], x + w * 0.5, y + titleH + (h - titleH) * 0.52);
         targetCtx.restore();
         return;
       }
@@ -1461,9 +1574,23 @@
         const ly = y + titleH + 6 + r * lineH - fracPx;
         if (ly < y + titleH - lineH || ly > y + h) continue;
         const txt = FAIRY_OS_WINDOW_CODE[idx];
-        const isActive = (r + winCfg.off) % 5 === 0 || txt.includes('Library') || txt.includes('YOUKAI');
+        const isActive = (r + winCfg.off) % 4 === 0 || txt.includes('CRITICAL') || txt.includes('YOUKAI') || txt.includes('404') || txt.includes('ENOMEM');
 
-        if (!isDimBg && isActive) {
+        if (dangerMode) {
+          if (isActive && !isDimBg) {
+            targetCtx.fillStyle = 'rgba(216, 0, 62, 0.38)';
+            targetCtx.fillRect(x + 4, ly - 1, w - 8, lineH);
+            targetCtx.shadowColor = '#ff0a4c';
+            targetCtx.shadowBlur = 9;
+            targetCtx.fillStyle = '#ff6e9c';
+          } else {
+            targetCtx.shadowColor = 'rgba(255, 13, 79, 0.72)';
+            targetCtx.shadowBlur = isDimBg ? 3 : 6;
+            targetCtx.fillStyle = isDimBg
+              ? (isActive ? '#ff2668' : '#b80032')
+              : (r % 2 === 0 ? '#ff2668' : '#d8003e');
+          }
+        } else if (!isDimBg && isActive) {
           targetCtx.fillStyle = 'rgba(220, 28, 92, 0.26)';
           targetCtx.fillRect(x + 4, ly - 1, w - 8, lineH);
           targetCtx.shadowColor = 'rgba(255, 42, 118, 0.9)';
@@ -1483,6 +1610,18 @@
       targetCtx.restore();
     };
 
+    const HACK_GLITCH_WINDOWS = [
+      [130, 195],
+      [410, 485],
+      [680, 745],
+      [960, 1065],
+      [1260, 1335],
+      [1520, 1610],
+      [1780, 1885],
+      [2040, 2125],
+      [2240, 2360],
+    ];
+
     const drawHackCodeStage = (elapsedMs, nowMs, vx, cyTop, vw, cH, vy, vh) => {
       const u = Math.min(1, elapsedMs / HACK_DURATION_MS);
       const tSec = elapsedMs * 0.001;
@@ -1491,24 +1630,41 @@
         codeBassPlayed = true;
         playYoukaiBootTone('code', 0);
       }
-      const tickBucket = Math.floor(elapsedMs / 95);
+      const tickBucket = Math.floor(elapsedMs / 65);
       if (tickBucket !== lastCodeTick) {
         lastCodeTick = tickBucket;
         playYoukaiBootTone('code', tickBucket);
       }
 
-      // Brief CRT sync flash at ~980ms & ~1820ms + smooth slit collapse into 0.18s at 2450..2650ms
-      const inFlash = (elapsedMs >= 980 && elapsedMs < 1050) || (elapsedMs >= 1820 && elapsedMs < 1890);
+      let activeGlitchIdx = -1;
+      for (let gi = 0; gi < HACK_GLITCH_WINDOWS.length; gi += 1) {
+        const win = HACK_GLITCH_WINDOWS[gi];
+        if (elapsedMs >= win[0] && elapsedMs < win[1]) {
+          activeGlitchIdx = gi;
+          break;
+        }
+      }
+      if (activeGlitchIdx !== -1 && activeGlitchIdx !== lastStaticGlitchIdx) {
+        lastStaticGlitchIdx = activeGlitchIdx;
+        playYoukaiBootTone('static-hit', activeGlitchIdx);
+      }
+
+      const inGlitch = activeGlitchIdx !== -1;
       const inCollapse = elapsedMs >= 2450;
+      const frameBucket = Math.floor(elapsedMs / 33);
+      const glitchWinMs = inGlitch ? (elapsedMs - HACK_GLITCH_WINDOWS[activeGlitchIdx][0]) : 0;
+      const vHoldJitterY = inGlitch ? Math.sin(frameBucket * 2.9 + activeGlitchIdx) * (vh * 0.014) : 0;
+      const vHoldJitterX = inGlitch ? ((frameBucket % 2 === 0 ? 1 : -1) * vw * 0.006) : 0;
 
       if (sctx) {
         sctx.save();
         sctx.clearRect(0, 0, sw, sh);
 
-        const bg = sctx.createRadialGradient(sw * 0.5, sh * 0.5, sh * 0.08, sw * 0.5, sh * 0.5, sw * 0.7);
-        bg.addColorStop(0, '#36081a');
-        bg.addColorStop(0.58, '#1e040e');
-        bg.addColorStop(1, '#100208');
+        // Jet-black & dark crimson TV phosphor backdrop
+        const bg = sctx.createRadialGradient(sw * 0.5, sh * 0.5, sh * 0.06, sw * 0.5, sh * 0.5, sw * 0.72);
+        bg.addColorStop(0, inGlitch ? '#1a0007' : '#0d0004');
+        bg.addColorStop(0.62, '#050002');
+        bg.addColorStop(1, '#020001');
         sctx.fillStyle = bg;
         sctx.fillRect(0, 0, sw, sh);
 
@@ -1520,34 +1676,108 @@
           sctx.translate(0, -sh * 0.5);
         }
 
-        // Draw back tiled wall of 6 CRT monitors + 3 foreground overlapping Fairy-style OS code windows!
+        // Layer A: Fullscreen rapid-scrolling oversized crimson CRT kernel backdrop (echoing vintage TV screenshot!)
+        const bgFontPx = Math.max(15, Math.round(sh * 0.066));
+        const bgLineH = Math.round(bgFontPx * 1.24);
+        const bgScroll = tSec * 14.5 + u * u * 10;
+        const bgStart = Math.floor(bgScroll);
+        const bgFrac = (bgScroll - bgStart) * bgLineH;
+        const bgRows = Math.ceil(sh / bgLineH) + 2;
+        sctx.save();
+        sctx.font = `900 ${bgFontPx}px "Cascadia Code", Consolas, monospace`;
+        sctx.textAlign = 'left';
+        sctx.textBaseline = 'top';
+        sctx.shadowColor = '#ff0a4c';
+        sctx.shadowBlur = 10;
+        const glitchAmp = inGlitch ? 1 : 0;
+        for (let r = -1; r < bgRows; r += 1) {
+          const idx = ((bgStart + r) % FAIRY_OS_WINDOW_CODE.length + FAIRY_OS_WINDOW_CODE.length) % FAIRY_OS_WINDOW_CODE.length;
+          const ly = r * bgLineH - bgFrac;
+          const wobbleX = Math.sin(r * 1.7 + frameBucket) * (3 + glitchAmp * 16);
+          const bright = ((r + bgStart) % 3 === 0);
+          sctx.fillStyle = bright ? '#ff2668' : '#b80032';
+          sctx.fillText(FAIRY_OS_WINDOW_CODE[idx], sw * 0.03 + wobbleX, ly);
+        }
+        sctx.restore();
+
+        // Layer B: Rapid-scrolling Black & Youkai-Red dangerous CRT terminal windows
         for (let wi = 0; wi < CODE_WINDOWS.length; wi += 1) {
           const wc = CODE_WINDOWS[wi];
           const isBg = !wc.hero && !wc.centerHero;
-          // Stagger entry subtly in first 250ms while keeping screen full & continuously scrolling
-          const popScale = Math.min(1, 0.92 + (elapsedMs / 250) * 0.08);
+          const popScale = Math.min(1, 0.92 + (elapsedMs / 220) * 0.08);
           const wx = wc.x * sw;
           const wy = wc.y * sh;
           const ww = wc.w * sw * popScale;
           const wh = wc.h * sh * popScale;
-          drawFairyStyleCodeWindow(sctx, wx, wy, ww, wh, tSec * wc.spd * 3.1, wc, elapsedMs, isBg);
+          drawFairyStyleCodeWindow(sctx, wx, wy, ww, wh, tSec * wc.spd * 7.8, wc, elapsedMs, isBg, true);
         }
 
-        if (inFlash) {
-          sctx.fillStyle = 'rgba(255, 212, 232, 0.24)';
-          sctx.fillRect(0, 0, sw, sh);
+        // Layer C: Severe CRT horizontal tearing, blackout drops & inverted red-black strobes inside glitch windows
+        if (inGlitch && !inCollapse) {
+          if (gctx) {
+            gctx.clearRect(0, 0, sw, sh);
+            gctx.drawImage(sceneCanvas, 0, 0);
+            const slices = 9;
+            for (let si = 0; si < slices; si += 1) {
+              if (((si + frameBucket) % 3) !== 0) continue;
+              const sliceY = Math.floor((si / slices) * sh);
+              const sliceH = Math.ceil(sh / slices) + 2;
+              const shiftX = Math.sin(si * 2.4 + frameBucket * 1.9 + activeGlitchIdx) * (18 + (si % 3) * 14);
+              sctx.clearRect(0, sliceY, sw, sliceH);
+              sctx.fillStyle = '#020001';
+              sctx.fillRect(0, sliceY, sw, sliceH);
+              sctx.drawImage(glitchTmpCanvas, 0, sliceY, sw, sliceH, shiftX, sliceY, sw, sliceH);
+            }
+          }
+
+          if (glitchWinMs < 30) {
+            // Sudden 30ms analog blackout drop + red static slices
+            sctx.fillStyle = 'rgba(2, 0, 1, 0.9)';
+            sctx.fillRect(0, 0, sw, sh);
+            for (let b = 0; b < 5; b += 1) {
+              const by = ((b * 67 + frameBucket * 43) % Math.max(40, sh - 24));
+              sctx.fillStyle = b % 2 === 0 ? '#ff0d4f' : '#cc0038';
+              sctx.fillRect(0, by, sw, 4 + (b % 3) * 4);
+            }
+          } else if (glitchWinMs < 75) {
+            // Inverted vivid crimson strobe with giant jet-black intruder banner
+            sctx.fillStyle = 'rgba(255, 13, 79, 0.88)';
+            sctx.fillRect(0, 0, sw, sh);
+            sctx.fillStyle = '#030001';
+            sctx.font = `900 ${Math.round(sh * 0.34)}px "Impact", "Arial Black", sans-serif`;
+            sctx.textAlign = 'center';
+            sctx.textBaseline = 'middle';
+            const flashWords = ['BREACH', '404', 'HACKED', 'YOUKAI'];
+            sctx.fillText(flashWords[(activeGlitchIdx + frameBucket) % flashWords.length], sw * 0.5 + (frameBucket % 2 === 0 ? -8 : 8), sh * 0.5);
+            for (let b = 0; b < 4; b += 1) {
+              const by = ((b * 79 + frameBucket * 31) % Math.max(30, sh - 16));
+              sctx.fillStyle = '#020001';
+              sctx.fillRect(0, by, sw, 6 + (b % 2) * 8);
+            }
+          } else {
+            sctx.fillStyle = 'rgba(2, 0, 1, 0.55)';
+            for (let b = 0; b < 4; b += 1) {
+              const by = ((b * 71 + frameBucket * 53) % Math.max(20, sh - 12));
+              sctx.fillRect(0, by, sw, 5 + (b % 3) * 5);
+            }
+          }
         }
+
         if (inCollapse) {
           const cu = Math.min(1, (elapsedMs - 2450) / 200);
-          sctx.fillStyle = `rgba(255, 232, 244, ${(0.35 + cu * 0.55).toFixed(2)})`;
+          sctx.fillStyle = `rgba(255, 36, 104, ${(0.42 + cu * 0.55).toFixed(2)})`;
           sctx.fillRect(0, 0, sw, sh);
         }
         sctx.restore();
       }
 
-      ctx.fillStyle = '#12040b';
+      ctx.fillStyle = '#030001';
       ctx.fillRect(vx, cyTop, vw, cH);
-      compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, inFlash ? 0.45 : 0, 1);
+      compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, inGlitch ? 0.72 : 0.12, 1, {
+        twoToneRed: true,
+        jitterX: vHoldJitterX,
+        jitterY: vHoldJitterY,
+      });
       drawLetterboxBars(vx, vy, vw, vh);
       setHudPct(u * 16, 'YOUKAI.OS // XÂM NHẬP CỬA SỔ MÃ NGUỒN');
     };
@@ -1558,42 +1788,55 @@
       const outerRingR = r * 1.075;
       const innerRingR = r * 0.945;
 
+      const traceSpikedPolygon = (scaleMult = 1) => {
+        const oR = outerRingR * scaleMult;
+        targetCtx.beginPath();
+        for (let i = 0; i < spikeCount; i += 1) {
+          const aBase = rotRad + (i * Math.PI * 2) / spikeCount;
+          const aNext = rotRad + ((i + 1) * Math.PI * 2) / spikeCount;
+          const tipR = oR * ((i % 2 === 0 ? 1.19 : 1.14) + pressure * 0.03);
+          const hw = 0.052;
+          if (i === 0) {
+            targetCtx.moveTo(cx + Math.cos(aBase - hw) * oR, cy + Math.sin(aBase - hw) * oR);
+          } else {
+            targetCtx.lineTo(cx + Math.cos(aBase - hw) * oR, cy + Math.sin(aBase - hw) * oR);
+          }
+          targetCtx.lineTo(cx + Math.cos(aBase) * tipR, cy + Math.sin(aBase) * tipR);
+          targetCtx.lineTo(cx + Math.cos(aBase + hw) * oR, cy + Math.sin(aBase + hw) * oR);
+          targetCtx.arc(cx, cy, oR, aBase + hw, aNext - hw);
+        }
+        targetCtx.closePath();
+      };
+
       targetCtx.save();
       targetCtx.shadowColor = isGreyGlitch ? 'rgba(232, 240, 255, 0.8)' : 'rgba(235, 28, 92, 0.9)';
       targetCtx.shadowBlur = 14 + pressure * 8;
 
-      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(84, 94, 110, 0.72)' : 'rgba(88, 10, 34, 0.86)';
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(84, 94, 110, 0.72)' : 'rgba(28, 2, 10, 0.94)';
       targetCtx.lineWidth = (outerRingR - innerRingR) * 0.92;
       targetCtx.beginPath();
       targetCtx.arc(cx, cy, (outerRingR + innerRingR) * 0.5, 0, Math.PI * 2);
       targetCtx.stroke();
 
-      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(245, 250, 255, 0.82)' : 'rgba(255, 118, 178, 0.86)';
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(245, 250, 255, 0.82)' : 'rgba(255, 76, 148, 0.92)';
       targetCtx.lineWidth = Math.max(1.4, r * 0.015);
       targetCtx.beginPath();
       targetCtx.arc(cx, cy, innerRingR, 0, Math.PI * 2);
       targetCtx.stroke();
 
-      targetCtx.beginPath();
-      for (let i = 0; i < spikeCount; i += 1) {
-        const aBase = rotRad + (i * Math.PI * 2) / spikeCount;
-        const aNext = rotRad + ((i + 1) * Math.PI * 2) / spikeCount;
-        const tipR = outerRingR * ((i % 2 === 0 ? 1.19 : 1.14) + pressure * 0.03);
-        const hw = 0.052;
-        if (i === 0) {
-          targetCtx.moveTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
-        } else {
-          targetCtx.lineTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
-        }
-        targetCtx.lineTo(cx + Math.cos(aBase) * tipR, cy + Math.sin(aBase) * tipR);
-        targetCtx.lineTo(cx + Math.cos(aBase + hw) * outerRingR, cy + Math.sin(aBase + hw) * outerRingR);
-        targetCtx.arc(cx, cy, outerRingR, aBase + hw, aNext - hw);
+      if (!isGreyGlitch) {
+        traceSpikedPolygon(1.03);
+        targetCtx.strokeStyle = 'rgba(12, 0, 5, 0.85)';
+        targetCtx.lineWidth = Math.max(3.2, r * 0.036);
+        targetCtx.lineJoin = 'miter';
+        targetCtx.stroke();
       }
-      targetCtx.closePath();
-      targetCtx.fillStyle = isGreyGlitch ? 'rgba(182, 194, 212, 0.22)' : 'rgba(235, 38, 108, 0.24)';
+
+      traceSpikedPolygon(1);
+      targetCtx.fillStyle = isGreyGlitch ? 'rgba(182, 194, 212, 0.22)' : 'rgba(148, 8, 52, 0.34)';
       targetCtx.fill();
-      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(238, 244, 255, 0.9)' : 'rgba(255, 112, 176, 0.92)';
-      targetCtx.lineWidth = Math.max(1.5, r * 0.018);
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(238, 244, 255, 0.9)' : '#ff3a86';
+      targetCtx.lineWidth = Math.max(1.6, r * 0.02);
       targetCtx.lineJoin = 'miter';
       targetCtx.stroke();
       targetCtx.restore();
@@ -1617,14 +1860,14 @@
 
       dctx.clearRect(0, 0, S, S);
       dctx.save();
-      const fontSize = showThreeDigits ? 156 : 196;
+      const fontSize = showThreeDigits ? 186 : 244;
       dctx.font = `900 ${fontSize}px "Bahnschrift", "Arial Black", "Segoe UI", sans-serif`;
       dctx.textAlign = 'center';
       dctx.textBaseline = 'middle';
 
-      const slotStepY = S * 0.88;
-      const leftX = S * 0.28;
-      const rightX = S * 0.71;
+      const slotStepY = S * 0.96;
+      const leftX = S * 0.255;
+      const rightX = S * 0.745;
 
       const drawReelDigit = (xCenter, currStr, nextStr, rollFrac) => {
         const velBlur = Math.sin(Math.min(1, rollFrac) * Math.PI);
@@ -1666,23 +1909,23 @@
       dctx.restore();
     };
 
-    // Maps flat digitCanvas onto 3D bulging spherical dome so digits swell outward & curve along the sphere rim!
+    // Maps flat digitCanvas onto 3D bulging spherical dome so giant digits press right up to / slightly clip the rim!
     const blitSphericalBulgeDigits = (targetCtx, cx, cy, innerR, pressureAmt) => {
       const S = 260;
       const slices = 34;
-      const destRadiusX = innerR * (0.98 + pressureAmt * 0.06);
-      const destRadiusY = innerR * (1.02 + pressureAmt * 0.08);
+      const destRadiusX = innerR * (1.13 + pressureAmt * 0.08);
+      const destRadiusY = innerR * (1.18 + pressureAmt * 0.10);
       const srcSliceW = S / slices;
 
       for (let i = 0; i < slices; i += 1) {
         const u0 = (i / slices) * 2 - 1;
         const u1 = ((i + 1) / slices) * 2 - 1;
         // Barrel expansion: middle stretches fat while outer edges curve inward/down along the circle perimeter
-        const d0 = Math.sign(u0) * Math.pow(Math.abs(u0), 0.78);
-        const d1 = Math.sign(u1) * Math.pow(Math.abs(u1), 0.78);
+        const d0 = Math.sign(u0) * Math.pow(Math.abs(u0), 0.74);
+        const d1 = Math.sign(u1) * Math.pow(Math.abs(u1), 0.74);
         const uMid = (d0 + d1) * 0.5;
         const chordY = Math.sqrt(Math.max(0.08, 1 - uMid * uMid * 0.88));
-        const vScale = (0.62 + 0.48 * chordY) * (1 + pressureAmt * 0.08);
+        const vScale = (0.74 + 0.46 * chordY) * (1 + pressureAmt * 0.08);
         const dx = cx + d0 * destRadiusX;
         const dw = Math.max(1, (d1 - d0) * destRadiusX + 0.65);
         const dh = destRadiusY * 2 * vScale;
@@ -1714,17 +1957,30 @@
       targetCtx.globalAlpha = opacity;
       targetCtx.translate(jx, jy);
 
-      // 1. Deep crimson-cherry outer atmosphere bloom
-      const bloomR = r * (2.35 + overexposure * 0.75);
-      const bloom = targetCtx.createRadialGradient(cx, cy, r * 0.2, cx, cy, bloomR);
+      // 1. Tight crimson-cherry bloom + deep dark red/black outer shadow halo around spiked bezel
+      if (!simpleMini && !isGreyGlitch) {
+        const darkRingR = r * 2.15;
+        const darkHalo = targetCtx.createRadialGradient(cx, cy, r * 0.94, cx, cy, darkRingR);
+        darkHalo.addColorStop(0, 'transparent');
+        darkHalo.addColorStop(0.24, 'rgba(18, 1, 7, 0.72)');
+        darkHalo.addColorStop(0.58, 'rgba(6, 0, 2, 0.88)');
+        darkHalo.addColorStop(1, 'transparent');
+        targetCtx.fillStyle = darkHalo;
+        targetCtx.beginPath();
+        targetCtx.arc(cx, cy, darkRingR, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+
+      const bloomR = r * (1.48 + overexposure * 0.55);
+      const bloom = targetCtx.createRadialGradient(cx, cy, r * 0.25, cx, cy, bloomR);
       if (isGreyGlitch) {
         bloom.addColorStop(0, 'rgba(244, 248, 255, 0.85)');
         bloom.addColorStop(0.45, 'rgba(176, 192, 216, 0.36)');
         bloom.addColorStop(1, 'transparent');
       } else {
-        bloom.addColorStop(0, `rgba(255, 42, 108, ${(0.88 + overexposure * 0.12).toFixed(2)})`);
-        bloom.addColorStop(0.38, 'rgba(196, 12, 62, 0.62)');
-        bloom.addColorStop(0.74, 'rgba(92, 4, 30, 0.24)');
+        bloom.addColorStop(0, `rgba(255, 36, 98, ${(0.88 + overexposure * 0.12).toFixed(2)})`);
+        bloom.addColorStop(0.48, 'rgba(156, 6, 48, 0.56)');
+        bloom.addColorStop(0.78, 'rgba(48, 2, 16, 0.34)');
         bloom.addColorStop(1, 'transparent');
       }
       targetCtx.fillStyle = bloom;
@@ -1876,11 +2132,13 @@
         blitSphericalBulgeDigits(targetCtx, cx, cy, innerR, pressure + overexposure * 0.45);
       }
 
-      // Glossy spherical dome reflection + deep limb darkening inside rim so core reads unmistakably 3D red sphere!
-      const rimShade = targetCtx.createRadialGradient(cx, cy, innerR * 0.45, cx, cy, innerR);
+      // Glossy spherical dome reflection + deep dark-crimson limb darkening inside rim matching reference orb
+      const rimShade = targetCtx.createRadialGradient(cx, cy, innerR * 0.42, cx, cy, innerR);
       rimShade.addColorStop(0, 'transparent');
-      rimShade.addColorStop(0.76, isGreyGlitch ? 'rgba(40, 48, 62, 0.14)' : 'rgba(68, 2, 20, 0.18)');
-      rimShade.addColorStop(1, isGreyGlitch ? 'rgba(20, 26, 36, 0.56)' : 'rgba(28, 1, 10, 0.62)');
+      rimShade.addColorStop(0.52, 'transparent');
+      rimShade.addColorStop(0.78, isGreyGlitch ? 'rgba(34, 42, 56, 0.28)' : 'rgba(58, 2, 18, 0.36)');
+      rimShade.addColorStop(0.93, isGreyGlitch ? 'rgba(20, 26, 36, 0.64)' : 'rgba(22, 1, 8, 0.74)');
+      rimShade.addColorStop(1, isGreyGlitch ? 'rgba(12, 16, 24, 0.86)' : 'rgba(8, 0, 3, 0.92)');
       targetCtx.fillStyle = rimShade;
       targetCtx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
 
@@ -1910,6 +2168,18 @@
     const drawOrbStage = (nowMs, vx, vy, vw, vh, cyTop, cH) => {
       const orbElapsed = nowMs - stageStartMs;
       const rotSec = orbElapsed * 0.001;
+
+      if (!bootVoiceTriggered && orbElapsed >= 260) {
+        bootVoiceTriggered = true;
+        const vVol = Math.min(1, Math.max(0, prefs.volume / 100));
+        if (vVol > 0) {
+          try {
+            youkaiBootVoiceAudio = new Audio('/assets/voice/youkai-boot-hack.wav');
+            youkaiBootVoiceAudio.volume = vVol;
+            youkaiBootVoiceAudio.play().catch(() => {});
+          } catch {}
+        }
+      }
 
       // Continuous float percentage progression so units digit rolls downward smoothly without popping!
       let pctFloat = 0;
@@ -1988,9 +2258,9 @@
           sctx.clearRect(0, 0, sw, sh);
 
           const bg = sctx.createRadialGradient(scx, scy, sh * 0.08, scx, scy, sw * 0.65);
-          bg.addColorStop(0, isGreyGlitch ? '#38404e' : macroU > 0 ? '#660824' : '#40061a');
-          bg.addColorStop(0.58, '#260816');
-          bg.addColorStop(1, '#12050b');
+          bg.addColorStop(0, isGreyGlitch ? '#2c3340' : macroU > 0 ? '#52051b' : '#360312');
+          bg.addColorStop(0.50, '#160208');
+          bg.addColorStop(1, '#050002');
           sctx.fillStyle = bg;
           sctx.fillRect(0, 0, sw, sh);
 
@@ -2001,10 +2271,10 @@
             const sr = sw * sp.rx;
             const sg = sctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr);
             if (sp.dark) {
-              sg.addColorStop(0, 'rgba(16, 3, 9, 0.54)');
+              sg.addColorStop(0, 'rgba(6, 0, 2, 0.72)');
               sg.addColorStop(1, 'transparent');
             } else {
-              sg.addColorStop(0, isGreyGlitch ? 'rgba(165, 180, 205, 0.18)' : `rgba(212, 22, 78, ${(0.22 + macroU * 0.2).toFixed(2)})`);
+              sg.addColorStop(0, isGreyGlitch ? 'rgba(165, 180, 205, 0.14)' : `rgba(176, 12, 58, ${(0.18 + macroU * 0.16).toFixed(2)})`);
               sg.addColorStop(1, 'transparent');
             }
             sctx.fillStyle = sg;
@@ -2028,7 +2298,7 @@
             sctx.arc(scx, scy, eyeR * 0.38, 0, Math.PI * 2);
             sctx.fill();
           } else if (orbElapsed < 950) {
-            // Beat 1 (0..950ms): Surrounding multi-CRT monitors scrolling red code + Laptop + Center + Right synced orbs!
+            // Beat 1 (0..950ms): Surrounding multi-CRT monitors scrolling Black & Youkai-Red code + Laptop + Center + Right synced orbs!
             const zoomU = orbElapsed < 620 ? 0 : (orbElapsed - 620) / 330;
             const zoomEase = zoomU * zoomU * (3 - 2 * zoomU);
             const wallAlpha = Math.max(0, 1 - zoomEase * 1.25);
@@ -2036,23 +2306,23 @@
             if (wallAlpha > 0.02) {
               sctx.save();
               sctx.globalAlpha = wallAlpha;
-              // Surrounding upper-wall & side-wall CRT TVs continuously scrolling dense red/white code
+              // Surrounding upper-wall & side-wall CRT TVs continuously scrolling two-tone Black & Red kernel exploit code
               const bgTvs = [
-                { x: 0.01, y: 0.02, w: 0.25, h: 0.34, off: 2, spd: 3.1, title: 'MONITOR_A // SYS' },
-                { x: 0.27, y: 0.02, w: 0.22, h: 0.28, off: 6, spd: 3.5, title: 'NODE // 0x61F0' },
-                { x: 0.51, y: 0.02, w: 0.22, h: 0.28, off: 11, spd: 2.9, title: '404 // UNKNOWN' },
-                { x: 0.74, y: 0.02, w: 0.25, h: 0.34, off: 4, spd: 3.8, title: 'MONITOR_B // ERR' },
+                { x: 0.01, y: 0.02, w: 0.25, h: 0.34, off: 2, spd: 4.5, title: 'ERR // ROOT_OVERRIDE' },
+                { x: 0.27, y: 0.02, w: 0.22, h: 0.28, off: 6, spd: 5.0, title: 'NODE // [0x61F0_A8]' },
+                { x: 0.51, y: 0.02, w: 0.22, h: 0.28, off: 11, spd: 4.2, title: '404 // UNKNOWN_AI' },
+                { x: 0.74, y: 0.02, w: 0.25, h: 0.34, off: 4, spd: 5.4, title: 'BREACH // KERNEL' },
               ];
               for (let ti = 0; ti < bgTvs.length; ti += 1) {
                 const tv = bgTvs[ti];
-                drawFairyStyleCodeWindow(sctx, tv.x * sw, tv.y * sh, tv.w * sw, tv.h * sh, rotSec * tv.spd * 2.8, tv, orbElapsed, true);
+                drawFairyStyleCodeWindow(sctx, tv.x * sw, tv.y * sh, tv.w * sw, tv.h * sh, rotSec * tv.spd * 4.2, tv, orbElapsed, true, true);
               }
 
               // Angled Left Laptop & Right Side Monitor holding synced percentage orbs (matching rec2_hd_200_monitors.jpg)
               const drawMonitorCard = (mx, my, mw, mh) => {
-                sctx.fillStyle = '#14040c';
+                sctx.fillStyle = '#070002';
                 sctx.fillRect(mx, my, mw, mh);
-                sctx.strokeStyle = 'rgba(248, 174, 212, 0.58)';
+                sctx.strokeStyle = 'rgba(255, 28, 92, 0.72)';
                 sctx.lineWidth = 1.6;
                 sctx.strokeRect(mx, my, mw, mh);
                 drawLiquidWaveOrb(sctx, mx + mw * 0.5, my + mh * 0.5, Math.min(mw, mh) * 0.34, pctFloat, {
@@ -2071,15 +2341,15 @@
             const monH = sh * (0.64 + zoomEase * 0.36);
             if (zoomEase < 0.94) {
               sctx.save();
-              sctx.fillStyle = `rgba(18, 4, 11, ${(0.92 * (1 - zoomEase)).toFixed(2)})`;
+              sctx.fillStyle = `rgba(10, 1, 5, ${(0.94 * (1 - zoomEase)).toFixed(2)})`;
               sctx.fillRect(scx - monW * 0.5, scy - monH * 0.48, monW, monH);
-              sctx.strokeStyle = `rgba(255, 168, 214, ${(0.76 * (1 - zoomEase)).toFixed(2)})`;
+              sctx.strokeStyle = `rgba(255, 42, 108, ${(0.82 * (1 - zoomEase)).toFixed(2)})`;
               sctx.lineWidth = 2;
               sctx.strokeRect(scx - monW * 0.5, scy - monH * 0.48, monW, monH);
               sctx.restore();
             }
 
-            const rCur = sh * (0.245 + (0.455 - 0.245) * zoomEase);
+            const rCur = sh * (0.245 + (0.475 - 0.245) * zoomEase);
             drawLiquidWaveOrb(sctx, scx, scy, rCur, pctFloat, {
               rotSec,
               pressure,
@@ -2087,8 +2357,8 @@
               subLabel: 'Cracking hub node...',
             });
           } else {
-            // Beat 2 & 3: Huge screen-filling crimson orb (rCur ~ 45.5%->62% of frame height!)
-            const rCur = sh * (0.455 + macroU * 0.165);
+            // Beat 2 & 3: Giant screen-filling crimson orb (rCur ~ 47.5%->65% of frame height!)
+            const rCur = sh * (0.475 + macroU * 0.175);
 
             if (!isGreyGlitch) {
               sctx.fillStyle = 'rgba(20, 2, 10, 0.4)';
@@ -2219,10 +2489,24 @@
 
       const t = Number(videoEl.currentTime) || 0;
       const baseVol = Math.min(1, Math.max(0, prefs.volume / 100));
+      let videoVolFactor = 0;
+      if (stage === 'video-pre') {
+        if (t >= 4.10) videoVolFactor = 0;
+        else if (t >= 3.92) videoVolFactor = Math.max(0, (4.10 - t) / 0.18);
+        else videoVolFactor = 1;
+      } else if (stage === 'flare-out' || stage === 'video-post') {
+        if (t < 6.10) videoVolFactor = 0;
+        else if (t < 6.26) videoVolFactor = Math.min(1, (t - 6.10) / 0.16);
+        else videoVolFactor = 1;
+      }
+      const targetVidVol = baseVol * videoVolFactor;
       try {
-        const muteVideoAudio = stage === 'hack-code' || stage === 'orb-loading' || stage === 'seeking-burst';
-        videoEl.volume = muteVideoAudio ? 0 : baseVol;
+        videoEl.volume = targetVidVol;
+        videoEl.muted = targetVidVol <= 0.001;
       } catch {}
+      if (youkaiBootVoiceAudio) {
+        try { youkaiBootVoiceAudio.volume = baseVol; } catch {}
+      }
 
       if (ctx) {
         ctx.save();
@@ -2427,7 +2711,8 @@
     const vol = Math.min(1, Math.max(0, prefs.volume / 100));
     if (vol <= 0) return;
 
-    const audio = new Audio(`/assets/voice/greet-${greetSlotByTime()}.wav`);
+    const isYokai = activePersona === 'youkai';
+    const audio = new Audio(isYokai ? '/assets/voice/youkai-greet.wav' : `/assets/voice/greet-${greetSlotByTime()}.wav`);
     greetAudio = audio;
     audio.volume = vol;
     let triedFallback = false;
@@ -2452,7 +2737,7 @@
     });
     audio.addEventListener('error', () => {
       if (greetAudio !== audio) return;
-      if (!triedFallback) {
+      if (!triedFallback && !isYokai) {
         triedFallback = true;
         audio.src = '/assets/voice/greet.wav';
         audio.play().catch(() => {});
@@ -2540,11 +2825,7 @@
       scheduleGlitchLoop();
       scheduleFlickerLoop();
       greetTimer = setTimeout(() => setPhase('dock'), 5200);
-      if (activePersona === 'youkai' && window.fairyDesktop && window.fairyDesktop.speakText && prefs.tts) {
-        window.fairyDesktop.speakText(greetingByTime()).catch(() => {});
-      } else {
-        playGreetingVoice();
-      }
+      playGreetingVoice();
     } else {
       stopYoukaiBoot();
       try { bootVideo.pause(); } catch {}
