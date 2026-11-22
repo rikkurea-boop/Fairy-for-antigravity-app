@@ -123,7 +123,7 @@ export function extractPortalCourses() {
     disabledCount,
     checkedCount,
     headerNote,
-    bodySnippet,
+    bodySnippet: bodyText,
     rows,
     registered,
   };
