@@ -105,12 +105,17 @@ html, body {
   border-color: rgba(255, 152, 204, 0.65);
 }
 
-/* ---------- Youkai Hack / Override Boot Stage (Canvas 5-Scene Stage + HUD Theme) ---------- */
+/* ---------- Youkai Hack / Override Boot Stage (Recolor Filter + Transparent Canvas Overlay) ---------- */
+.fz3-layer[data-persona="youkai"] #boot-video,
+.fz3-layer[data-persona="youkai"] .fz3-boot-fill {
+  filter: url(#yokai-video-recolor) contrast(1.15) saturate(1.45);
+}
 .fz3-youkai-boot {
   position: absolute;
   inset: 0;
-  z-index: 1;
-  background: #07020a;
+  z-index: 2;
+  background: transparent;
+  pointer-events: none;
   overflow: hidden;
 }
 .fz3-yokai-canvas {
