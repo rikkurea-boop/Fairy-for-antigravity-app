@@ -6,10 +6,11 @@
   "logo": "icon.svg",
   "license": "MIT",
   "repository": "https://github.com/AssassinVIX/fairy-zzz-plugin",
-  "keywords": ["fairy", "zzz", "zenless-zone-zero", "hdd", "vietnamese", "hud", "persona"],
+  "keywords": ["fairy", "zzz", "zenless-zone-zero", "hdd", "vietnamese", "hud", "persona", "course-registration", "schedule-optimizer"],
   "suggestedPrompts": [
     "Fairy, kiểm tra trạng thái dự án hiện tại và tóm tắt nhanh giúp Chủ nhân",
     "Fairy, rà soát lỗi và đề xuất phương án sửa ngắn gọn nhất cho tệp này",
-    "Fairy, lập kế hoạch triển khai tính năng mới theo từng bước rõ ràng"
+    "Fairy, lập kế hoạch triển khai tính năng mới theo từng bước rõ ràng",
+    "Fairy, lọc toàn bộ nhóm môn trên cổng đào tạo, xếp lịch tối ưu và chọn đăng ký nhanh giúp Master"
   ]
 }
