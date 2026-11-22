@@ -145,8 +145,8 @@ html, body {
   background: rgba(255, 108, 184, 0.18);
 }
 .fz3-layer[data-persona="youkai"] .fz3-boot-bar span {
-  background: linear-gradient(90deg, #a61c63, #ff5ca8, #c86cff);
-  box-shadow: 0 0 16px rgba(255, 92, 176, 0.92);
+  background: linear-gradient(90deg, #9e0a52, #df126f, #ff2e93);
+  box-shadow: 0 0 16px rgba(255, 46, 147, 0.92);
 }
 .fz3-layer[data-persona="youkai"] .fz3-boot-pct {
   color: #ffc8e6;
@@ -173,7 +173,7 @@ html, body {
   text-shadow: 0 0 18px rgba(255, 84, 172, 0.68);
 }
 .fz3-layer[data-persona="youkai"] .fz3-copy-title {
-  text-shadow: 0 0 24px rgba(220, 72, 255, 0.88), 0 0 60px rgba(255, 68, 152, 0.55);
+  text-shadow: 0 0 24px rgba(255, 46, 147, 0.88), 0 0 60px rgba(232, 25, 122, 0.55);
 }
 .fz3-layer[data-persona="youkai"] .fz3-copy-lines {
   color: #fff2f8;
@@ -1021,34 +1021,34 @@ html, body {
 .fz3-layer[data-mood="done"] .fz3-eye-flash { animation: fz3-burst 0.95s ease-out 1; }
 .fz3-eye[data-blink="1"] .fz3-eye-halo { animation: fz3-eyelid-halo 300ms ease both; }
 
-/* Youkai State & Voice Mode Overrides (Tím Neon thay cho Xanh lá / Xanh dương) */
-.fz3-layer[data-persona="youkai"][data-mood="comforting"] .fz3-halo-layer { color: #d696ff; }
-.fz3-layer[data-persona="youkai"][data-mood="smug"] .fz3-halo-layer { color: #ff82c4; }
+/* Youkai State & Voice Mode Overrides (Deep Neon Magenta-Crimson đồng bộ tuyệt đối) */
+.fz3-layer[data-persona="youkai"][data-mood="comforting"] .fz3-halo-layer { color: #ff6eb6; }
+.fz3-layer[data-persona="youkai"][data-mood="smug"] .fz3-halo-layer { color: #ff2e93; }
 .fz3-layer[data-persona="youkai"] .fz3-eye-scan::before {
-  background: linear-gradient(180deg, transparent 44%, rgba(255, 182, 224, 0.58) 50%, transparent 56%);
+  background: linear-gradient(180deg, transparent 44%, rgba(255, 110, 182, 0.58) 50%, transparent 56%);
 }
 .fz3-layer[data-persona="youkai"] .fz3-eye-flash {
-  border-color: rgba(255, 140, 214, 0.88);
+  border-color: rgba(255, 46, 147, 0.9);
 }
 .fz3-layer[data-persona="youkai"][data-talking="1"] {
-  --fz3-halo-color: #c77dff;
+  --fz3-halo-color: #ff2e93;
 }
 .fz3-layer[data-persona="youkai"][data-talking="1"][data-phase="dock"] .fz3-eye-svg {
-  filter: drop-shadow(0 0 24px rgba(182, 76, 255, 0.9)) drop-shadow(0 0 10px rgba(220, 146, 255, 0.62));
+  filter: drop-shadow(0 0 24px rgba(232, 25, 122, 0.9)) drop-shadow(0 0 10px rgba(255, 110, 182, 0.62));
 }
 .fz3-layer[data-persona="youkai"][data-talking="1"][data-phase="dock"] .fz3-eye-halo {
-  background: radial-gradient(closest-side, rgba(178, 72, 255, 0.46), rgba(128, 36, 218, 0.18) 54%, transparent 74%);
+  background: radial-gradient(closest-side, rgba(255, 46, 147, 0.46), rgba(158, 10, 82, 0.2) 54%, transparent 74%);
   animation-duration: 1.3s;
 }
 .fz3-layer[data-persona="youkai"][data-talking="1"] .fz3-halo-layer {
-  color: #cf8eff;
+  color: #ff6eb6;
 }
 .fz3-layer[data-persona="youkai"][data-talking="1"] .fz3-pulse-layer {
-  color: #deb0ff;
+  color: #ff9cd0;
 }
 .fz3-layer[data-persona="youkai"] .fz3-voice-badge {
   color: #ffffff;
-  background: linear-gradient(90deg, #8b3dff, #c77dff);
+  background: linear-gradient(90deg, #9e0a52, #ff2e93);
 }
 
 /* ---------- DSH Floating Bubble ---------- */
