@@ -1396,9 +1396,9 @@
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
 
-      // Layer 1: Soft optical CRT defocus (murky dark contrast in Stage 0)
+      // Layer 1: Soft optical CRT defocus (warm lit CRT clarity matching timer screen in Stage 0)
       ctx.globalAlpha = masterAlpha;
-      ctx.filter = twoToneRed ? 'blur(0.85px) contrast(1.06) saturate(0.82) brightness(0.86)' : 'blur(0.95px) contrast(0.94) saturate(0.92)';
+      ctx.filter = twoToneRed ? 'blur(0.65px) contrast(1.02) saturate(1.04)' : 'blur(0.95px) contrast(0.94) saturate(0.92)';
       ctx.drawImage(sceneCanvas, vx + jitterX, cyTop + jitterY, vw, cH);
       ctx.filter = 'none';
 
@@ -1413,7 +1413,7 @@
       ctx.filter = 'none';
 
       // Layer 3: Subdued halation bloom
-      ctx.globalAlpha = ((twoToneRed ? 0.20 : 0.28) + overexposure * 0.18) * masterAlpha;
+      ctx.globalAlpha = ((twoToneRed ? 0.22 : 0.28) + overexposure * 0.18) * masterAlpha;
       ctx.filter = 'blur(10px)';
       ctx.drawImage(sceneCanvas, vx + jitterX, cyTop + jitterY, vw, cH);
       ctx.filter = 'none';
@@ -1438,21 +1438,21 @@
       const rollY = cyTop + ((nowMs * (twoToneRed ? 0.095 : 0.042)) % (cH + barH)) - barH;
       const rGrad = ctx.createLinearGradient(0, rollY, 0, rollY + barH);
       rGrad.addColorStop(0, 'transparent');
-      rGrad.addColorStop(0.5, twoToneRed ? 'rgba(82, 20, 52, 0.14)' : 'rgba(215, 175, 198, 0.065)');
+      rGrad.addColorStop(0.5, twoToneRed ? 'rgba(218, 92, 158, 0.12)' : 'rgba(215, 175, 198, 0.065)');
       rGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = rGrad;
       ctx.fillRect(vx, rollY, vw, barH);
 
-      // Layer 5: Tiled analog static (murky overlay blend in Stage 0 to avoid neon translucency)
-      if (twoToneRed && redStaticCanvas) {
-        const frameBucket = Math.floor(nowMs / 60);
-        const jx = (frameBucket * 131) % 256;
-        const jy = (frameBucket * 59) % 128;
+      // Layer 5: Horizontal VHS analog streaks (smooth grain matching 81b9e6f4.jpg timer screen in Stage 0)
+      if (twoToneRed && vhsStreakCanvas) {
+        const frameBucket = Math.floor(nowMs / 40);
+        const jx = (frameBucket * 113) % 512;
+        const jy = (frameBucket * 37) % 256;
         ctx.globalCompositeOperation = 'overlay';
-        ctx.globalAlpha = Math.min(0.65, 0.28 + overexposure * 0.18) * masterAlpha;
-        for (let gy = cyTop - jy; gy < cyTop + cH; gy += 128) {
-          for (let gx = vx - jx; gx < vx + vw; gx += 256) {
-            ctx.drawImage(redStaticCanvas, gx, gy);
+        ctx.globalAlpha = 0.24 * masterAlpha;
+        for (let gy = cyTop - jy; gy < cyTop + cH; gy += 256) {
+          for (let gx = vx - jx; gx < vx + vw; gx += 512) {
+            ctx.drawImage(vhsStreakCanvas, gx, gy);
           }
         }
       } else if (vhsStreakCanvas) {
@@ -1475,13 +1475,13 @@
         }
       }
 
-      // Layer 6: Bold CRT horizontal scanlines (deep black ~122 lines in two-tone Stage 0!)
+      // Layer 6: Fine CRT horizontal scanlines (light translucent plum scanlines in Stage 0 so screen stays bright)
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = masterAlpha;
       const pitch = twoToneRed ? Math.max(3.5, cH / 122) : Math.max(3, cH / 148);
-      const darkH = Math.max(1.5, pitch * (twoToneRed ? 0.54 : 0.48));
+      const darkH = twoToneRed ? Math.max(1.2, pitch * 0.40) : Math.max(1.5, pitch * 0.48);
       ctx.fillStyle = twoToneRed
-        ? `rgba(0, 0, 0, ${(0.66 - overexposure * 0.08).toFixed(2)})`
+        ? 'rgba(28, 4, 18, 0.26)'
         : `rgba(10, 1, 6, ${(0.48 - overexposure * 0.12).toFixed(2)})`;
       for (let y = cyTop; y < cyTop + cH; y += pitch) {
         ctx.fillRect(vx, y, vw, darkH);
@@ -1493,7 +1493,7 @@
         }
       }
 
-      // Layer 7: Deep black-crimson CRT corner vignette
+      // Layer 7: Subtle dark corner vignette (only darkens 4 corners lightly in Stage 0 like timer screen)
       const vig = ctx.createRadialGradient(
         vx + vw * 0.5,
         cyTop + cH * 0.5,
@@ -1503,8 +1503,14 @@
         vw * 0.68
       );
       vig.addColorStop(0, 'transparent');
-      vig.addColorStop(0.66, twoToneRed ? 'rgba(0, 0, 0, 0.36)' : 'rgba(10, 1, 6, 0.32)');
-      vig.addColorStop(1, twoToneRed ? 'rgba(0, 0, 0, 0.88)' : 'rgba(4, 0, 2, 0.86)');
+      if (twoToneRed) {
+        vig.addColorStop(0.68, 'transparent');
+        vig.addColorStop(0.86, 'rgba(22, 3, 14, 0.25)');
+        vig.addColorStop(1, 'rgba(10, 1, 6, 0.56)');
+      } else {
+        vig.addColorStop(0.66, 'rgba(10, 1, 6, 0.32)');
+        vig.addColorStop(1, 'rgba(4, 0, 2, 0.86)');
+      }
       ctx.fillStyle = vig;
       ctx.fillRect(vx, cyTop, vw, cH);
 
@@ -1541,219 +1547,167 @@
       targetCtx.restore();
     };
 
-    // Shared vintage ZZZ / boot.webm CRT window chrome: dark murky burned-plum header, heavy black smudges & dirty ash body
+    // Shared vintage ZZZ / boot.webm CRT window chrome: bright chalk-white & warm deep wine-plum matching 190fa453.jpg / 32329e97.jpg
     const drawVintageCrtWindowChrome = (targetCtx, x, y, w, h, titleH, isDimBg = false, variant = 'code', seedOffset = 0) => {
-      const alphaScale = isDimBg ? 0.84 : 0.97;
+      const alphaScale = isDimBg ? 0.86 : 0.98;
       const bodyY = y + titleH;
       const bodyH = Math.max(4, h - titleH);
 
-      // Murky dusty ash-grey CRT base (much darker & dirtier than clean white/pink)
+      // Bright chalky white-lavender CRT base matching original boot.webm windows
       const bodyGrad = targetCtx.createLinearGradient(x, bodyY, x + w, y + h);
-      bodyGrad.addColorStop(0, `rgba(164, 150, 159, ${alphaScale})`);
-      bodyGrad.addColorStop(0.48, `rgba(184, 172, 180, ${alphaScale})`);
-      bodyGrad.addColorStop(1, `rgba(142, 128, 137, ${alphaScale})`);
+      bodyGrad.addColorStop(0, `rgba(232, 224, 229, ${alphaScale})`);
+      bodyGrad.addColorStop(0.50, `rgba(242, 236, 240, ${alphaScale})`);
+      bodyGrad.addColorStop(1, `rgba(224, 215, 221, ${alphaScale})`);
       targetCtx.fillStyle = bodyGrad;
       targetCtx.fillRect(x, bodyY, w, bodyH);
 
-      // Horizontal VHS tape grime texture across entire body
+      // Smooth subtle horizontal VHS grain streaks (no salt-and-pepper dot noise)
       if (vhsStreakCanvas) {
         targetCtx.save();
         targetCtx.beginPath();
         targetCtx.rect(x, bodyY, w, bodyH);
         targetCtx.clip();
-        targetCtx.globalAlpha = 0.42;
+        targetCtx.globalAlpha = 0.22;
         const sx = (seedOffset * 47) % 256;
         const sy = (seedOffset * 19) % 128;
         targetCtx.drawImage(vhsStreakCanvas, sx, sy, 256, 128, x, bodyY, w, bodyH);
         targetCtx.restore();
       }
 
-      // Heavy asymmetrical dark-charcoal/plum smudges covering 50%-65% of body ("ám đen" & "lem đen")
+      // Authentic plum shading regions matching LOADING ERROR (190fa453.jpg) & cascading code windows (32329e97.jpg)
       if (variant === 'alert') {
-        const topSmudge = targetCtx.createLinearGradient(x, bodyY, x, bodyY + bodyH * 0.30);
-        topSmudge.addColorStop(0, 'rgba(12, 2, 8, 0.78)');
-        topSmudge.addColorStop(0.55, 'rgba(18, 4, 12, 0.34)');
-        topSmudge.addColorStop(1, 'rgba(18, 4, 12, 0)');
-        targetCtx.fillStyle = topSmudge;
-        targetCtx.fillRect(x, bodyY, w, bodyH * 0.30);
+        const topPlum = targetCtx.createLinearGradient(x, bodyY, x, bodyY + bodyH * 0.24);
+        topPlum.addColorStop(0, 'rgba(68, 20, 48, 0.72)');
+        topPlum.addColorStop(0.55, 'rgba(78, 26, 56, 0.28)');
+        topPlum.addColorStop(1, 'rgba(78, 26, 56, 0)');
+        targetCtx.fillStyle = topPlum;
+        targetCtx.fillRect(x, bodyY, w, bodyH * 0.24);
 
         const midY = bodyY + bodyH * 0.18;
-        const midH = bodyH * 0.58;
-        const midSmudgeH = targetCtx.createLinearGradient(x, midY, x + w * 0.82, midY);
-        midSmudgeH.addColorStop(0, 'rgba(14, 2, 9, 0.68)');
-        midSmudgeH.addColorStop(0.58, 'rgba(22, 5, 15, 0.48)');
-        midSmudgeH.addColorStop(1, 'rgba(22, 5, 15, 0)');
-        targetCtx.fillStyle = midSmudgeH;
-        targetCtx.fillRect(x, midY, w * 0.84, midH);
-
-        const botSmudge = targetCtx.createLinearGradient(x, y + h, x, bodyY + bodyH * 0.68);
-        botSmudge.addColorStop(0, 'rgba(12, 2, 8, 0.74)');
-        botSmudge.addColorStop(1, 'rgba(12, 2, 8, 0)');
-        targetCtx.fillStyle = botSmudge;
-        targetCtx.fillRect(x, bodyY + bodyH * 0.68, w, bodyH * 0.32);
+        const midH = bodyH * 0.44;
+        const midPlumH = targetCtx.createLinearGradient(x, midY, x + w * 0.85, midY);
+        midPlumH.addColorStop(0, 'rgba(74, 24, 54, 0.52)');
+        midPlumH.addColorStop(0.58, 'rgba(88, 34, 66, 0.34)');
+        midPlumH.addColorStop(1, 'rgba(88, 34, 66, 0)');
+        targetCtx.fillStyle = midPlumH;
+        targetCtx.fillRect(x, midY, w * 0.86, midH);
       } else {
-        const leftSmudge = targetCtx.createLinearGradient(x, bodyY, x + w * 0.45, bodyY);
-        leftSmudge.addColorStop(0, 'rgba(14, 2, 9, 0.52)');
-        leftSmudge.addColorStop(1, 'rgba(14, 2, 9, 0)');
-        targetCtx.fillStyle = leftSmudge;
-        targetCtx.fillRect(x, bodyY, w * 0.45, bodyH * 0.55);
+        const leftPlum = targetCtx.createLinearGradient(x, bodyY, x + w * 0.22, bodyY);
+        leftPlum.addColorStop(0, 'rgba(68, 20, 48, 0.38)');
+        leftPlum.addColorStop(1, 'rgba(68, 20, 48, 0)');
+        targetCtx.fillStyle = leftPlum;
+        targetCtx.fillRect(x, bodyY, w * 0.22, bodyH * 0.50);
 
-        const lowerSmudge = targetCtx.createLinearGradient(x, bodyY + bodyH * 0.34, x, y + h);
-        lowerSmudge.addColorStop(0, 'rgba(18, 3, 12, 0)');
-        lowerSmudge.addColorStop(0.28, 'rgba(18, 3, 12, 0.68)');
-        lowerSmudge.addColorStop(1, 'rgba(8, 1, 5, 0.92)');
-        targetCtx.fillStyle = lowerSmudge;
-        targetCtx.fillRect(x, bodyY + bodyH * 0.34, w, bodyH * 0.66);
+        const lowerPlum = targetCtx.createLinearGradient(x, bodyY + bodyH * 0.46, x, y + h);
+        lowerPlum.addColorStop(0, 'rgba(72, 20, 50, 0)');
+        lowerPlum.addColorStop(0.32, 'rgba(68, 18, 48, 0.64)');
+        lowerPlum.addColorStop(1, 'rgba(38, 8, 26, 0.88)');
+        targetCtx.fillStyle = lowerPlum;
+        targetCtx.fillRect(x, bodyY + bodyH * 0.46, w, bodyH * 0.54);
       }
 
-      // Header bar: murky dark burned-plum center, dirty smoked-ash ends
-      const hAlpha = isDimBg ? 0.88 : 0.98;
+      // Header bar: chalk-grey ends fading into warm deep wine-plum middle matching original frames
+      const hAlpha = isDimBg ? 0.90 : 0.98;
       const hdrGrad = targetCtx.createLinearGradient(x, y, x + w, y);
-      hdrGrad.addColorStop(0.00, `rgba(104, 86, 97, ${hAlpha})`);
-      hdrGrad.addColorStop(0.12, `rgba(76, 44, 63, ${hAlpha})`);
-      hdrGrad.addColorStop(0.24, `rgba(54, 10, 36, ${hAlpha})`);
-      hdrGrad.addColorStop(0.44, `rgba(78, 14, 52, ${hAlpha})`);
-      hdrGrad.addColorStop(0.60, `rgba(48, 8, 32, ${hAlpha})`);
-      hdrGrad.addColorStop(0.76, `rgba(92, 68, 82, ${hAlpha})`);
-      hdrGrad.addColorStop(0.90, `rgba(152, 140, 148, ${hAlpha})`);
-      hdrGrad.addColorStop(1.00, `rgba(124, 110, 119, ${hAlpha})`);
+      hdrGrad.addColorStop(0.00, `rgba(222, 213, 218, ${hAlpha})`);
+      hdrGrad.addColorStop(0.12, `rgba(182, 158, 172, ${hAlpha})`);
+      hdrGrad.addColorStop(0.24, `rgba(114, 28, 78, ${hAlpha})`);
+      hdrGrad.addColorStop(0.44, `rgba(136, 30, 90, ${hAlpha})`);
+      hdrGrad.addColorStop(0.60, `rgba(104, 22, 70, ${hAlpha})`);
+      hdrGrad.addColorStop(0.75, `rgba(176, 150, 166, ${hAlpha})`);
+      hdrGrad.addColorStop(0.88, `rgba(232, 225, 229, ${hAlpha})`);
+      hdrGrad.addColorStop(1.00, `rgba(214, 204, 210, ${hAlpha})`);
       targetCtx.fillStyle = hdrGrad;
       targetCtx.fillRect(x, y, w, titleH);
 
-      // Dense VHS streaks & heavy black CRT scanlines slicing right through the title bar
+      // Fine horizontal CRT scanlines & bright streaks inside header (no opaque black dirt streaks)
       targetCtx.save();
       targetCtx.beginPath();
       targetCtx.rect(x, y, w, titleH);
       targetCtx.clip();
-      if (vhsStreakCanvas) {
-        targetCtx.globalAlpha = 0.38;
-        targetCtx.drawImage(vhsStreakCanvas, (seedOffset * 31) % 256, (seedOffset * 13) % 128, 256, 96, x, y, w, titleH);
-        targetCtx.globalAlpha = 1;
-      }
-      targetCtx.fillStyle = 'rgba(8, 1, 5, 0.44)';
       for (let sy = 0; sy < titleH; sy += 2) {
+        targetCtx.fillStyle = sy % 4 === 0 ? 'rgba(54, 12, 36, 0.24)' : 'rgba(248, 242, 245, 0.14)';
         targetCtx.fillRect(x, y + sy, w, 1);
       }
-      for (let hs = 0; hs < 9; hs += 1) {
-        const hy = y + ((hs * 3 + (seedOffset % 3)) % Math.max(4, Math.floor(titleH)));
-        const hx = x + (((hs * 37 + seedOffset * 13) % 36) / 100) * w;
-        const hw = w * (0.42 + ((hs * 19) % 52) / 100);
-        targetCtx.fillStyle = 'rgba(10, 1, 6, 0.55)';
-        targetCtx.fillRect(hx, hy, hw, hs % 2 === 0 ? 1.6 : 1);
+      for (let hs = 0; hs < 4; hs += 1) {
+        const hy = y + ((hs * 5 + (seedOffset % 3)) % Math.max(4, Math.floor(titleH)));
+        const hx = x + (((hs * 31 + seedOffset * 11) % 34) / 100) * w;
+        const hw = w * (0.36 + ((hs * 17) % 44) / 100);
+        targetCtx.fillStyle = 'rgba(248, 242, 245, 0.28)';
+        targetCtx.fillRect(hx, hy, hw, 1);
       }
       targetCtx.restore();
 
-      // 3 murky off-white circular buttons on top-right with thin CRT streaks across them
+      // 3 crisp chalk-white circular buttons on top-right
       const dotR = Math.max(3.4, titleH * 0.33);
       for (let d = 0; d < 3; d += 1) {
         const bx = x + w - (dotR * 1.65 + d * dotR * 2.55);
         const by = y + titleH * 0.5;
-        targetCtx.fillStyle = isDimBg ? 'rgba(186, 174, 181, 0.82)' : '#ccc0c7';
+        targetCtx.fillStyle = isDimBg ? 'rgba(238, 230, 235, 0.88)' : '#f4eef2';
         targetCtx.beginPath();
         targetCtx.arc(bx, by, dotR, 0, Math.PI * 2);
         targetCtx.fill();
-        targetCtx.strokeStyle = 'rgba(32, 8, 22, 0.48)';
-        targetCtx.lineWidth = 0.9;
+        targetCtx.strokeStyle = 'rgba(82, 34, 62, 0.28)';
+        targetCtx.lineWidth = 0.8;
         targetCtx.stroke();
       }
-      targetCtx.fillStyle = 'rgba(10, 1, 6, 0.34)';
-      for (let bs = 0; bs < 3; bs += 1) {
-        const byStreak = y + titleH * (0.28 + bs * 0.22);
-        targetCtx.fillRect(x + w - dotR * 9, byStreak, dotR * 8.6, 1);
-      }
 
-      // Muted grey-chalk outer border + dark divider below title bar
-      targetCtx.strokeStyle = isDimBg ? 'rgba(176, 164, 172, 0.72)' : '#c4b8c0';
-      targetCtx.lineWidth = Math.max(2.0, Math.min(3.2, w * 0.0075));
+      // Bright chalk-white outer border + subtle dark plum divider
+      targetCtx.strokeStyle = isDimBg ? 'rgba(232, 224, 229, 0.80)' : '#efe9ed';
+      targetCtx.lineWidth = Math.max(2.2, Math.min(3.5, w * 0.008));
       targetCtx.strokeRect(x, y, w, h);
 
-      targetCtx.strokeStyle = 'rgba(22, 6, 15, 0.92)';
-      targetCtx.lineWidth = 1.6;
+      targetCtx.strokeStyle = 'rgba(52, 14, 36, 0.82)';
+      targetCtx.lineWidth = 1.4;
       targetCtx.beginPath();
       targetCtx.moveTo(x + 1, bodyY);
       targetCtx.lineTo(x + w - 1, bodyY);
       targetCtx.stroke();
     };
 
-    // Reusable granular analog VHS noise overlay (from 8371a6aa.jpg canvas)
-    const drawVhsGranularStaticOverlay = (targetCtx, x, y, w, h, intensity, seedOffset = 0) => {
-      if (!vhsGrainStaticCanvas || intensity <= 0.01) return;
-      targetCtx.save();
-      targetCtx.beginPath();
-      targetCtx.rect(x, y, w, h);
-      targetCtx.clip();
-      targetCtx.globalAlpha = Math.max(0, Math.min(1, intensity));
-      const sx = ((seedOffset * 73) % 128);
-      const sy = ((seedOffset * 41) % 64);
-      targetCtx.drawImage(vhsGrainStaticCanvas, sx, sy, 256 - sx, 128 - sy, x, y, w, h);
-      targetCtx.restore();
-    };
-
-    const drawVintageCrtScanlines = (targetCtx, x, bodyY, w, bodyH, seedOffset = 0, glitchBurst = 0) => {
+    const drawVintageCrtScanlines = (targetCtx, x, bodyY, w, bodyH, seedOffset = 0) => {
       targetCtx.save();
       targetCtx.beginPath();
       targetCtx.rect(x + 1, bodyY, Math.max(1, w - 2), bodyH);
       targetCtx.clip();
 
-      // Dense dark CRT raster scanlines matching dirty murky boot.webm texture
+      // Smooth full-width alternating CRT horizontal scanlines (zero dot speckle noise)
       for (let sy = 0; sy < bodyH; sy += 2) {
-        const band = ((Math.floor(sy * 0.5) + seedOffset) * 37) % 13;
-        targetCtx.fillStyle = band < 5
-          ? 'rgba(10, 1, 6, 0.38)'
-          : band > 10
-            ? 'rgba(208, 196, 204, 0.12)'
-            : 'rgba(24, 6, 16, 0.24)';
+        targetCtx.fillStyle = (Math.floor(sy * 0.5) + seedOffset) % 2 === 0
+          ? 'rgba(58, 16, 42, 0.22)'
+          : 'rgba(250, 245, 248, 0.24)';
         targetCtx.fillRect(x, bodyY + sy, w, 1);
       }
 
-      // 16 irregular thick & thin black horizontal streaks ("sọc đen")
-      const blackBandCount = 16;
-      for (let bi = 0; bi < blackBandCount; bi += 1) {
-        const fracY = (((bi * 23 + seedOffset * 17 + (bi % 4) * 5) % 94) + 3) / 100;
+      // 12 deep wine-plum horizontal streaks concentrated across upper/middle region
+      for (let bi = 0; bi < 12; bi += 1) {
+        const fracY = (((bi * 19 + seedOffset * 13 + (bi % 3) * 5) % 66) + 5) / 100;
         const sy = bodyY + fracY * bodyH;
-        const thick = 1.5 + ((bi + seedOffset) % 4) * 1.1;
-        const alpha = 0.38 + ((bi * 7 + seedOffset) % 5) * 0.095;
-        const partial = bi % 3 === 1;
-        const sx = partial ? x + ((bi * 19 + seedOffset) % 24) * 0.01 * w : x;
-        const swSeg = partial ? w * (0.55 + ((bi * 13 + seedOffset) % 35) * 0.01) : w;
-        targetCtx.fillStyle = `rgba(10, 1, 6, ${alpha.toFixed(2)})`;
-        targetCtx.fillRect(sx, sy, swSeg, thick);
-      }
-
-      // 6 murky grey horizontal streaks cutting across dark smudges
-      for (let wi = 0; wi < 6; wi += 1) {
-        const fracY = (((wi * 37 + seedOffset * 23 + 11) % 92) + 4) / 100;
-        const sy = bodyY + fracY * bodyH;
-        const thick = wi % 2 === 0 ? 1.8 : 1.1;
-        const alpha = 0.22 + (wi % 3) * 0.04;
-        targetCtx.fillStyle = `rgba(196, 184, 192, ${alpha.toFixed(2)})`;
+        const thick = 1.0 + ((bi + seedOffset) % 3) * 0.65;
+        const alpha = 0.28 + ((bi * 7 + seedOffset) % 4) * 0.06;
+        targetCtx.fillStyle = `rgba(48, 12, 34, ${alpha.toFixed(2)})`;
         targetCtx.fillRect(x, sy, w, thick);
       }
 
-      // Faint vertical CRT fold/ripple guides (~17% and ~77% width)
-      targetCtx.fillStyle = 'rgba(28, 8, 19, 0.16)';
-      targetCtx.fillRect(x + w * 0.17, bodyY, 1.2, bodyH);
-      targetCtx.fillRect(x + w * 0.77, bodyY, 1.2, bodyH);
-
-      // Persistent granular VHS grime + burst bars
-      drawVhsGranularStaticOverlay(targetCtx, x, bodyY, w, bodyH, 0.22 + glitchBurst * 0.46, seedOffset);
-
-      if (glitchBurst > 0.2 && vhsGrainStaticCanvas) {
-        const bandCount = glitchBurst > 0.5 ? 3 : 2;
-        for (let gi = 0; gi < bandCount; gi += 1) {
-          const bandY = bodyY + (((gi * 39 + seedOffset * 19 + Math.floor(glitchBurst * 20)) % 78) / 100) * bodyH;
-          const bandH = Math.max(6, bodyH * (0.10 + (gi % 2) * 0.07));
-          targetCtx.save();
-          targetCtx.globalAlpha = Math.min(0.85, 0.38 + glitchBurst * 0.45);
-          targetCtx.drawImage(vhsGrainStaticCanvas, (gi * 67) % 120, (gi * 29) % 64, 136, 48, x, bandY, w, bandH);
-          targetCtx.restore();
-        }
+      // 8 bright chalk-white horizontal CRT streaks cutting across window width
+      for (let wi = 0; wi < 8; wi += 1) {
+        const fracY = (((wi * 29 + seedOffset * 17 + 7) % 90) + 4) / 100;
+        const sy = bodyY + fracY * bodyH;
+        const thick = 1.0 + (wi % 2) * 0.9;
+        const alpha = 0.45 + (wi % 3) * 0.09;
+        targetCtx.fillStyle = `rgba(248, 243, 246, ${alpha.toFixed(2)})`;
+        targetCtx.fillRect(x, sy, w, thick);
       }
+
+      // Subtle vertical CRT fold guides (~17% and ~77% width)
+      targetCtx.fillStyle = 'rgba(64, 20, 46, 0.14)';
+      targetCtx.fillRect(x + w * 0.17, bodyY, 1.1, bodyH);
+      targetCtx.fillRect(x + w * 0.77, bodyY, 1.1, bodyH);
 
       targetCtx.restore();
     };
 
-    const drawVintageAlertBody = (targetCtx, x, bodyY, w, bodyH, bigText, seedOffset = 0, glitchBurst = 0) => {
+    const drawVintageAlertBody = (targetCtx, x, bodyY, w, bodyH, bigText, seedOffset = 0) => {
       const mainPx = Math.max(18, Math.round(bodyH * (bigText.length > 5 ? 0.26 : 0.34)));
       targetCtx.font = `900 ${mainPx}px "Impact", "Arial Black", sans-serif`;
       targetCtx.textAlign = 'center';
@@ -1768,19 +1722,19 @@
       const by = cyBody - bh * 0.5;
 
       // Double-bordered dark plum frame hugging text cleanly like boot.webm LOADING ERROR
-      targetCtx.strokeStyle = '#1e0814';
+      targetCtx.strokeStyle = '#2c0d20';
       targetCtx.lineWidth = 2.2;
       targetCtx.strokeRect(bx, by, bw, bh);
       targetCtx.lineWidth = 1.1;
       targetCtx.strokeRect(bx + 3.5, by + 3.5, Math.max(8, bw - 7), Math.max(8, bh - 7));
 
-      targetCtx.fillStyle = '#1a0611';
+      targetCtx.fillStyle = '#2c0d20';
       targetCtx.fillText(bigText, cxBody, cyBody + 1, Math.max(12, bw - 14));
 
-      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset, glitchBurst);
+      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset);
     };
 
-    const drawVintageCodeBody = (targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, off = 0, seedOffset = 0, glitchBurst = 0) => {
+    const drawVintageCodeBody = (targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, off = 0, seedOffset = 0) => {
       const startLine = Math.floor(scrollLines);
       const fracPx = (scrollLines - startLine) * lineH;
       const padLeft = Math.max(8, Math.round(w * 0.045));
@@ -1788,16 +1742,16 @@
       const padTop = Math.max(6, Math.round(bodyH * 0.06));
       const errHeaderPx = Math.max(10, Math.round(fontPx * 1.12));
 
-      // Fixed top diagnostic header & 'Static[' label matching 664a4e5e.jpg
+      // Fixed top diagnostic header & 'Static[' label matching 32329e97.jpg
       targetCtx.font = `700 ${errHeaderPx}px "Segoe UI", Tahoma, sans-serif`;
       targetCtx.textAlign = 'left';
       targetCtx.textBaseline = 'top';
-      targetCtx.fillStyle = '#1c0814';
+      targetCtx.fillStyle = '#280b1c';
       targetCtx.fillText('Error loading operating system ...', x + padLeft, bodyY + padTop, w - padLeft * 2);
 
       const staticY = bodyY + padTop + errHeaderPx + Math.max(4, Math.round(lineH * 0.28));
       targetCtx.font = `700 ${fontPx}px "Cascadia Code", Consolas, monospace`;
-      targetCtx.fillStyle = 'rgba(26, 8, 19, 0.90)';
+      targetCtx.fillStyle = '#280b1c';
       targetCtx.fillText('Static[', x + padLeft, staticY, w - padLeft * 2);
 
       const codeTop = staticY + lineH;
@@ -1808,24 +1762,19 @@
         const ly = codeTop + r * lineH - fracPx;
         if (ly < codeTop - lineH || ly > bodyY + bodyH) continue;
         const txt = FAIRY_OS_WINDOW_CODE[idx];
-        const inDarkSmudge = (ly - bodyY) > bodyH * 0.36;
-        const isActive = (r + off) % 4 === 0 || txt.includes('YOUKAI') || txt.includes('404') || txt.includes('ENOMEM');
+        const inDarkSmudge = (ly - bodyY) > bodyH * 0.46;
         if (inDarkSmudge) {
-          targetCtx.fillStyle = isActive ? 'rgba(156, 138, 149, 0.38)' : 'rgba(20, 6, 14, 0.88)';
-        } else if (isActive) {
-          targetCtx.fillStyle = 'rgba(64, 16, 44, 0.16)';
-          targetCtx.fillRect(x + 4, ly - 1, w - 8, lineH);
-          targetCtx.fillStyle = 'rgba(24, 6, 17, 0.94)';
+          targetCtx.fillStyle = 'rgba(218, 202, 212, 0.48)';
         } else {
-          targetCtx.fillStyle = r % 2 === 0 ? 'rgba(42, 16, 32, 0.86)' : 'rgba(56, 26, 44, 0.80)';
+          targetCtx.fillStyle = 'rgba(48, 14, 34, 0.86)';
         }
         targetCtx.fillText(txt, x + indentLeft, ly, w - indentLeft - padLeft);
       }
 
-      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset, glitchBurst);
+      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset);
     };
 
-    // Helper rendering vintage murky smoky-ash/burned-plum retro-CRT code terminals matching boot.webm
+    // Helper rendering vintage chalk-white & warm wine-plum retro-CRT code terminals matching boot.webm
     const drawFairyStyleCodeWindow = (targetCtx, x, y, w, h, scrollLines, winCfg, elapsedMs, isDimBg = false, dangerMode = false) => {
       const titleH = Math.max(14, Math.round(h * 0.12));
       const fontPx = Math.max(9, Math.round(winCfg.centerHero ? sh * 0.038 : isDimBg ? sh * 0.026 : sh * 0.032));
@@ -1835,7 +1784,6 @@
       targetCtx.save();
       const glitchSlot = Math.floor(elapsedMs / 360) + seedOffset;
       const glitchWin = (dangerMode || isDimBg) && (glitchSlot % (dangerMode ? 17 : 19) === 0);
-      const glitchBurst = glitchWin ? 0.58 : ((Math.floor(elapsedMs / 180) + seedOffset) % 13 === 0 ? 0.38 : 0);
       drawVintageCrtWindowChrome(targetCtx, x, y, w, h, titleH, isDimBg, glitchWin ? 'alert' : 'code', seedOffset);
 
       targetCtx.beginPath();
@@ -1846,15 +1794,15 @@
       const bodyH = Math.max(4, h - titleH);
       if (glitchWin) {
         const labels = ['404', 'UNKNOWN', 'ERROR'];
-        drawVintageAlertBody(targetCtx, x, bodyY, w, bodyH, labels[(seedOffset + glitchSlot) % labels.length], seedOffset, glitchBurst);
+        drawVintageAlertBody(targetCtx, x, bodyY, w, bodyH, labels[(seedOffset + glitchSlot) % labels.length], seedOffset);
       } else {
-        drawVintageCodeBody(targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, seedOffset, seedOffset, glitchBurst);
+        drawVintageCodeBody(targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, seedOffset, seedOffset);
       }
 
       targetCtx.restore();
     };
 
-    // Floating vintage CRT hack OS windows (404 / UNKNOWN / ERROR / live code) overlaid with CRT blur/murk filter
+    // Floating vintage CRT hack OS windows (404 / UNKNOWN / ERROR / live code) with exact original brightness & plum contrast
     const drawHddHackPopupWindow = (targetCtx, win, elapsedSec, popProgress, alpha = 1) => {
       const pu = Math.max(0.01, Math.min(1, popProgress));
       const easeOut = 1 - Math.pow(1 - pu, 3);
@@ -1863,12 +1811,8 @@
       const cx = win.x + win.w * 0.5;
       const cy = win.y + win.h * 0.5;
       const seedOffset = (win.off || 0) + Math.floor(win.x * 0.1);
-      const glitchBurst = pu < 0.42
-        ? (1 - pu / 0.42) * 0.75
-        : (Math.sin(elapsedSec * 7.5 + seedOffset) > 0.86 ? 0.55 : 0);
 
       targetCtx.save();
-      targetCtx.filter = 'blur(0.4px) contrast(0.92) saturate(0.82) brightness(0.90)';
       targetCtx.globalAlpha = Math.max(0, Math.min(1, alpha)) * (0.35 + 0.65 * easeOut);
       targetCtx.translate(cx, cy);
       targetCtx.scale(sx, sy);
@@ -1885,15 +1829,14 @@
       const bodyY = win.y + titleH;
       const bodyH = Math.max(4, win.h - titleH);
       if (isAlert) {
-        drawVintageAlertBody(targetCtx, win.x, bodyY, win.w, bodyH, win.bigText, seedOffset, glitchBurst);
+        drawVintageAlertBody(targetCtx, win.x, bodyY, win.w, bodyH, win.bigText, seedOffset);
       } else {
         const fontPx = Math.max(9, Math.round(bodyH * 0.082));
         const lineH = Math.round(fontPx * 1.36);
         const scrollLines = elapsedSec * (win.spd || 7.2);
-        drawVintageCodeBody(targetCtx, win.x, bodyY, win.w, bodyH, scrollLines, fontPx, lineH, win.off || 0, seedOffset, glitchBurst);
+        drawVintageCodeBody(targetCtx, win.x, bodyY, win.w, bodyH, scrollLines, fontPx, lineH, win.off || 0, seedOffset);
       }
 
-      targetCtx.filter = 'none';
       targetCtx.restore();
     };
 
@@ -1940,13 +1883,19 @@
         sctx.save();
         sctx.clearRect(0, 0, sw, sh);
 
-        // Unified Jet-Black & Deep Magenta-Crimson TV phosphor backdrop
-        const bg = sctx.createRadialGradient(sw * 0.5, sh * 0.5, sh * 0.06, sw * 0.5, sh * 0.5, sw * 0.72);
-        bg.addColorStop(0, inGlitch ? '#16010b' : '#0c0006');
-        bg.addColorStop(0.62, YK.void);
-        bg.addColorStop(1, '#020001');
+        // Warm lit wine-plum CRT phosphor backdrop matching 81b9e6f4.jpg timer screen with soft dark corners
+        const bg = sctx.createRadialGradient(sw * 0.5, sh * 0.5, sh * 0.08, sw * 0.5, sh * 0.5, sw * 0.74);
+        bg.addColorStop(0.00, inGlitch ? '#8c2460' : '#7e2056');
+        bg.addColorStop(0.52, '#631643');
+        bg.addColorStop(0.82, '#3d0b28');
+        bg.addColorStop(1.00, '#18030f');
         sctx.fillStyle = bg;
         sctx.fillRect(0, 0, sw, sh);
+
+        for (let sy = 0; sy < sh; sy += 3) {
+          sctx.fillStyle = (sy % 6 === 0) ? 'rgba(236, 164, 204, 0.08)' : 'rgba(28, 4, 18, 0.22)';
+          sctx.fillRect(0, sy, sw, 1);
+        }
 
         if (inCollapse) {
           const cu = Math.min(1, (elapsedMs - 2450) / 200);
@@ -1956,7 +1905,7 @@
           sctx.translate(0, -sh * 0.5);
         }
 
-        // Layer A: Fullscreen rapid-scrolling murky dark burned-plum CRT kernel backdrop (non-neon)
+        // Layer A: Fullscreen rapid-scrolling glowing milky rose-white CRT kernel code (matching timer numeral glow)
         const bgFontPx = Math.max(15, Math.round(sh * 0.066));
         const bgLineH = Math.round(bgFontPx * 1.24);
         const bgScroll = tSec * 14.5 + u * u * 10;
@@ -1967,19 +1916,20 @@
         sctx.font = `900 ${bgFontPx}px "Cascadia Code", Consolas, monospace`;
         sctx.textAlign = 'left';
         sctx.textBaseline = 'top';
-        sctx.shadowBlur = 0;
+        sctx.shadowColor = 'rgba(228, 64, 150, 0.55)';
+        sctx.shadowBlur = 8;
         const glitchAmp = inGlitch ? 0.55 : 0;
         for (let r = -1; r < bgRows; r += 1) {
           const idx = ((bgStart + r) % FAIRY_OS_WINDOW_CODE.length + FAIRY_OS_WINDOW_CODE.length) % FAIRY_OS_WINDOW_CODE.length;
           const ly = r * bgLineH - bgFrac;
           const wobbleX = Math.sin(r * 1.7 + frameBucket) * (2.5 + glitchAmp * 11);
           const bright = ((r + bgStart) % 3 === 0);
-          sctx.fillStyle = bright ? '#48102d' : '#2a071a';
+          sctx.fillStyle = bright ? 'rgba(250, 232, 242, 0.52)' : 'rgba(226, 172, 204, 0.34)';
           sctx.fillText(FAIRY_OS_WINDOW_CODE[idx], sw * 0.03 + wobbleX, ly);
         }
         sctx.restore();
 
-        // Layer B: Rapid-scrolling Black & Youkai Magenta-Crimson dangerous CRT terminal windows
+        // Layer B: Rapid-scrolling chalk-white & warm wine-plum retro-CRT terminal windows
         for (let wi = 0; wi < CODE_WINDOWS.length; wi += 1) {
           const wc = CODE_WINDOWS[wi];
           const isBg = !wc.hero && !wc.centerHero;
@@ -1991,7 +1941,7 @@
           drawFairyStyleCodeWindow(sctx, wx, wy, ww, wh, tSec * wc.spd * 7.8, wc, elapsedMs, isBg, true);
         }
 
-        // Layer C: Horizontal CRT tracking shear + murky dark grain band + opaque dark 404/YOUKAI badge (never bright translucent neon)
+        // Layer C: Horizontal CRT tracking shear + warm lit plum glitch band + glowing milky rose-white 404/YOUKAI text (matching 81b9e6f4.jpg)
         if (inGlitch && !inCollapse) {
           if (gctx) {
             gctx.clearRect(0, 0, sw, sh);
@@ -2003,23 +1953,12 @@
               const sliceH = Math.ceil(sh / slices) + 2;
               const shiftX = Math.sin(si * 2.4 + frameBucket * 1.9 + activeGlitchIdx) * (14 + (si % 3) * 10);
               sctx.clearRect(0, sliceY, sw, sliceH);
-              sctx.fillStyle = YK.void;
+              sctx.fillStyle = '#2a071a';
               sctx.fillRect(0, sliceY, sw, sliceH);
               sctx.drawImage(glitchTmpCanvas, 0, sliceY, sw, sliceH, shiftX, sliceY, sw, sliceH);
             }
           }
 
-          sctx.fillStyle = 'rgba(44, 6, 26, 0.58)';
-          sctx.fillRect(0, sh * 0.32, sw, sh * 0.36);
-          drawVhsGranularStaticOverlay(sctx, 0, sh * 0.32, sw, sh * 0.36, 0.34, frameBucket);
-
-          sctx.fillStyle = 'rgba(5, 0, 3, 0.72)';
-          for (let b = 0; b < 5; b += 1) {
-            const by = ((b * 71 + frameBucket * 37) % Math.max(20, sh - 12));
-            sctx.fillRect(0, by, sw, 4 + (b % 2) * 5);
-          }
-
-          // Opaque murky ash-black CRT badge + solid burned-plum/black 404 / YOUKAI / BREACH block lettering
           sctx.save();
           const flashWords = ['BREACH', '404', 'YOUKAI'];
           const word = flashWords[activeGlitchIdx % flashWords.length];
@@ -2030,37 +1969,33 @@
           const bx = gx - bw * 0.5;
           const by = gy - bh * 0.5;
 
-          sctx.fillStyle = 'rgba(96, 82, 91, 0.94)';
+          sctx.fillStyle = 'rgba(112, 26, 74, 0.82)';
           sctx.fillRect(bx, by, bw, bh);
-          sctx.fillStyle = 'rgba(12, 2, 8, 0.78)';
-          sctx.fillRect(bx, by, bw * 0.78, bh);
-          sctx.strokeStyle = '#1c0511';
-          sctx.lineWidth = 3;
+          sctx.strokeStyle = 'rgba(246, 226, 238, 0.80)';
+          sctx.lineWidth = 2.4;
           sctx.strokeRect(bx, by, bw, bh);
-          sctx.lineWidth = 1.4;
+          sctx.lineWidth = 1.2;
           sctx.strokeRect(bx + 5, by + 5, bw - 10, bh - 10);
 
           sctx.font = `900 ${Math.round(sh * 0.22)}px "Impact", "Arial Black", sans-serif`;
           sctx.textAlign = 'center';
           sctx.textBaseline = 'middle';
-          sctx.fillStyle = '#481832';
-          sctx.fillText(word, gx - 2, gy + 2);
-          sctx.strokeStyle = '#7c6270';
-          sctx.lineWidth = 2.5;
-          sctx.strokeText(word, gx, gy);
-          sctx.fillStyle = '#18030e';
+          sctx.shadowColor = '#d63689';
+          sctx.shadowBlur = 16;
+          sctx.fillStyle = '#fbf0f6';
           sctx.fillText(word, gx, gy);
+          sctx.shadowBlur = 0;
 
-          sctx.fillStyle = '#080105';
-          for (let sy = by; sy < by + bh; sy += 4) {
-            sctx.fillRect(bx, sy, bw, 1.8);
+          sctx.fillStyle = 'rgba(92, 20, 60, 0.28)';
+          for (let sy = by; sy < by + bh; sy += 3) {
+            sctx.fillRect(bx, sy, bw, 1.3);
           }
           sctx.restore();
         }
 
         if (inCollapse) {
           const cu = Math.min(1, (elapsedMs - 2450) / 200);
-          sctx.fillStyle = `rgba(20, 3, 12, ${(0.55 + cu * 0.40).toFixed(2)})`;
+          sctx.fillStyle = `rgba(126, 32, 86, ${(0.35 + cu * 0.55).toFixed(2)})`;
           sctx.fillRect(0, 0, sw, sh);
         }
         sctx.restore();
