@@ -1070,39 +1070,61 @@
     yStage.classList.remove('hidden');
 
     const ctx = yCanvas.getContext('2d');
+    const sceneCanvas = document.createElement('canvas');
+    sceneCanvas.width = 760;
+    sceneCanvas.height = 314;
+    const sctx = sceneCanvas.getContext('2d');
+
     let dpr = 1;
     let cw = 1280;
     let ch = 720;
+    let sw = 760;
+    let sh = 314;
     const resizeCanvas = () => {
       dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       cw = window.innerWidth || 1280;
       ch = window.innerHeight || 720;
       yCanvas.width = Math.round(cw * dpr);
       yCanvas.height = Math.round(ch * dpr);
+      const fit = Math.min(cw / 1600, ch / 900);
+      const vw = 1600 * fit;
+      const vh = 900 * fit;
+      const cH = vh - vh * 0.264;
+      // Optical CRT source resolution (~62% display density) gives authentic analog softening
+      sw = Math.min(960, Math.max(480, Math.round(vw * 0.62)));
+      sh = Math.min(440, Math.max(220, Math.round(cH * 0.62)));
+      sceneCanvas.width = sw;
+      sceneCanvas.height = sh;
     };
     resizeCanvas();
 
-    // Offscreen 256x256 analog-CRT film grain texture created once to match boot.webm footage texture cleanly at 60fps
-    const grainCanvas = document.createElement('canvas');
-    grainCanvas.width = 256;
-    grainCanvas.height = 256;
-    const grainCtx = grainCanvas.getContext('2d');
-    if (grainCtx) {
-      const img = grainCtx.createImageData(256, 256);
-      const data = img.data;
-      for (let y = 0; y < 256; y += 1) {
-        const scanTint = y % 2 === 0 ? 10 : -8;
-        for (let x = 0; x < 256; x += 1) {
-          const i = (y * 256 + x) * 4;
-          const n = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
-          const v = Math.max(0, Math.min(255, Math.round(128 + (n - 0.5) * 90 + scanTint)));
-          data[i] = Math.min(255, v + 18);
-          data[i + 1] = Math.max(0, v - 10);
-          data[i + 2] = Math.min(255, v + 6);
-          data[i + 3] = 255;
-        }
+    // Offscreen 512x256 horizontal analog VHS/CRT streak texture matching macro_backdrop streaks
+    const vhsStreakCanvas = document.createElement('canvas');
+    vhsStreakCanvas.width = 512;
+    vhsStreakCanvas.height = 256;
+    const streakCtx = vhsStreakCanvas.getContext('2d');
+    if (streakCtx) {
+      streakCtx.fillStyle = 'rgb(128, 128, 128)';
+      streakCtx.fillRect(0, 0, 512, 256);
+      for (let i = 0; i < 900; i += 1) {
+        const x = (i * 197 + 31) % 512;
+        const y = (i * 73 + 11) % 256;
+        const w = 18 + (i * 29) % 78;
+        const h = 1 + (i % 4);
+        const bright = i % 2 === 0;
+        streakCtx.fillStyle = bright
+          ? `rgba(218, 198, 210, ${(0.08 + (i % 5) * 0.035).toFixed(2)})`
+          : `rgba(52, 24, 42, ${(0.1 + (i % 5) * 0.04).toFixed(2)})`;
+        streakCtx.fillRect(x, y, w, h);
+        if (x + w > 512) streakCtx.fillRect(x - 512, y, w, h);
       }
-      grainCtx.putImageData(img, 0, 0);
+      // Subtle broad cloudy luminance bands seen in macro_backdrop
+      for (let b = 0; b < 8; b += 1) {
+        const y = (b * 33 + 7) % 256;
+        const bh = 8 + (b % 3) * 6;
+        streakCtx.fillStyle = b % 2 === 0 ? 'rgba(182, 148, 168, 0.08)' : 'rgba(64, 34, 52, 0.1)';
+        streakCtx.fillRect(0, y, 512, bh);
+      }
     }
 
     const setHudPct = (pct, titleText) => {
@@ -1115,7 +1137,7 @@
     };
 
     const SAFE_SEEK_BURST_S = 6.24;
-    const T_BAR_CUTOFF_S = 4.34;
+    const T_BAR_CUTOFF_S = 4.38;
     const HACK_DURATION_MS = 2450;
     const ORB_DURATION_MS = 4600;
     const FLARE_DURATION_MS = 260;
@@ -1150,10 +1172,10 @@
     ];
 
     const CODE_STREAMS = [
-      { xFrac: 0.03, speed: 300, fontMul: 0.022, dir: -1, depth: 0, seed: 2 },
-      { xFrac: 0.19, speed: 440, fontMul: 0.026, dir: -1, depth: 1, seed: 7 },
-      { xFrac: 0.49, speed: 260, fontMul: 0.021, dir: 1, depth: 0, seed: 11 },
-      { xFrac: 0.67, speed: 390, fontMul: 0.025, dir: -1, depth: 1, seed: 19 },
+      { xFrac: 0.03, speed: 300, fontMul: 0.024, dir: -1, depth: 0, seed: 2 },
+      { xFrac: 0.19, speed: 440, fontMul: 0.028, dir: -1, depth: 1, seed: 7 },
+      { xFrac: 0.49, speed: 260, fontMul: 0.023, dir: 1, depth: 0, seed: 11 },
+      { xFrac: 0.67, speed: 390, fontMul: 0.027, dir: -1, depth: 1, seed: 19 },
     ];
 
     const SMOKE_PUFFS = [
@@ -1168,7 +1190,7 @@
     const BUBBLES = Array.from({ length: 14 }, (_, idx) => ({
       xSeed: ((idx * 37) % 100) / 100,
       speed: 0.22 + (idx % 4) * 0.09,
-      size: 0.014 + (idx % 3) * 0.008,
+      size: 0.015 + (idx % 3) * 0.009,
       ph: idx * 0.9,
     }));
 
@@ -1217,58 +1239,115 @@
       }
     };
 
-    // Unifies Canvas artwork with boot.webm film grain, fine CRT scanlines, horizontal halation, & deep plum vignette
-    const applyCrtFilmFinish = (fx, fy, fw, fh, nowMs, overexposure = 0) => {
+    // 7-layer old-CRT television compositor matching macro_counter / macro_error / macro_backdrop pixel traits
+    const compositeCrtTelevision = (vx, cyTop, vw, cH, nowMs, overexposure = 0, masterAlpha = 1) => {
       ctx.save();
       ctx.beginPath();
-      ctx.rect(fx, fy, fw, fh);
+      ctx.rect(vx, cyTop, vw, cH);
       ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-      // Deep plum-black CRT corner vignette matching audit_fairy_recolored.jpg
-      const vig = ctx.createRadialGradient(
-        fx + fw * 0.5,
-        fy + fh * 0.5,
-        fh * 0.28,
-        fx + fw * 0.5,
-        fy + fh * 0.5,
-        fw * 0.68
-      );
-      vig.addColorStop(0, 'transparent');
-      vig.addColorStop(0.68, 'rgba(10, 2, 7, 0.28)');
-      vig.addColorStop(1, 'rgba(4, 1, 3, 0.78)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(fx, fy, fw, fh);
+      // Layer 1: Soft optical CRT defocus (~0.95px blur + milky contrast damping)
+      ctx.globalAlpha = masterAlpha;
+      ctx.filter = 'blur(0.95px) contrast(0.93) saturate(0.9)';
+      ctx.drawImage(sceneCanvas, vx, cyTop, vw, cH);
+      ctx.filter = 'none';
 
-      // Tiled 256x256 analog film grain jittered each frame
-      if (grainCanvas) {
-        const jx = Math.floor((Math.sin(nowMs * 0.09) * 0.5 + 0.5) * 64);
-        const jy = Math.floor((Math.cos(nowMs * 0.13) * 0.5 + 0.5) * 64);
-        ctx.globalAlpha = 0.085 + overexposure * 0.12;
-        for (let gy = fy - jy; gy < fy + fh; gy += 256) {
-          for (let gx = fx - jx; gx < fx + fw; gx += 256) {
-            ctx.drawImage(grainCanvas, gx, gy);
+      // Layer 2: Horizontal phosphor smear echoes (+/- ~5px at 1080p, matching '20' & 'LOADING ERROR' smear)
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = (0.2 + overexposure * 0.12) * masterAlpha;
+      ctx.filter = 'blur(2.4px)';
+      ctx.drawImage(sceneCanvas, vx + vw * 0.0055, cyTop, vw, cH);
+      ctx.globalAlpha = (0.14 + overexposure * 0.08) * masterAlpha;
+      ctx.drawImage(sceneCanvas, vx - vw * 0.004, cyTop, vw, cH);
+      ctx.filter = 'none';
+
+      // Layer 3: Broad screen halation bloom
+      ctx.globalAlpha = (0.28 + overexposure * 0.24) * masterAlpha;
+      ctx.filter = 'blur(10px)';
+      ctx.drawImage(sceneCanvas, vx, cyTop, vw, cH);
+      ctx.filter = 'none';
+
+      // Layer 4: Milky CRT glass veil + off-center tube reflection from macro_backdrop + slow refresh bar
+      ctx.globalAlpha = masterAlpha;
+      ctx.fillStyle = 'rgba(68, 38, 56, 0.28)';
+      ctx.fillRect(vx, cyTop, vw, cH);
+
+      const glx = vx + vw * 0.34;
+      const gly = cyTop + cH * 0.48;
+      const glGrad = ctx.createRadialGradient(glx, gly, cH * 0.04, glx, gly, cH * 0.62);
+      glGrad.addColorStop(0, 'rgba(170, 134, 156, 0.2)');
+      glGrad.addColorStop(0.55, 'rgba(128, 86, 112, 0.09)');
+      glGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = glGrad;
+      ctx.fillRect(vx, cyTop, vw, cH);
+
+      const barH = cH * 0.18;
+      const rollY = cyTop + ((nowMs * 0.042) % (cH + barH)) - barH;
+      const rGrad = ctx.createLinearGradient(0, rollY, 0, rollY + barH);
+      rGrad.addColorStop(0, 'transparent');
+      rGrad.addColorStop(0.5, 'rgba(215, 175, 198, 0.075)');
+      rGrad.addColorStop(1, 'transparent');
+      ctx.fillStyle = rGrad;
+      ctx.fillRect(vx, rollY, vw, barH);
+
+      // Layer 5: Tiled horizontal analog/VHS noise streaks jittered every ~40ms
+      if (vhsStreakCanvas) {
+        const frameBucket = Math.floor(nowMs / 40);
+        const jx = (frameBucket * 113) % 512;
+        const jy = (frameBucket * 37) % 256;
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = (0.3 + overexposure * 0.12) * masterAlpha;
+        for (let gy = cyTop - jy; gy < cyTop + cH; gy += 256) {
+          for (let gx = vx - jx; gx < vx + vw; gx += 512) {
+            ctx.drawImage(vhsStreakCanvas, gx, gy);
+          }
+        }
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = 0.08 * masterAlpha;
+        for (let gy = cyTop - jy; gy < cyTop + cH; gy += 256) {
+          for (let gx = vx - jx; gx < vx + vw; gx += 512) {
+            ctx.drawImage(vhsStreakCanvas, gx, gy);
           }
         }
       }
 
-      // Fine dense horizontal CRT scanlines (2.5px-3px pitch matching Fairy footage)
-      ctx.globalAlpha = 1;
-      const pitch = Math.max(2, Math.round(fh / 225));
-      ctx.fillStyle = `rgba(10, 2, 7, ${(0.22 - overexposure * 0.08).toFixed(2)})`;
-      for (let y = fy; y < fy + fh; y += pitch) {
-        ctx.fillRect(fx, y, fw, 1);
+      // Layer 6: Bold ~148 thick CRT horizontal scanlines cutting directly through bright numbers & orb!
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = masterAlpha;
+      const pitch = Math.max(3, cH / 148);
+      const darkH = Math.max(1.5, pitch * 0.48);
+      ctx.fillStyle = `rgba(14, 3, 10, ${(0.46 - overexposure * 0.12).toFixed(2)})`;
+      for (let y = cyTop; y < cyTop + cH; y += pitch) {
+        ctx.fillRect(vx, y, vw, darkH);
       }
-      ctx.fillStyle = `rgba(255, 212, 236, ${(0.025 + overexposure * 0.06).toFixed(3)})`;
-      for (let y = fy + 1; y < fy + fh; y += pitch * 2) {
-        ctx.fillRect(fx, y, fw, 1);
+      ctx.fillStyle = `rgba(255, 224, 240, ${(0.07 + overexposure * 0.06).toFixed(3)})`;
+      for (let y = cyTop + darkH; y < cyTop + cH; y += pitch) {
+        ctx.fillRect(vx, y, vw, 1);
       }
+
+      // Layer 7: Deep plum CRT corner vignette matching boot.webm corners
+      const vig = ctx.createRadialGradient(
+        vx + vw * 0.5,
+        cyTop + cH * 0.5,
+        cH * 0.3,
+        vx + vw * 0.5,
+        cyTop + cH * 0.5,
+        vw * 0.68
+      );
+      vig.addColorStop(0, 'transparent');
+      vig.addColorStop(0.68, 'rgba(12, 3, 9, 0.25)');
+      vig.addColorStop(1, 'rgba(6, 1, 5, 0.72)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(vx, cyTop, vw, cH);
 
       ctx.restore();
     };
 
-    const drawConcaveStarCrown = (cx, cy, rOuter, rMid, rotRad, strokeColor, fillColor) => {
-      ctx.save();
-      ctx.beginPath();
+    const drawConcaveStarCrown = (targetCtx, cx, cy, rOuter, rMid, rotRad, strokeColor, fillColor) => {
+      targetCtx.save();
+      targetCtx.beginPath();
       for (let k = 0; k < 8; k += 1) {
         const a0 = (k * Math.PI) / 4 + rotRad;
         const a1 = ((k + 1) * Math.PI) / 4 + rotRad;
@@ -1279,21 +1358,21 @@
         const ym = cy + rMid * Math.sin(aMid);
         const x1 = cx + rOuter * Math.cos(a1);
         const y1 = cy + rOuter * Math.sin(a1);
-        if (k === 0) ctx.moveTo(x0, y0);
-        ctx.quadraticCurveTo(xm, ym, x1, y1);
+        if (k === 0) targetCtx.moveTo(x0, y0);
+        targetCtx.quadraticCurveTo(xm, ym, x1, y1);
       }
-      ctx.closePath();
+      targetCtx.closePath();
       if (fillColor) {
-        ctx.fillStyle = fillColor;
-        ctx.fill();
+        targetCtx.fillStyle = fillColor;
+        targetCtx.fill();
       }
       if (strokeColor) {
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = Math.max(2, rOuter * 0.02);
-        ctx.lineJoin = 'round';
-        ctx.stroke();
+        targetCtx.strokeStyle = strokeColor;
+        targetCtx.lineWidth = Math.max(2, rOuter * 0.02);
+        targetCtx.lineJoin = 'round';
+        targetCtx.stroke();
       }
-      ctx.restore();
+      targetCtx.restore();
     };
 
     const drawHackCodeStage = (elapsedMs, nowMs, vx, cyTop, vw, cH, vy, vh) => {
@@ -1310,208 +1389,181 @@
         playYoukaiBootTone('code', tickBucket);
       }
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(vx, cyTop, vw, cH);
-      ctx.clip();
+      if (sctx) {
+        sctx.save();
+        sctx.clearRect(0, 0, sw, sh);
 
-      // Identical smoky plum CRT background palette as recolored Fairy boot frames (#14060f -> #290c1e)
-      const bg = ctx.createRadialGradient(
-        vx + vw * 0.5,
-        cyTop + cH * 0.5,
-        cH * 0.08,
-        vx + vw * 0.5,
-        cyTop + cH * 0.5,
-        vw * 0.65
-      );
-      bg.addColorStop(0, '#2b0d20');
-      bg.addColorStop(0.55, '#190713');
-      bg.addColorStop(1, '#0d030a');
-      ctx.fillStyle = bg;
-      ctx.fillRect(vx, cyTop, vw, cH);
+        // Lifted smoky plum CRT base matching macro_backdrop (#291120 -> #160711)
+        const bg = sctx.createRadialGradient(sw * 0.5, sh * 0.5, sh * 0.08, sw * 0.5, sh * 0.5, sw * 0.65);
+        bg.addColorStop(0, '#36172a');
+        bg.addColorStop(0.55, '#250e1c');
+        bg.addColorStop(1, '#14060f');
+        sctx.fillStyle = bg;
+        sctx.fillRect(0, 0, sw, sh);
 
-      // Soft warm pink-magenta center CRT glow mirroring boot.webm center radial spot
-      const centerGlow = ctx.createRadialGradient(
-        vx + vw * 0.48,
-        cyTop + cH * 0.48,
-        cH * 0.02,
-        vx + vw * 0.48,
-        cyTop + cH * 0.48,
-        vw * 0.28
-      );
-      centerGlow.addColorStop(0, 'rgba(184, 58, 126, 0.22)');
-      centerGlow.addColorStop(1, 'transparent');
-      ctx.fillStyle = centerGlow;
-      ctx.fillRect(vx, cyTop, vw, cH);
+        // Dense crimson-pink Linux kernel & Fairy hijacking code blocks on sceneCanvas
+        for (let pass = 0; pass < 2; pass += 1) {
+          for (let ci = 0; ci < CODE_STREAMS.length; ci += 1) {
+            const st = CODE_STREAMS[ci];
+            if (st.depth !== pass) continue;
+            const fontPx = Math.max(9, Math.round(sh * st.fontMul));
+            const lineH = Math.round(fontPx * 1.46);
+            const scaleSpd = sh / 400;
+            const xBase = st.xFrac * sw + (u > 0.88 ? (Math.random() - 0.5) * 8 : 0);
+            const scrollPx = tSec * st.speed * scaleSpd * (0.95 + u * 0.45);
+            const count = Math.ceil(sh / lineH) + 3;
+            const startIdx = Math.floor(scrollPx / lineH);
+            const offsetPx = scrollPx % lineH;
 
-      // Dense crimson-pink Linux kernel & Fairy hijacking code blocks matching Frame 11.45s
-      for (let pass = 0; pass < 2; pass += 1) {
-        for (let ci = 0; ci < CODE_STREAMS.length; ci += 1) {
-          const st = CODE_STREAMS[ci];
-          if (st.depth !== pass) continue;
-          const fontPx = Math.max(11, Math.round(cH * st.fontMul));
-          const lineH = Math.round(fontPx * 1.46);
-          const xBase = vx + st.xFrac * vw + (u > 0.88 ? (Math.random() - 0.5) * 10 : 0);
-          const scrollPx = tSec * st.speed * (0.95 + u * 0.45);
-          const count = Math.ceil(cH / lineH) + 3;
-          const startIdx = Math.floor(scrollPx / lineH);
-          const offsetPx = scrollPx % lineH;
+            sctx.save();
+            sctx.font = `${pass === 1 ? 700 : 600} ${fontPx}px "Cascadia Code", Consolas, monospace`;
+            sctx.textAlign = 'left';
+            sctx.textBaseline = 'top';
 
-          ctx.save();
-          ctx.font = `${pass === 1 ? 700 : 600} ${fontPx}px "Cascadia Code", Consolas, monospace`;
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'top';
+            for (let j = -1; j < count; j += 1) {
+              const lineIdx = ((startIdx + j) * (st.dir < 0 ? 1 : -1) + st.seed * 7 + 10000) % HACK_LINES.length;
+              const txt = HACK_LINES[lineIdx];
+              const y = st.dir < 0 ? j * lineH - offsetPx : sh - (j * lineH - offsetPx) - lineH;
+              if (y < -lineH || y > sh) continue;
 
-          for (let j = -1; j < count; j += 1) {
-            const lineIdx = ((startIdx + j) * (st.dir < 0 ? 1 : -1) + st.seed * 7 + 10000) % HACK_LINES.length;
-            const txt = HACK_LINES[lineIdx];
-            const y = cyTop + (st.dir < 0 ? j * lineH - offsetPx : cH - (j * lineH - offsetPx) - lineH);
-            if (y < cyTop - lineH || y > cyTop + cH) continue;
+              const isBurntWhite = ((startIdx + j + st.seed) % 7) === 0;
+              const isActiveBlock = txt.includes('kmalloc') || txt.includes('nblocks') || txt.includes('Library') || txt.includes('out_undo');
 
-            const isBurntWhite = ((startIdx + j + st.seed) % 7) === 0;
-            const isActiveBlock = txt.includes('kmalloc') || txt.includes('nblocks') || txt.includes('Library') || txt.includes('out_undo');
-
-            if (isBurntWhite && pass === 1) {
-              // White-pink phosphor halation bar + bright burnt line like ZZZ TV screen code
-              ctx.fillStyle = 'rgba(220, 48, 118, 0.16)';
-              ctx.fillRect(xBase - 8, y - 1, vw * 0.44, lineH);
-              ctx.shadowColor = 'rgba(255, 62, 138, 0.85)';
-              ctx.shadowBlur = 10;
-              ctx.fillStyle = '#fce6f1';
-            } else if (isActiveBlock) {
-              ctx.shadowBlur = pass === 1 ? 6 : 0;
-              ctx.shadowColor = 'rgba(232, 42, 108, 0.6)';
-              ctx.fillStyle = pass === 1 ? 'rgba(255, 110, 166, 0.92)' : 'rgba(218, 42, 104, 0.48)';
-            } else {
-              ctx.shadowBlur = 0;
-              ctx.fillStyle = pass === 1 ? 'rgba(235, 58, 128, 0.72)' : 'rgba(184, 34, 92, 0.36)';
+              if (isBurntWhite && pass === 1) {
+                sctx.fillStyle = 'rgba(208, 62, 128, 0.2)';
+                sctx.fillRect(xBase - 6, y - 1, sw * 0.44, lineH);
+                sctx.shadowColor = 'rgba(236, 74, 148, 0.78)';
+                sctx.shadowBlur = 7;
+                sctx.fillStyle = '#f8e6f2';
+              } else if (isActiveBlock) {
+                sctx.shadowBlur = pass === 1 ? 4 : 0;
+                sctx.shadowColor = 'rgba(218, 56, 122, 0.52)';
+                sctx.fillStyle = pass === 1 ? 'rgba(242, 118, 174, 0.9)' : 'rgba(202, 58, 118, 0.5)';
+              } else {
+                sctx.shadowBlur = 0;
+                sctx.fillStyle = pass === 1 ? 'rgba(222, 74, 138, 0.72)' : 'rgba(168, 46, 98, 0.38)';
+              }
+              sctx.fillText(txt, xBase, y);
             }
-            ctx.fillText(txt, xBase, y);
+            sctx.restore();
           }
-          ctx.restore();
         }
+
+        // Visual bridge (1550ms..2280ms): classic translucent OS error-style windows matching boot.webm at 2.2s
+        if (elapsedMs >= 1550 && elapsedMs < 2280) {
+          const wu = Math.min(1, (elapsedMs - 1550) / 360);
+          const winConfigs = [
+            { x: 0.11, y: 0.18, w: 0.36, h: 0.34, delay: 0.0 },
+            { x: 0.48, y: 0.24, w: 0.4, h: 0.38, delay: 0.22 },
+            { x: 0.27, y: 0.46, w: 0.42, h: 0.34, delay: 0.45 },
+          ];
+          for (let wi = 0; wi < winConfigs.length; wi += 1) {
+            const wc = winConfigs[wi];
+            const localA = Math.max(0, Math.min(1, (wu - wc.delay) * 2.4)) * (elapsedMs > 2100 ? (2280 - elapsedMs) / 180 : 1);
+            if (localA <= 0.02) continue;
+            const wx = sw * wc.x;
+            const wy = sh * wc.y;
+            const ww = sw * wc.w;
+            const wh = sh * wc.h;
+            const titleH = Math.max(10, sh * 0.048);
+
+            sctx.save();
+            sctx.globalAlpha = localA * 0.86;
+            sctx.fillStyle = 'rgba(42, 18, 32, 0.82)';
+            sctx.fillRect(wx, wy, ww, wh);
+            sctx.fillStyle = 'rgba(240, 214, 230, 0.28)';
+            sctx.fillRect(wx, wy, ww, titleH);
+            sctx.strokeStyle = 'rgba(240, 206, 226, 0.65)';
+            sctx.lineWidth = 1.2;
+            sctx.strokeRect(wx, wy, ww, wh);
+            for (let d = 0; d < 3; d += 1) {
+              sctx.fillStyle = 'rgba(248, 226, 240, 0.82)';
+              sctx.beginPath();
+              sctx.arc(wx + ww - (9 + d * 8), wy + titleH * 0.5, 2, 0, Math.PI * 2);
+              sctx.fill();
+            }
+            sctx.beginPath();
+            sctx.rect(wx + 6, wy + titleH + 3, ww - 12, wh - titleH - 6);
+            sctx.clip();
+            sctx.font = `600 ${Math.max(8, Math.round(sh * 0.023))}px "Cascadia Code", Consolas, monospace`;
+            sctx.fillStyle = 'rgba(244, 150, 198, 0.86)';
+            for (let li = 0; li < 6; li += 1) {
+              sctx.fillText(HACK_LINES[(li + wi * 5 + Math.floor(tSec * 14)) % HACK_LINES.length], wx + 8, wy + titleH + 6 + li * Math.round(sh * 0.04));
+            }
+            sctx.restore();
+          }
+        }
+
+        // Transition dissolve into video frame 0.00s smoky dark plum CRT screen
+        if (elapsedMs >= HACK_DURATION_MS - 250) {
+          const tu = (elapsedMs - (HACK_DURATION_MS - 250)) / 250;
+          for (let s = 0; s < 8; s += 1) {
+            const sy = ((s * 89 + tickBucket * 43) % 100) * 0.01 * sh;
+            sctx.fillStyle = s % 2 === 0
+              ? `rgba(244, 212, 230, ${(0.22 * (1 - tu)).toFixed(2)})`
+              : `rgba(184, 58, 126, ${(0.3 * (1 - tu)).toFixed(2)})`;
+            sctx.fillRect(0, sy, sw, sh * 0.024);
+          }
+          sctx.fillStyle = `rgba(20, 7, 15, ${Math.min(1, tu * 0.94).toFixed(2)})`;
+          sctx.fillRect(0, 0, sw, sh);
+        }
+        sctx.restore();
       }
 
-      // Visual bridge (1550ms..2200ms): subtle translucent OS-style windows scrolling red code, echoing Fairy's windows at 2.2s
-      if (elapsedMs >= 1550 && elapsedMs < 2280) {
-        const wu = Math.min(1, (elapsedMs - 1550) / 360);
-        const winConfigs = [
-          { x: 0.11, y: 0.18, w: 0.36, h: 0.34, delay: 0.0 },
-          { x: 0.48, y: 0.24, w: 0.4, h: 0.38, delay: 0.22 },
-          { x: 0.27, y: 0.46, w: 0.42, h: 0.34, delay: 0.45 },
-        ];
-        for (let wi = 0; wi < winConfigs.length; wi += 1) {
-          const wc = winConfigs[wi];
-          const localA = Math.max(0, Math.min(1, (wu - wc.delay) * 2.4)) * (elapsedMs > 2100 ? (2280 - elapsedMs) / 180 : 1);
-          if (localA <= 0.02) continue;
-          const wx = vx + vw * wc.x;
-          const wy = cyTop + cH * wc.y;
-          const ww = vw * wc.w;
-          const wh = cH * wc.h;
-          const titleH = Math.max(14, cH * 0.045);
-
-          ctx.save();
-          ctx.globalAlpha = localA * 0.88;
-          ctx.fillStyle = 'rgba(24, 6, 16, 0.84)';
-          ctx.fillRect(wx, wy, ww, wh);
-          ctx.fillStyle = 'rgba(248, 224, 238, 0.24)';
-          ctx.fillRect(wx, wy, ww, titleH);
-          ctx.strokeStyle = 'rgba(245, 206, 228, 0.65)';
-          ctx.lineWidth = 1.4;
-          ctx.strokeRect(wx, wy, ww, wh);
-          // 3 tiny classic OS window dots matching boot.webm error windows
-          for (let d = 0; d < 3; d += 1) {
-            ctx.fillStyle = 'rgba(255, 226, 242, 0.85)';
-            ctx.beginPath();
-            ctx.arc(wx + ww - (12 + d * 10), wy + titleH * 0.5, 2.6, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.beginPath();
-          ctx.rect(wx + 8, wy + titleH + 4, ww - 16, wh - titleH - 8);
-          ctx.clip();
-          ctx.font = `600 ${Math.max(10, Math.round(cH * 0.021))}px "Cascadia Code", Consolas, monospace`;
-          ctx.fillStyle = 'rgba(255, 134, 186, 0.88)';
-          for (let li = 0; li < 6; li += 1) {
-            ctx.fillText(HACK_LINES[(li + wi * 5 + Math.floor(tSec * 14)) % HACK_LINES.length], wx + 10, wy + titleH + 8 + li * Math.round(cH * 0.036));
-          }
-          ctx.restore();
-        }
-      }
-
-      // Transition dissolve (2200ms..2450ms): horizontal CRT static tear fading into video frame 0.00s smoky plum void
-      if (elapsedMs >= HACK_DURATION_MS - 250) {
-        const tu = (elapsedMs - (HACK_DURATION_MS - 250)) / 250;
-        for (let s = 0; s < 8; s += 1) {
-          const sy = cyTop + ((s * 89 + tickBucket * 43) % 100) * 0.01 * cH;
-          ctx.fillStyle = s % 2 === 0
-            ? `rgba(248, 210, 232, ${(0.22 * (1 - tu)).toFixed(2)})`
-            : `rgba(184, 58, 126, ${(0.32 * (1 - tu)).toFixed(2)})`;
-          ctx.fillRect(vx, sy, vw, cH * 0.022);
-        }
-        ctx.fillStyle = `rgba(14, 4, 10, ${Math.min(1, tu * 0.94).toFixed(2)})`;
-        ctx.fillRect(vx, cyTop, vw, cH);
-      }
-
-      ctx.restore();
-      applyCrtFilmFinish(vx, cyTop, vw, cH, nowMs, 0);
+      compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, 0, 1);
       drawLetterboxBars(vx, vy, vw, vh);
       setHudPct(u * 16, 'YOUKAI.OS // XÂM NHẬP LÕI H.D.D');
     };
 
-    // Draws ZZZ in-game 10-spike hollow rotating double ring bezel (Frame 13.65s & 14.15s)
-    const drawInGameSpikedBezel = (cx, cy, r, rotRad, isGreyGlitch) => {
+    // Draws ZZZ in-game 10-spike hollow rotating double ring bezel onto targetCtx
+    const drawInGameSpikedBezel = (targetCtx, cx, cy, r, rotRad, isGreyGlitch) => {
       const spikeCount = 10;
       const outerRingR = r * 1.075;
       const innerRingR = r * 0.945;
 
-      ctx.save();
-      ctx.shadowColor = isGreyGlitch ? 'rgba(232, 240, 255, 0.8)' : 'rgba(222, 46, 134, 0.88)';
-      ctx.shadowBlur = 18;
+      targetCtx.save();
+      targetCtx.shadowColor = isGreyGlitch ? 'rgba(232, 240, 255, 0.78)' : 'rgba(218, 56, 140, 0.84)';
+      targetCtx.shadowBlur = 12;
 
-      // Dark translucent double-bezel trench separating center sphere and outer edge
-      ctx.strokeStyle = isGreyGlitch ? 'rgba(84, 94, 110, 0.72)' : 'rgba(90, 18, 59, 0.78)';
-      ctx.lineWidth = (outerRingR - innerRingR) * 0.9;
-      ctx.beginPath();
-      ctx.arc(cx, cy, (outerRingR + innerRingR) * 0.5, 0, Math.PI * 2);
-      ctx.stroke();
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(84, 94, 110, 0.72)' : 'rgba(92, 22, 62, 0.8)';
+      targetCtx.lineWidth = (outerRingR - innerRingR) * 0.9;
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, (outerRingR + innerRingR) * 0.5, 0, Math.PI * 2);
+      targetCtx.stroke();
 
-      // Inner bright bevel hairline
-      ctx.strokeStyle = isGreyGlitch ? 'rgba(245, 250, 255, 0.85)' : 'rgba(255, 140, 207, 0.86)';
-      ctx.lineWidth = Math.max(1.5, r * 0.015);
-      ctx.beginPath();
-      ctx.arc(cx, cy, innerRingR, 0, Math.PI * 2);
-      ctx.stroke();
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(245, 250, 255, 0.82)' : 'rgba(248, 148, 206, 0.82)';
+      targetCtx.lineWidth = Math.max(1.2, r * 0.015);
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, innerRingR, 0, Math.PI * 2);
+      targetCtx.stroke();
 
-      // Outer 10-spike slender rotating rim
-      ctx.beginPath();
+      targetCtx.beginPath();
       for (let i = 0; i < spikeCount; i += 1) {
         const aBase = rotRad + (i * Math.PI * 2) / spikeCount;
-        const aMid = rotRad + ((i + 0.5) * Math.PI * 2) / spikeCount;
         const aNext = rotRad + ((i + 1) * Math.PI * 2) / spikeCount;
         const tipR = outerRingR * (i % 2 === 0 ? 1.19 : 1.14);
         const hw = 0.052;
         if (i === 0) {
-          ctx.moveTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
+          targetCtx.moveTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
         } else {
-          ctx.lineTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
+          targetCtx.lineTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
         }
-        ctx.lineTo(cx + Math.cos(aBase) * tipR, cy + Math.sin(aBase) * tipR);
-        ctx.lineTo(cx + Math.cos(aBase + hw) * outerRingR, cy + Math.sin(aBase + hw) * outerRingR);
-        ctx.arc(cx, cy, outerRingR, aBase + hw, aNext - hw);
-        void aMid;
+        targetCtx.lineTo(cx + Math.cos(aBase) * tipR, cy + Math.sin(aBase) * tipR);
+        targetCtx.lineTo(cx + Math.cos(aBase + hw) * outerRingR, cy + Math.sin(aBase + hw) * outerRingR);
+        targetCtx.arc(cx, cy, outerRingR, aBase + hw, aNext - hw);
       }
-      ctx.closePath();
-      ctx.fillStyle = isGreyGlitch ? 'rgba(182, 194, 212, 0.22)' : 'rgba(255, 76, 168, 0.18)';
-      ctx.fill();
-      ctx.strokeStyle = isGreyGlitch ? 'rgba(240, 246, 255, 0.92)' : 'rgba(255, 132, 202, 0.92)';
-      ctx.lineWidth = Math.max(1.8, r * 0.018);
-      ctx.lineJoin = 'miter';
-      ctx.stroke();
-      ctx.restore();
+      targetCtx.closePath();
+      targetCtx.fillStyle = isGreyGlitch ? 'rgba(182, 194, 212, 0.2)' : 'rgba(240, 86, 168, 0.18)';
+      targetCtx.fill();
+      targetCtx.strokeStyle = isGreyGlitch ? 'rgba(238, 244, 255, 0.88)' : 'rgba(248, 142, 202, 0.88)';
+      targetCtx.lineWidth = Math.max(1.4, r * 0.018);
+      targetCtx.lineJoin = 'miter';
+      targetCtx.stroke();
+      targetCtx.restore();
     };
 
-    // Authentic ZZZ glass-and-rising-liquid-wave percentage orb (Frames 13.65s, 14.15s, 14.78s)
-    const drawLiquidWaveOrb = (cx, cy, radius, pctVal, liquidPct, flags) => {
+    // Authentic ZZZ glass-and-rising-liquid-wave percentage orb rendered onto sceneCanvas
+    const drawLiquidWaveOrb = (targetCtx, cx, cy, radius, pctVal, liquidPct, flags) => {
       const {
         isGreyGlitch = false,
         rotSec = 0,
@@ -1524,49 +1576,49 @@
       } = flags || {};
 
       const r = radius * (1 + punch * 0.025);
-      const jx = isGreyGlitch ? (Math.random() - 0.5) * r * 0.07 : 0;
-      const jy = isGreyGlitch ? (Math.random() - 0.5) * r * 0.04 : 0;
+      const jx = isGreyGlitch ? (Math.random() - 0.5) * r * 0.06 : 0;
+      const jy = isGreyGlitch ? (Math.random() - 0.5) * r * 0.035 : 0;
 
-      ctx.save();
-      ctx.globalAlpha = opacity;
-      ctx.translate(jx, jy);
+      targetCtx.save();
+      targetCtx.globalAlpha = opacity;
+      targetCtx.translate(jx, jy);
 
-      // 1. Soft atmospheric magenta-plum outer bloom (no sharp sci-fi spokes)
+      // 1. Soft plum-magenta outer bloom
       const bloomR = r * (2.35 + overexposure * 0.7);
-      const bloom = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, bloomR);
+      const bloom = targetCtx.createRadialGradient(cx, cy, r * 0.2, cx, cy, bloomR);
       if (isGreyGlitch) {
-        bloom.addColorStop(0, 'rgba(246, 250, 255, 0.88)');
-        bloom.addColorStop(0.45, 'rgba(176, 192, 216, 0.4)');
+        bloom.addColorStop(0, 'rgba(244, 248, 255, 0.82)');
+        bloom.addColorStop(0.45, 'rgba(176, 192, 216, 0.36)');
         bloom.addColorStop(1, 'transparent');
       } else {
-        bloom.addColorStop(0, `rgba(255, 96, 178, ${(0.88 + overexposure * 0.12).toFixed(2)})`);
-        bloom.addColorStop(0.38, 'rgba(208, 34, 122, 0.58)');
-        bloom.addColorStop(0.74, 'rgba(116, 14, 68, 0.22)');
+        bloom.addColorStop(0, `rgba(242, 98, 174, ${(0.82 + overexposure * 0.14).toFixed(2)})`);
+        bloom.addColorStop(0.4, 'rgba(192, 42, 122, 0.52)');
+        bloom.addColorStop(0.76, 'rgba(104, 18, 66, 0.2)');
         bloom.addColorStop(1, 'transparent');
       }
-      ctx.fillStyle = bloom;
-      ctx.beginPath();
-      ctx.arc(cx, cy, bloomR, 0, Math.PI * 2);
-      ctx.fill();
+      targetCtx.fillStyle = bloom;
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, bloomR, 0, Math.PI * 2);
+      targetCtx.fill();
 
-      // Horizontal anamorphic phosphor flare behind the orb matching Boot video style
+      // Horizontal anamorphic phosphor flare behind orb matching Boot video style
       if (!simpleMini) {
         const flareW = r * (3.2 + overexposure * 1.4);
-        const flareH = r * (0.28 + overexposure * 0.25);
-        const hFlare = ctx.createRadialGradient(cx, cy, 1, cx, cy, flareW * 0.5);
-        hFlare.addColorStop(0, isGreyGlitch ? 'rgba(255,255,255,0.42)' : `rgba(255, 134, 204, ${(0.3 + overexposure * 0.35).toFixed(2)})`);
+        const flareH = r * (0.28 + overexposure * 0.24);
+        const hFlare = targetCtx.createRadialGradient(cx, cy, 1, cx, cy, flareW * 0.5);
+        hFlare.addColorStop(0, isGreyGlitch ? 'rgba(255,255,255,0.36)' : `rgba(248, 146, 204, ${(0.28 + overexposure * 0.32).toFixed(2)})`);
         hFlare.addColorStop(1, 'transparent');
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(1, flareH / flareW);
-        ctx.fillStyle = hFlare;
-        ctx.beginPath();
-        ctx.arc(0, 0, flareW * 0.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        targetCtx.save();
+        targetCtx.translate(cx, cy);
+        targetCtx.scale(1, flareH / flareW);
+        targetCtx.fillStyle = hFlare;
+        targetCtx.beginPath();
+        targetCtx.arc(0, 0, flareW * 0.5, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.restore();
       }
 
-      // 2. Soft expanding shockwave ripples emitted on number ticks
+      // 2. Soft expanding ripple rings on number ticks
       if (!simpleMini) {
         for (let si = rippleWaves.length - 1; si >= 0; si -= 1) {
           const rw = rippleWaves[si];
@@ -1575,185 +1627,156 @@
             rippleWaves.splice(si, 1);
             continue;
           }
-          ctx.save();
-          ctx.strokeStyle = isGreyGlitch
-            ? `rgba(255, 255, 255, ${((1 - age) * 0.45).toFixed(2)})`
-            : `rgba(255, 126, 198, ${((1 - age) * 0.38).toFixed(2)})`;
-          ctx.lineWidth = Math.max(1.5, r * 0.03 * (1 - age));
-          ctx.beginPath();
-          ctx.arc(cx, cy, r * (1.06 + age * 0.95), 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
+          targetCtx.save();
+          targetCtx.strokeStyle = isGreyGlitch
+            ? `rgba(255, 255, 255, ${((1 - age) * 0.4).toFixed(2)})`
+            : `rgba(248, 134, 198, ${((1 - age) * 0.34).toFixed(2)})`;
+          targetCtx.lineWidth = Math.max(1.2, r * 0.03 * (1 - age));
+          targetCtx.beginPath();
+          targetCtx.arc(cx, cy, r * (1.06 + age * 0.95), 0, Math.PI * 2);
+          targetCtx.stroke();
+          targetCtx.restore();
         }
       }
 
-      // 3. Rotating 10-spike slender hollow bezel around the glass sphere
-      drawInGameSpikedBezel(cx, cy, r, rotSec * 0.35, isGreyGlitch);
+      // 3. Rotating 10-spike slender hollow bezel
+      drawInGameSpikedBezel(targetCtx, cx, cy, r, rotSec * 0.35, isGreyGlitch);
 
-      // 4. Inner glass vessel + two-layer rising liquid energy wave driven by percentage
+      // 4. Inner glass vessel + two-layer rising liquid wave driven by percentage
       const innerR = r * 0.91;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-      ctx.clip();
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      targetCtx.clip();
 
-      // Dark translucent plum glass interior in upper void (matching upper half of '62' & '64' in ZZZ video!)
-      const glassBg = ctx.createRadialGradient(cx, cy - innerR * 0.2, innerR * 0.1, cx, cy, innerR);
+      const glassBg = targetCtx.createRadialGradient(cx, cy - innerR * 0.2, innerR * 0.1, cx, cy, innerR);
       if (isGreyGlitch) {
-        glassBg.addColorStop(0, '#727f96');
+        glassBg.addColorStop(0, '#6e7b91');
         glassBg.addColorStop(1, '#262d3a');
       } else {
-        glassBg.addColorStop(0, '#5a163d');
-        glassBg.addColorStop(0.58, '#2d081d');
-        glassBg.addColorStop(1, '#180410');
+        glassBg.addColorStop(0, '#5a1a40');
+        glassBg.addColorStop(0.58, '#2e0c21');
+        glassBg.addColorStop(1, '#1a0612');
       }
-      ctx.fillStyle = glassBg;
-      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+      targetCtx.fillStyle = glassBg;
+      targetCtx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
 
-      // Rising 2-layer undulating liquid energy filled according to liquidPct (0..100)
-      const normFill = Math.max(0.04, Math.min(1.06, liquidPct / 100));
+      // Two undulating liquid energy waves rising smoothly with percentage
+      const normFill = Math.max(0.05, Math.min(1.06, liquidPct / 100));
       const waterY = cy + innerR - normFill * (innerR * 2);
       const ampBase = innerR * (0.048 + splash * 0.065) * (normFill >= 1 ? 0.2 : 1);
 
-      // Back liquid wave (darker crimson-magenta)
-      ctx.beginPath();
-      ctx.moveTo(cx - innerR - 4, cy + innerR + 4);
-      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(4, innerR * 0.08)) {
+      targetCtx.beginPath();
+      targetCtx.moveTo(cx - innerR - 4, cy + innerR + 4);
+      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(3, innerR * 0.08)) {
         const dx = (x - cx) / innerR;
         const wy = waterY + Math.sin(dx * 3.1 - rotSec * 3.2) * ampBase * 0.85;
-        ctx.lineTo(x, wy);
+        targetCtx.lineTo(x, wy);
       }
-      ctx.lineTo(cx + innerR + 4, cy + innerR + 4);
-      ctx.closePath();
-      ctx.fillStyle = isGreyGlitch ? 'rgba(130, 145, 168, 0.72)' : 'rgba(164, 18, 92, 0.86)';
-      ctx.fill();
+      targetCtx.lineTo(cx + innerR + 4, cy + innerR + 4);
+      targetCtx.closePath();
+      targetCtx.fillStyle = isGreyGlitch ? 'rgba(130, 145, 168, 0.72)' : 'rgba(156, 26, 94, 0.84)';
+      targetCtx.fill();
 
-      // Front liquid wave (bright glowing pink-magenta gradient)
-      ctx.beginPath();
+      targetCtx.beginPath();
       const crestPts = [];
-      ctx.moveTo(cx - innerR - 4, cy + innerR + 4);
-      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(3, innerR * 0.06)) {
+      targetCtx.moveTo(cx - innerR - 4, cy + innerR + 4);
+      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(2.5, innerR * 0.06)) {
         const dx = (x - cx) / innerR;
         const wy = waterY + Math.sin(dx * 3.6 + rotSec * 4.4) * ampBase + Math.cos(dx * 2.1 - rotSec * 2.1) * ampBase * 0.35;
         crestPts.push([x, wy]);
-        ctx.lineTo(x, wy);
+        targetCtx.lineTo(x, wy);
       }
-      ctx.lineTo(cx + innerR + 4, cy + innerR + 4);
-      ctx.closePath();
-      const liqGrad = ctx.createLinearGradient(0, waterY - ampBase, 0, cy + innerR);
+      targetCtx.lineTo(cx + innerR + 4, cy + innerR + 4);
+      targetCtx.closePath();
+      const liqGrad = targetCtx.createLinearGradient(0, waterY - ampBase, 0, cy + innerR);
       if (isGreyGlitch) {
         liqGrad.addColorStop(0, '#dfe8f5');
         liqGrad.addColorStop(1, '#79879e');
       } else {
-        liqGrad.addColorStop(0, '#ff48ab');
-        liqGrad.addColorStop(0.5, '#d61c7e');
-        liqGrad.addColorStop(1, '#750a42');
+        liqGrad.addColorStop(0, '#f054a8');
+        liqGrad.addColorStop(0.5, '#c2247c');
+        liqGrad.addColorStop(1, '#6b1042');
       }
-      ctx.fillStyle = liqGrad;
-      ctx.fill();
+      targetCtx.fillStyle = liqGrad;
+      targetCtx.fill();
 
-      // Luminous bright meniscus ridge at the surface of the pink liquid
       if (crestPts.length > 1 && normFill < 0.99) {
-        ctx.beginPath();
-        ctx.moveTo(crestPts[0][0], crestPts[0][1]);
+        targetCtx.beginPath();
+        targetCtx.moveTo(crestPts[0][0], crestPts[0][1]);
         for (let i = 1; i < crestPts.length; i += 1) {
-          ctx.lineTo(crestPts[i][0], crestPts[i][1]);
+          targetCtx.lineTo(crestPts[i][0], crestPts[i][1]);
         }
-        ctx.strokeStyle = isGreyGlitch ? '#ffffff' : '#ffbae2';
-        ctx.lineWidth = Math.max(1.5, r * 0.022);
-        ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff52b2';
-        ctx.shadowBlur = 10;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
+        targetCtx.strokeStyle = isGreyGlitch ? '#ffffff' : '#f8cbe6';
+        targetCtx.lineWidth = Math.max(1.2, r * 0.022);
+        targetCtx.shadowColor = isGreyGlitch ? '#ffffff' : '#eb52a6';
+        targetCtx.shadowBlur = 7;
+        targetCtx.stroke();
+        targetCtx.shadowBlur = 0;
       }
 
-      // Delicate rising energy bubbles inside the liquid body
       if (!simpleMini) {
         for (let bi = 0; bi < BUBBLES.length; bi += 1) {
           const b = BUBBLES[bi];
           const byProg = ((rotSec * b.speed + b.ph) % 1);
           const bx = cx + (b.xSeed * 2 - 1) * innerR * 0.78 + Math.sin(rotSec * 3 + b.ph) * innerR * 0.05;
-          const by = cy + innerR - byProg * Math.max(8, cy + innerR - waterY);
-          if (by > waterY + 4) {
-            ctx.fillStyle = `rgba(255, 224, 242, ${(0.42 * (1 - byProg)).toFixed(2)})`;
-            ctx.beginPath();
-            ctx.arc(bx, by, Math.max(1.2, innerR * b.size), 0, Math.PI * 2);
-            ctx.fill();
+          const by = cy + innerR - byProg * Math.max(6, cy + innerR - waterY);
+          if (by > waterY + 3) {
+            targetCtx.fillStyle = `rgba(248, 224, 240, ${(0.4 * (1 - byProg)).toFixed(2)})`;
+            targetCtx.beginPath();
+            targetCtx.arc(bx, by, Math.max(1, innerR * b.size), 0, Math.PI * 2);
+            targetCtx.fill();
           }
         }
       }
 
-      // Soft curved top glass dome reflection + inner rim shadow
-      const dome = ctx.createLinearGradient(0, cy - innerR, 0, cy);
-      dome.addColorStop(0, 'rgba(255, 212, 238, 0.24)');
+      const dome = targetCtx.createLinearGradient(0, cy - innerR, 0, cy);
+      dome.addColorStop(0, 'rgba(248, 214, 236, 0.22)');
       dome.addColorStop(0.55, 'transparent');
-      ctx.fillStyle = dome;
-      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR);
+      targetCtx.fillStyle = dome;
+      targetCtx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR);
 
-      ctx.strokeStyle = 'rgba(255, 198, 232, 0.34)';
-      ctx.lineWidth = Math.max(1.5, r * 0.02);
-      ctx.beginPath();
-      ctx.arc(cx, cy, innerR * 0.96, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 5. Giant burnt-white CRT digits filling the sphere (clipped neatly inside bezel, Frame 13.65s scale!)
+      // 5. Giant burnt pearl-white CRT digits filling sphere (compositeCrtTelevision cuts bold scanlines across them!)
       const numText = String(pctVal).padStart(2, '0');
       const digitScale = 1 + punch * 0.055;
-      ctx.save();
-      ctx.translate(cx, cy + r * 0.05);
-      ctx.scale(digitScale, digitScale);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `900 ${Math.round(r * (pctVal >= 100 ? 0.98 : 1.24))}px "Bahnschrift", "Arial Black", "Segoe UI", sans-serif`;
+      targetCtx.save();
+      targetCtx.translate(cx, cy + r * 0.05);
+      targetCtx.scale(digitScale, digitScale);
+      targetCtx.textAlign = 'center';
+      targetCtx.textBaseline = 'middle';
+      targetCtx.font = `900 ${Math.round(r * (pctVal >= 100 ? 0.98 : 1.24))}px "Bahnschrift", "Arial Black", "Segoe UI", sans-serif`;
 
-      if (isGreyGlitch) {
-        ctx.fillStyle = 'rgba(130, 198, 255, 0.55)';
-        ctx.fillText(numText, -r * 0.04, 0);
-      } else {
-        ctx.fillStyle = 'rgba(255, 36, 132, 0.58)';
-        ctx.fillText(numText, -r * 0.022, 0);
-      }
+      targetCtx.fillStyle = isGreyGlitch ? 'rgba(130, 198, 255, 0.5)' : 'rgba(232, 48, 128, 0.5)';
+      targetCtx.fillText(numText, isGreyGlitch ? -r * 0.036 : -r * 0.02, 0);
 
-      ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff329a';
-      ctx.shadowBlur = Math.round(r * (0.28 + overexposure * 0.25));
-      ctx.fillStyle = isGreyGlitch ? '#f4f8ff' : '#fff2fa';
-      ctx.fillText(numText, 0, 0);
-      ctx.shadowBlur = Math.round(r * 0.08);
-      ctx.fillText(numText, 0, 0);
+      targetCtx.shadowColor = isGreyGlitch ? '#ffffff' : '#eb4298';
+      targetCtx.shadowBlur = Math.round(r * (0.24 + overexposure * 0.22));
+      targetCtx.fillStyle = isGreyGlitch ? '#f2f6fc' : '#fae8f4';
+      targetCtx.fillText(numText, 0, 0);
+      targetCtx.restore();
 
-      // Subtle CRT phosphor scanlines textured into the burnt-white digits (matches Frame 14.78s!)
-      ctx.fillStyle = isGreyGlitch ? 'rgba(90, 104, 128, 0.18)' : 'rgba(218, 36, 128, 0.16)';
-      const step = Math.max(3, Math.round(r * 0.042));
-      for (let sy = -r; sy <= r; sy += step) {
-        ctx.fillRect(-r, sy, r * 2, 1.2);
-      }
-      ctx.restore();
+      targetCtx.restore(); // end inner sphere clip
 
-      ctx.restore(); // end inner sphere clip
-
-      // Subtle cutscene-style caption below orb when needed (clean bottom-aligned film text)
       if (subLabel && !simpleMini) {
-        ctx.save();
-        ctx.font = `700 ${Math.max(11, Math.round(r * 0.11))}px "Segoe UI", "Cascadia Code", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
-        ctx.strokeText(subLabel, cx, cy + r * 1.38);
-        ctx.fillStyle = isGreyGlitch ? '#e8f1ff' : '#f7e4ef';
-        ctx.fillText(subLabel, cx, cy + r * 1.38);
-        ctx.restore();
+        targetCtx.save();
+        targetCtx.font = `700 ${Math.max(8, Math.round(r * 0.115))}px "Segoe UI", "Cascadia Code", sans-serif`;
+        targetCtx.textAlign = 'center';
+        targetCtx.lineWidth = 2.5;
+        targetCtx.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+        targetCtx.strokeText(subLabel, cx, cy + r * 1.38);
+        targetCtx.fillStyle = isGreyGlitch ? '#e8f1ff' : '#f4e0ec';
+        targetCtx.fillText(subLabel, cx, cy + r * 1.38);
+        targetCtx.restore();
       }
 
-      ctx.restore();
+      targetCtx.restore();
     };
 
     const drawOrbStage = (nowMs, vx, vy, vw, vh, cyTop, cH) => {
       const orbElapsed = nowMs - stageStartMs;
       const rotSec = orbElapsed * 0.001;
-      const cx = vx + vw * 0.5;
-      const cy = cyTop + cH * 0.5;
 
-      // Smooth 4600ms progression matching ZZZ cuts: 00->58..61 | 62->63[glitch]->64..94 | 95..100 [macro] | Climax Burst
+      // Smooth 4600ms ZZZ cuts: 00->58..61 | 62->63[glitch]->64..94 | 95..100 [macro] | Climax Burst
       let pctVal = 0;
       let progressU = 0;
       if (orbElapsed < 850) {
@@ -1809,139 +1832,138 @@
       const overexposure = inClimaxBurst ? 1 : macroU * 0.75;
 
       if (!inClimaxBurst) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(vx, cyTop, vw, cH);
-        ctx.clip();
+        if (sctx) {
+          const scx = sw * 0.5;
+          const scy = sh * 0.5;
+          sctx.save();
+          sctx.clearRect(0, 0, sw, sh);
 
-        // Atmosphere: identical deep plum base + swirling smoky nebula clouds around the orb
-        const bg = ctx.createRadialGradient(cx, cy, cH * 0.08, cx, cy, vw * 0.65);
-        bg.addColorStop(0, isGreyGlitch ? '#343b48' : macroU > 0 ? '#5c0e38' : '#3a0a24');
-        bg.addColorStop(0.58, '#190510');
-        bg.addColorStop(1, '#090206');
-        ctx.fillStyle = bg;
-        ctx.fillRect(vx, cyTop, vw, cH);
+          // Lifted smoky plum CRT atmosphere matching macro_backdrop (#2c1421 -> #442334)
+          const bg = sctx.createRadialGradient(scx, scy, sh * 0.08, scx, scy, sw * 0.65);
+          bg.addColorStop(0, isGreyGlitch ? '#3c4350' : macroU > 0 ? '#5c143c' : '#3d152b');
+          bg.addColorStop(0.58, '#26101e');
+          bg.addColorStop(1, '#140810');
+          sctx.fillStyle = bg;
+          sctx.fillRect(0, 0, sw, sh);
 
-        for (let si = 0; si < SMOKE_PUFFS.length; si += 1) {
-          const sp = SMOKE_PUFFS[si];
-          const sx = cx + sp.ax * vw + Math.sin(rotSec * sp.speed + sp.ph) * vw * 0.06;
-          const sy = cy + sp.ay * cH + Math.cos(rotSec * sp.speed * 0.8 + sp.ph) * cH * 0.08;
-          const sr = vw * sp.rx;
-          const sg = ctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr);
-          if (sp.dark) {
-            sg.addColorStop(0, 'rgba(10, 2, 7, 0.55)');
-            sg.addColorStop(1, 'transparent');
+          for (let si = 0; si < SMOKE_PUFFS.length; si += 1) {
+            const sp = SMOKE_PUFFS[si];
+            const sx = scx + sp.ax * sw + Math.sin(rotSec * sp.speed + sp.ph) * sw * 0.06;
+            const sy = scy + sp.ay * sh + Math.cos(rotSec * sp.speed * 0.8 + sp.ph) * sh * 0.08;
+            const sr = sw * sp.rx;
+            const sg = sctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr);
+            if (sp.dark) {
+              sg.addColorStop(0, 'rgba(18, 5, 13, 0.5)');
+              sg.addColorStop(1, 'transparent');
+            } else {
+              sg.addColorStop(0, isGreyGlitch ? 'rgba(165, 180, 205, 0.16)' : `rgba(204, 52, 128, ${(0.18 + macroU * 0.18).toFixed(2)})`);
+              sg.addColorStop(1, 'transparent');
+            }
+            sctx.fillStyle = sg;
+            sctx.beginPath();
+            sctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            sctx.fill();
+          }
+
+          sctx.save();
+          sctx.font = `600 ${Math.max(8, Math.round(sh * 0.022))}px "Cascadia Code", Consolas, monospace`;
+          sctx.fillStyle = isGreyGlitch ? 'rgba(205, 220, 240, 0.1)' : 'rgba(232, 84, 152, 0.14)';
+          for (let i = 0; i < 6; i += 1) {
+            const ly = ((i * sh * 0.15 + rotSec * 36) % (sh * 0.9));
+            sctx.fillText(HACK_LINES[i + 5], sw * 0.03, ly);
+            sctx.fillText(HACK_LINES[(i + 12) % HACK_LINES.length], sw * 0.68, ly);
+          }
+          sctx.restore();
+
+          if (orbElapsed < 850) {
+            const zoomU = orbElapsed < 360 ? 0 : (orbElapsed - 360) / 490;
+            const zoomEase = zoomU * zoomU * (3 - 2 * zoomU);
+            const sideFade = Math.max(0, 1 - zoomEase * 1.35);
+
+            if (sideFade > 0.02) {
+              drawLiquidWaveOrb(sctx, scx - sw * 0.33 - zoomEase * sw * 0.15, scy + sh * 0.14, sh * 0.18, pctVal, displayLiquidPct, {
+                rotSec,
+                opacity: sideFade * 0.42,
+                simpleMini: true,
+              });
+              drawLiquidWaveOrb(sctx, scx + sw * 0.34 + zoomEase * sw * 0.15, scy - sh * 0.08, sh * 0.21, pctVal, displayLiquidPct, {
+                rotSec,
+                opacity: sideFade * 0.42,
+                simpleMini: true,
+              });
+            }
+
+            const rCur = sh * (0.24 + (0.37 - 0.24) * zoomEase);
+            drawLiquidWaveOrb(sctx, scx, scy, rCur, pctVal, displayLiquidPct, {
+              rotSec,
+              punch,
+              splash: waveSplash,
+              subLabel: 'Cracking hub node...',
+            });
           } else {
-            sg.addColorStop(0, isGreyGlitch ? 'rgba(165, 180, 205, 0.16)' : `rgba(218, 38, 126, ${(0.18 + macroU * 0.18).toFixed(2)})`);
-            sg.addColorStop(1, 'transparent');
-          }
-          ctx.fillStyle = sg;
-          ctx.beginPath();
-          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-          ctx.fill();
-        }
+            const rCur = sh * (0.37 + macroU * 0.18);
 
-        // Faint receding kernel code whisper blurred far in shadows so Stage 0 and Stage 2 feel continuous
-        ctx.save();
-        ctx.font = `600 ${Math.max(10, Math.round(cH * 0.02))}px "Cascadia Code", Consolas, monospace`;
-        ctx.fillStyle = isGreyGlitch ? 'rgba(205, 220, 240, 0.1)' : 'rgba(240, 74, 152, 0.14)';
-        for (let i = 0; i < 6; i += 1) {
-          const ly = cyTop + ((i * cH * 0.15 + rotSec * 42) % (cH * 0.9));
-          ctx.fillText(HACK_LINES[i + 5], vx + vw * 0.03, ly);
-          ctx.fillText(HACK_LINES[(i + 12) % HACK_LINES.length], vx + vw * 0.68, ly);
-        }
-        ctx.restore();
+            if (!isGreyGlitch) {
+              sctx.fillStyle = 'rgba(24, 6, 16, 0.36)';
+              sctx.beginPath();
+              sctx.arc(scx + sw * 0.18, scy + sh * 0.15, sh * 0.065, 0, Math.PI * 2);
+              sctx.fill();
+              sctx.strokeStyle = 'rgba(248, 128, 198, 0.16)';
+              sctx.lineWidth = 1;
+              sctx.beginPath();
+              sctx.moveTo(scx + sw * 0.12, scy + sh * 0.15);
+              sctx.lineTo(sw, scy + sh * 0.15);
+              sctx.stroke();
+            }
 
-        if (orbElapsed < 850) {
-          // Beat 1 (0..850ms): 00->58..61 Soft multi-monitor ghost array zooming smoothly into center sphere
-          const zoomU = orbElapsed < 360 ? 0 : (orbElapsed - 360) / 490;
-          const zoomEase = zoomU * zoomU * (3 - 2 * zoomU);
-          const sideFade = Math.max(0, 1 - zoomEase * 1.35);
-
-          if (sideFade > 0.02) {
-            drawLiquidWaveOrb(cx - vw * 0.33 - zoomEase * vw * 0.15, cy + cH * 0.14, cH * 0.18, pctVal, displayLiquidPct, {
+            drawLiquidWaveOrb(sctx, scx, scy, rCur, pctVal, displayLiquidPct, {
+              isGreyGlitch,
               rotSec,
-              opacity: sideFade * 0.42,
-              simpleMini: true,
+              punch,
+              splash: waveSplash,
+              overexposure,
+              subLabel: pctVal >= 100
+                ? 'Installation complete!'
+                : pctVal === 63
+                  ? 'Access override progress: 63.0% [GLITCH]'
+                  : 'Access override progress: 65.8%...',
             });
-            drawLiquidWaveOrb(cx + vw * 0.34 + zoomEase * vw * 0.15, cy - cH * 0.08, cH * 0.21, pctVal, displayLiquidPct, {
-              rotSec,
-              opacity: sideFade * 0.42,
-              simpleMini: true,
-            });
-          }
 
-          const rCur = cH * (0.24 + (0.37 - 0.24) * zoomEase);
-          drawLiquidWaveOrb(cx, cy, rCur, pctVal, displayLiquidPct, {
-            rotSec,
-            punch,
-            splash: waveSplash,
-            subLabel: 'Cracking hub node...',
-          });
-        } else {
-          // Beat 2 & 3: Close-up ZZZ liquid sphere + dark vignette bokeh spots + Macro Overdrive (Frame 14.78s!)
-          const rCur = cH * (0.37 + macroU * 0.18);
-
-          // Signature dark circular bokeh dot on the right from ZZZ Frame 14.50s
-          if (!isGreyGlitch) {
-            ctx.fillStyle = 'rgba(18, 2, 10, 0.36)';
-            ctx.beginPath();
-            ctx.arc(cx + vw * 0.18, cy + cH * 0.15, cH * 0.065, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(255, 118, 194, 0.16)';
-            ctx.lineWidth = 1.2;
-            ctx.beginPath();
-            ctx.moveTo(cx + vw * 0.12, cy + cH * 0.15);
-            ctx.lineTo(vx + vw, cy + cH * 0.15);
-            ctx.stroke();
-          }
-
-          drawLiquidWaveOrb(cx, cy, rCur, pctVal, displayLiquidPct, {
-            isGreyGlitch,
-            rotSec,
-            punch,
-            splash: waveSplash,
-            overexposure,
-            subLabel: pctVal >= 100
-              ? 'Installation complete!'
-              : pctVal === 63
-                ? 'Access override progress: 63.0% [GLITCH]'
-                : 'Access override progress: 65.8%...',
-          });
-
-          if (isGreyGlitch) {
-            for (let s = 0; s < 5; s += 1) {
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-              ctx.fillRect(vx, cyTop + Math.random() * cH, vw, Math.max(3, cH * 0.025));
+            if (isGreyGlitch) {
+              for (let s = 0; s < 5; s += 1) {
+                sctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+                sctx.fillRect(0, Math.random() * sh, sw, Math.max(2, sh * 0.025));
+              }
             }
           }
+          sctx.restore();
         }
 
-        ctx.restore();
-        applyCrtFilmFinish(vx, cyTop, vw, cH, nowMs, overexposure);
+        const enterAlpha = Math.min(1, orbElapsed / 180);
+        compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, overexposure, enterAlpha);
         drawLetterboxBars(vx, vy, vw, vh);
       } else {
         // Beat 4 (4050ms..4600ms): Breaks out of 2.39:1 letterbox into FULL 16:9 matching boot.webm 6.20s cross-burst!
+        const cx = vx + vw * 0.5;
         const burstU = Math.min(1, (orbElapsed - 4050) / 550);
         const colW = vw * (0.28 + burstU * 0.96);
         const colGrad = ctx.createLinearGradient(cx - colW * 0.5, 0, cx + colW * 0.5, 0);
-        colGrad.addColorStop(0, '#1a0410');
-        colGrad.addColorStop(0.24, `rgba(218, 42, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
-        colGrad.addColorStop(0.5, '#fff6fb');
-        colGrad.addColorStop(0.76, `rgba(218, 42, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
-        colGrad.addColorStop(1, '#1a0410');
+        colGrad.addColorStop(0, '#1e0814');
+        colGrad.addColorStop(0.24, `rgba(208, 48, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
+        colGrad.addColorStop(0.5, '#faeef6');
+        colGrad.addColorStop(0.76, `rgba(208, 48, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
+        colGrad.addColorStop(1, '#1e0814');
         ctx.fillStyle = colGrad;
         ctx.fillRect(0, 0, cw, ch);
 
-        // Quick 8-cusped Youkai Eye flash inside the blinding column (Frame 15.0s / 28.6s)
         if (burstU >= 0.3 && burstU <= 0.85) {
           const eyeU = (burstU - 0.3) / 0.55;
           const eyeAlpha = Math.sin(eyeU * Math.PI) * 0.92;
           const eyeR = vh * (0.21 + eyeU * 0.1);
           ctx.save();
           ctx.globalAlpha = Math.max(0, eyeAlpha);
-          drawConcaveStarCrown(cx, vy + vh * 0.5, eyeR * 1.44, eyeR * 0.95, 0.2, false, '#ff7ec4', 'rgba(214, 34, 126, 0.58)');
-          ctx.fillStyle = '#fff5fb';
+          drawConcaveStarCrown(ctx, cx, vy + vh * 0.5, eyeR * 1.44, eyeR * 0.95, 0.2, '#f48ec6', 'rgba(204, 42, 126, 0.55)');
+          ctx.fillStyle = '#faeef6';
           ctx.beginPath();
           ctx.arc(cx, vy + vh * 0.5, eyeR, 0, Math.PI * 2);
           ctx.fill();
@@ -1952,9 +1974,16 @@
           ctx.restore();
         }
 
+        // Bold CRT scanlines retained through climax flare to match 6.20s burst
+        const burstPitch = Math.max(3, vh / 185);
+        ctx.fillStyle = 'rgba(18, 4, 12, 0.2)';
+        for (let y = vy; y < vy + vh; y += burstPitch) {
+          ctx.fillRect(vx, y, vw, Math.max(1.2, burstPitch * 0.4));
+        }
+
         const whiteOut = Math.max(0, (burstU - 0.65) / 0.35);
         if (whiteOut > 0) {
-          ctx.fillStyle = `rgba(255, 224, 242, ${Math.min(1, whiteOut).toFixed(2)})`;
+          ctx.fillStyle = `rgba(248, 224, 240, ${Math.min(1, whiteOut).toFixed(2)})`;
           ctx.fillRect(0, 0, cw, ch);
         }
       }
