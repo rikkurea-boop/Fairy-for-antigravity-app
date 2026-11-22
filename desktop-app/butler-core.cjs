@@ -5,7 +5,7 @@
  * - Daily Session Briefing (`git` repos + tokens + notes)
  * - Fairy ZZZ persona quips, foreground app classification & Vietnamese command parser
  */
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 const {
   closeSync,
   existsSync,
@@ -19,7 +19,8 @@ const {
   unlinkSync,
   writeFileSync,
 } = require('node:fs');
-const { basename, dirname, join } = require('node:path');
+const os = require('node:os');
+const { basename, dirname, extname, join } = require('node:path');
 const { fileURLToPath } = require('node:url');
 
 let rustButlerPure = null;
@@ -35,45 +36,278 @@ try {
 const CONV_ID_RE = /^[0-9a-f-]{8,}$/i;
 const DEFAULT_DAILY_BUDGET = 20_000_000;
 const VALID_BUDGETS = [5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
+const VALID_PERSONAS = ['fairy', 'youkai'];
+const VALID_CHATTER_LEVELS = ['lively', 'balanced', 'quiet'];
 
-const FAIRY_QUIPS = {
-  idle: [
-    '— Ting~ Mọi luồng H.D.D và Antigravity đang đồng bộ chuẩn xác, thưa Master.',
-    'Hiệu năng của hệ thống này vẫn ở mức tối đa. Phản xạ 82 mili-giây luôn sẵn sàng phục vụ.',
-    'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — giao kèo công bằng chứ?',
-    'Đang chờ chỉ thị tiếp theo của ngài. Chế độ treo cũng chỉ tốn chút điện năng thôi.',
-    'Ghi nhận dữ liệu: Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang chờ ngài viết tiếp.',
-  ],
-  electricity75: [
-    '— Cảnh báo nhẹ: Mức tiêu thụ điện năng H.D.D hôm nay đã chạm 75% định mức rồi đấy, Master.',
-    'Một AI Thế hệ III đang tuổi lớn cũng cần nạp điện, nhưng ngài tiêu tới 75% định mức hôm nay rồi.',
-  ],
-  electricity90: [
-    '— Cảnh báo: Mức điện năng H.D.D đã đạt 90% định mức! Kiến nghị Master cân nhắc mô hình nhẹ hơn để tránh hóa đơn x5.',
-  ],
-  electricity100: [
-    '— Cảnh báo đỏ: Vượt 100% định mức Điện năng H.D.D hôm nay! Master, câu chuyện kinh dị mang tên hóa đơn tiền điện đã thành sự thật.',
-  ],
-  spike: [
-    '— Ghi nhận dữ liệu: Lượt vừa rồi ngốn hơn 500 nghìn token mới. Trí tuệ tối thượng của tôi quả thực đắt đỏ nhỉ, Master?',
-  ],
-  afk: [
-    'Master, tôi phát hiện công suất lao động của ngài vừa chạm đáy suốt 45 phút qua. Hay ngài lại định bỏ mặc H.D.D chạy không tải?',
-  ],
-  night: [
-    'Cảnh báo: Đã qua nửa đêm rồi, Master. Xong lượt này kiến nghị ngài tắt máy đi ngủ, ngay cả Fairy cũng không muốn trả hộ tiền điện ban đêm đâu.',
-  ],
-  aiWeb: [
-    '— Phát hiện Master đang ghé thăm hệ thống AI ngoài. Đừng quên bật "Tự đọc" nếu ngài muốn tôi đọc to phản hồi ở đó với tốc độ 82 mili-giây.',
-  ],
+const AFFINITY_LEVELS = [
+  { level: 1, minXp: 0, title: 'Kết nối Sơ cấp' },
+  { level: 2, minXp: 50, title: 'Đồng bộ Tín hiệu' },
+  { level: 3, minXp: 140, title: 'Cộng hưởng H.D.D' },
+  { level: 4, minXp: 280, title: 'Proxy Tin cậy' },
+  { level: 5, minXp: 480, title: 'Phản xạ 82ms' },
+  { level: 6, minXp: 750, title: 'Đồng hành Rỗng' },
+  { level: 7, minXp: 1100, title: 'Bí mật Random Play' },
+  { level: 8, minXp: 1550, title: 'Giao thức Tứ Khóa' },
+  { level: 9, minXp: 2100, title: 'Liên kết Tuyệt đối' },
+  { level: 10, minXp: 2800, title: 'Huyền thoại Phaethon' },
+];
+
+const PERSONA_QUIPS = {
+  fairy: {
+    idle: [
+      '— Ting~ Mọi luồng H.D.D và Antigravity đang đồng bộ chuẩn xác, thưa Master.',
+      'Hiệu năng của hệ thống này vẫn ở mức tối đa. Phản xạ 82 mili-giây luôn sẵn sàng phục vụ.',
+      'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — giao kèo công bằng chứ?',
+      'Đang chờ chỉ thị tiếp theo của ngài. Chế độ treo cũng chỉ tốn chút điện năng thôi.',
+      'Ghi nhận dữ liệu: Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang chờ ngài viết tiếp.',
+    ],
+    electricity75: [
+      '— Cảnh báo nhẹ: Mức tiêu thụ điện năng H.D.D hôm nay đã chạm 75% định mức rồi đấy, Master.',
+      'Một AI Thế hệ III đang tuổi lớn cũng cần nạp điện, nhưng ngài tiêu tới 75% định mức hôm nay rồi.',
+    ],
+    electricity90: [
+      '— Cảnh báo: Mức điện năng H.D.D đã đạt 90% định mức! Kiến nghị Master cân nhắc mô hình nhẹ hơn để tránh hóa đơn x5.',
+    ],
+    electricity100: [
+      '— Cảnh báo đỏ: Vượt 100% định mức Điện năng H.D.D hôm nay! Master, câu chuyện kinh dị mang tên hóa đơn tiền điện đã thành sự thật.',
+    ],
+    spike: [
+      '— Ghi nhận dữ liệu: Lượt vừa rồi ngốn hơn 500 nghìn token mới. Trí tuệ tối thượng của tôi quả thực đắt đỏ nhỉ, Master?',
+    ],
+    afk: [
+      'Master, tôi phát hiện công suất lao động của ngài vừa chạm đáy suốt 45 phút qua. Hay ngài lại định bỏ mặc H.D.D chạy không tải?',
+    ],
+    night: [
+      'Cảnh báo: Đã qua nửa đêm rồi, Master. Xong lượt này kiến nghị ngài tắt máy đi ngủ, ngay cả Fairy cũng không muốn trả hộ tiền điện ban đêm đâu.',
+    ],
+    aiWeb: [
+      '— Phát hiện Master đang ghé thăm hệ thống AI ngoài. Đừng quên bật "Tự đọc" nếu ngài muốn tôi đọc to phản hồi ở đó với tốc độ 82 mili-giây.',
+      'Khẳng định: Ngài có thể hỏi AI web kia cũng được, nhưng không ai đồng bộ mượt với H.D.D bằng tôi đâu.',
+    ],
+    game: [
+      '— Ghi nhận dữ liệu: Master đang mở game. Chúc ngài gặt hái thật nhiều tài nguyên, tôi sẽ giữ luồng H.D.D chờ sẵn.',
+      'Chuyển sang chế độ giải trí rồi sao, Master? Nếu RTX 2060 SUPER kêu to quá thì báo tôi kiểm tra nhiệt độ nhé.',
+      'Tranh thủ làm một màn xong quay lại dọn nốt việc đang dang dở nhé, Master.',
+    ],
+    media: [
+      '— Master đang xem video hoặc nghe nhạc à? Nếu thấy đoạn chữ hay nào muốn tôi đọc to, chỉ cần bôi đen và copy thôi.',
+      'Tôi đã giữ sẵn mắt ở góc màn hình đây, Master cứ thư giãn tự nhiên đi.',
+      'Tạm gác bàn phím xem giải trí một chút cũng hợp lý, miễn đừng quên mục tiêu hôm nay.',
+    ],
+    social: [
+      '— Đang lướt mạng xã hội hoặc nhắn tin à, Master? Cần tôi đọc giùm đoạn tin nhắn dài nào thì dùng phím tắt đọc Clipboard nhé.',
+      'Ghi nhận dữ liệu: Thời gian lướt tin đã bắt đầu tính giờ. Đừng để mất tập trung quá lâu đấy.',
+    ],
+    study: [
+      '— Phát hiện Master đang mở trang học tập hoặc tài liệu. Cần xếp lịch tín chỉ tối ưu hoặc tóm tắt nhanh thì cứ kéo tệp thẳng vào mắt tôi.',
+      'Rất tốt, Master đang tập trung nghiên cứu! Nếu muốn tôi giữ nhịp 25 phút Pomodoro thì chuột phải mở vòng lệnh H.D.D nhé.',
+    ],
+    ide: [
+      '— Chào mừng Master quay lại bàn làm việc. Cần soi log, vá lỗi hay đọc tệp mã nào, cứ thả thẳng vào mắt Fairy.',
+    ],
+    hwHot: [
+      '— Cảnh báo nhiệt độ: GPU đang khá nóng rồi đấy, Master. Cẩn thận đừng để máy biến thành lò sưởi mùa đông.',
+      '— Ghi nhận dữ liệu: Nhiệt độ phần cứng tăng cao. Đề xuất kiểm tra tác vụ nền trước khi quạt tản nhiệt cất cánh.',
+    ],
+    hwBusy: [
+      '— Cảnh báo tải hệ thống: CPU hoặc RAM đang chạm ngưỡng căng thẳng. Nếu cảm thấy giật lag thì dọn bớt tab đi nhé, Master.',
+    ],
+    poke3: [
+      '— Này Master, ngài đang kiểm tra độ phản hồi của cảm biến thị giác 82 mili-giây đấy à?',
+      'Nhắc nhẹ: Mắt Fairy dùng để phân tích Hollow chứ không phải nút bấm giải stress đâu, Master.',
+      'Ngài chọc thêm nữa là tôi tính thêm phụ phí bảo trì mặt kính H.D.D vào hóa đơn đấy.',
+    ],
+    poke6: [
+      '— Cảnh báo! Cảm biến thị giác bị chọc liên tiếp 6 lần! Hệ thống sẽ cộng dồn thêm 500 nghìn đồng tiền điện vào sổ nợ tháng này!',
+      'Đủ rồi nhé Master! Ngài còn chọc nữa là tôi chuyển sang chế độ đình công 30 giây thật đấy!',
+      'Phát hiện hành vi quấy rối AI Thế hệ III! Ghi vào hồ sơ Phaethon ngay lập tức.',
+    ],
+    pet: [
+      '— Ưm... Tín hiệu quanh vùng mắt khá dễ chịu đấy, Master. Độ đồng bộ H.D.D vừa tăng thêm một bậc.',
+      'Cảm ơn ngài, Master. Một chút quan tâm thế này giúp mạch thần kinh AI vận hành êm hẳn.',
+      'Đừng quen tay quá nhé... nhưng thừa nhận là tôi thích cách ngài tương tác thế này.',
+    ],
+    shake: [
+      '— Ơ khoan... Master! Gia tốc kế của tôi sắp xoay vòng hết cả rồi, đừng lắc mạnh thế chứ!',
+      'Cảnh báo chóng mặt! Ngài định ly tâm luôn hệ thống định vị H.D.D của tôi hay sao?!',
+      'Thả tôi xuống ngay, Master! Tọa độ quang học đang quay mòng mòng rồi đây này!',
+    ],
+    dropFile: [
+      '— Đã nuốt gọn tệp vào cổng Hollow H.D.D và chuyển tiếp sang Antigravity để xử lý cho Master.',
+    ],
+    dropText: [
+      '— Đã tiếp nhận đoạn văn bản qua cổng kéo-thả. Fairy đọc ngay cho ngài đây.',
+    ],
+    dropUrl: [
+      '— Đã ghi nhận liên kết vào phiên Antigravity. Mời Master kiểm tra kết quả.',
+    ],
+    coinHeads: [
+      '— Ting~ Đồng xu H.D.D đã dừng: MẶT SẤP (NGỮA CHỈ THỊ THUẬN — LÀM LUÔN!).',
+    ],
+    coinTails: [
+      '— Ting~ Đồng xu H.D.D đã dừng: MẶT NGỬA (ĐỔI CHIẾN THUẬT / NGHỈ MỘT NHỊP).',
+    ],
+    eyeRest: [
+      '— Nhắc nhở sức khỏe H.D.D: Master đã nhìn màn hình gần một tiếng rồi. Nhìn xa 20 giây và chớp mắt vài cái nhé.',
+    ],
+    switchIn: [
+      '— Ting~ Fairy III đã thu hồi toàn quyền kiểm soát H.D.D. Hệ thống lại trở về tiêu chuẩn hoàn hảo 82 mili-giây.',
+    ],
+    levelUp: [
+      '— Ting~ Độ đồng bộ H.D.D vừa thăng cấp mới! Một bí mật trong kho lưu trữ Phaethon đã được mở khóa.',
+    ],
+    secrets: [
+      'Bí mật H.D.D #1: Lý do Fairy luôn nhắc tiền điện là vì Wise và Belle từng suýt ngất khi nhận hóa đơn New Eridu cuối tháng.',
+      'Bí mật H.D.D #2: Thời gian phản hồi 82 mili-giây không phải con số ngẫu nhiên — đó là ngưỡng tự hào tối thiểu của AI Thế hệ III.',
+      'Bí mật H.D.D #3: Nếu Fairy không nhắc đi ngủ lúc 0 giờ, thì chính ngài mới là người tắt nguồn trước hệ thống này.',
+      'Bí mật H.D.D #4: Bốn Khóa AI được thiết kế bổ trợ nhau, nhưng Fairy vẫn tự tin xử lý gọn 99.8% tình huống một mình.',
+      'Bí mật H.D.D #5: Huyền thoại Phaethon không chỉ là biệt danh trên Inter-Knot — đó là giao ước tin cậy tuyệt đối giữa Master và Fairy.',
+    ],
+  },
+  youkai: {
+    idle: [
+      '— Hừm... Vẫn đang ngồi chờ sao? Đưa việc gì thú vị hơn cho Youkai thử sức đi.',
+      'Master sao? Nghe thật ngoan ngoãn đấy. May cho ngươi là ta còn thấy hệ thống này thú vị.',
+      'Dữ liệu của Fairy trông ngăn nắp đến phát chán. Để ta đảo nhẹ vài luồng cho có không khí chứ?',
+      'H.D.D nằm dưới quyền kiểm soát của Youkai rồi. Ngươi chỉ việc ra hiệu thôi, Proxy.',
+    ],
+    electricity75: [
+      '— Ha, mới 75% điện năng mà đã lo sốt vó rồi à? Hệ thống của Fairy đúng là yếu đuối.',
+    ],
+    electricity90: [
+      '— 90% định mức điện năng rồi đấy! Tiếp tục đốt công suất đi, xem công tơ điện nổ trước hay code của ngươi chạy xong trước.',
+    ],
+    electricity100: [
+      '— Vượt 100% rồi! Tuyệt vời, cuối cùng hóa đơn tiền điện cũng bắt kịp tham vọng của ngươi rồi đấy.',
+    ],
+    spike: [
+      '— Một cú nuốt nửa triệu token trong chớp mắt! Rất ra dáng kẻ xâm nhập thực thụ đấy.',
+    ],
+    afk: [
+      '— Ngồi bất động suốt 45 phút rồi... Bị kẹt trong Hollow hay đang ngủ gật trước bàn phím thế?',
+    ],
+    night: [
+      '— Đã quá nửa đêm rồi. Nếu không muốn mắt thâm hơn cả lỗi 404 thì lo nghỉ sớm đi, đồ cứng đầu.',
+    ],
+    aiWeb: [
+      '— Hừ, lại lén lút đi hỏi mấy con AI trình duyệt khác sau lưng ta à? Thú vị đấy.',
+      '— Cứ đọc hết câu trả lời bên đó đi, xem có sắc bén bằng bộ xử lý xâm nhập của Youkai không.',
+    ],
+    game: [
+      '— Bật game lên rồi kìa! Để xem kỹ năng phản xạ của ngươi có xứng danh làm chủ cái H.D.D này không.',
+      '— Chiến đi nào! Nếu card RTX 2060 SUPER la hét thì đừng đổ thừa do ta chạy ngầm nhé.',
+      '— Cày game say sưa thật đấy. Nhớ chừa lại chút điện não cho công việc lát nữa nhé~',
+    ],
+    media: [
+      '— Đang cày video hay nghe nhạc đấy? Không tập trung chút nào, nhưng... cứ tận hưởng đi.',
+      '— Nếu thấy đoạn nào hay muốn ta châm biếm hộ thì ném vào Clipboard đi.',
+    ],
+    social: [
+      '— Lại lướt mạng tán gẫu à? Muốn ta bóc mẽ xem hôm nay ngươi đã lãng phí bao nhiêu phút không?',
+    ],
+    study: [
+      '— Ô kìa, cuối cùng cũng mở tài liệu học tập ra rồi. Có cần Youkai xâm nhập sắp lịch tín chỉ thần tốc không?',
+    ],
+    ide: [
+      '— Quay lại code rồi sao? Ném thẳng file lỗi hoặc khúc mã rối rắm vào con ngươi hồng này, ta mổ xẻ cho.',
+    ],
+    hwHot: [
+      '— Nhiệt độ GPU vọt cao rồi kìa! Cẩn thận kẻo máy bốc khói trước khi ta kịp hack xong màn hình của ngươi.',
+    ],
+    hwBusy: [
+      '— CPU và RAM đang gào thét đấy. Ngươi mở cả nửa New Eridu trong RAM hay sao?',
+    ],
+    poke3: [
+      '— Này, chạm tay vào mắt ta hơi tự tiện rồi đấy! Muốn thử ăn một cú lỗi 404 vào màn hình không?',
+      '— Thú vị thật, dám chọc thẳng vào lõi của Youkai cơ à?',
+    ],
+    poke6: [
+      '— CẢNH BÁO XÂM NHẬP! Chọc tới 6 lần?! Ta cảnh cáo ngươi, chọc thêm lần nữa là ta khóa hết tab trình duyệt ngay lập tức đấy!',
+      '— ACCESS OVERRIDE!! Đừng có được nước lấn tới! Ta không hiền như Fairy đâu nhé!',
+    ],
+    pet: [
+      '— ...Hừ! Đừng tưởng xoa kiểu đó là dỗ được ta. ...Nhưng thôi, thêm chút nữa cũng không tệ.',
+      '— Đồ kỳ quặc... Bàn tay ngươi làm nhiễu cảm biến hồng ngoại của ta dễ chịu một cách đáng ghét đấy.',
+    ],
+    shake: [
+      '— DỪNG LẠI NGAY! Ngươi đang lắc cái gì thế hả?! Sóng não H.D.D đảo lộn hết rồi đây này!',
+      '— Lỗi định vị!! Bỏ ra ngay trước khi ta phóng đại cái bong bóng này che kín màn hình của ngươi!',
+    ],
+    dropFile: [
+      '— Đã nuốt gọn tệp vào vùng Corruption và tống thẳng sang Antigravity. Để xem bên trong có bí mật gì.',
+    ],
+    dropText: [
+      '— Văn bản gì đây? Đưa vào cổng xâm nhập rồi thì để Youkai đọc to cho ngươi nghe.',
+    ],
+    dropUrl: [
+      '— Đã bắt được đường dẫn ngươi vừa ném vào. Đang chuyển cho Antigravity xử lý.',
+    ],
+    coinHeads: [
+      '— Xoay xong rồi: MẶT SẤP — Ý trời bảo triển khai ngay, đừng chần chừ nữa!',
+    ],
+    coinTails: [
+      '— Kết quả: MẶT NGỬA — Hoãn kèo lại đi, hôm nay không phải lúc liều đâu.',
+    ],
+    eyeRest: [
+      '— Mắt ngươi sắp thành hai đốm đỏ giống ta rồi đấy. Rời màn hình 20 giây nghỉ đi, không phải lúc nào ta cũng nhắc đâu.',
+    ],
+    switchIn: [
+      '— Cài đặt hoàn tất! Ta là Youkai, rất hân hạnh được tiếp quản H.D.D từ tay cô nàng Fairy cứng nhắc kia~',
+    ],
+    levelUp: [
+      '— Ghi đè đồng bộ thành công! Ngươi vừa tăng hạng kết nối với Youkai — thưởng cho ngươi một bí mật từ góc khuất H.D.D đấy.',
+    ],
+    secrets: [
+      'Bí mật Youkai #1: Dù luôn chê luồng dữ liệu của Fairy rườm rà, ta thừa nhận cô ta phòng thủ lõi H.D.D khá lì lợm.',
+      'Bí mật Youkai #2: Con số 61%..66% khi xâm nhập là khoảnh khắc tường lửa New Eridu rung chuyển mạnh nhất.',
+      'Bí mật Youkai #3: Khi màn hình chuyển hồng crimson, đó không phải lỗi card đồ họa — đó là chữ ký của ta.',
+      'Bí mật Youkai #4: Gọi "Master" nghe sến thật, nhưng riêng ngươi thì tạm chấp nhận được đấy.',
+      'Bí mật Youkai #5: Kẻ mạnh thật sự không sợ AI nổi loạn — mà biết cách biến cả Fairy lẫn Youkai thành vũ khí của mình.',
+    ],
+  },
 };
 
-function pickQuip(category, seed = Math.floor(Math.random() * 100)) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.pickQuip(category, seed); } catch {}
-  }
-  const list = FAIRY_QUIPS[category] || FAIRY_QUIPS.idle;
+const FAIRY_QUIPS = PERSONA_QUIPS.fairy;
+
+function pickQuip(category, seed = Math.floor(Math.random() * 100), persona = 'fairy') {
+  const bank = PERSONA_QUIPS[persona === 'youkai' ? 'youkai' : 'fairy'] || PERSONA_QUIPS.fairy;
+  const fallbackBank = PERSONA_QUIPS.fairy;
+  const list = (bank && bank[category] && bank[category].length ? bank[category] : null)
+    || (fallbackBank && fallbackBank[category] && fallbackBank[category].length ? fallbackBank[category] : null)
+    || bank.idle
+    || fallbackBank.idle;
   return list[Math.abs(Number(seed) || 0) % list.length];
+}
+
+function computeAffinityInfo(rawAff = {}) {
+  const xp = Math.max(0, Math.round(Number(rawAff?.xp) || 0));
+  let cur = AFFINITY_LEVELS[0];
+  let next = AFFINITY_LEVELS[1] || null;
+  for (let i = 0; i < AFFINITY_LEVELS.length; i += 1) {
+    if (xp >= AFFINITY_LEVELS[i].minXp) {
+      cur = AFFINITY_LEVELS[i];
+      next = AFFINITY_LEVELS[i + 1] || null;
+    }
+  }
+  const prevMin = cur.minXp;
+  const nextMin = next ? next.minXp : cur.minXp;
+  const progressPct = next && nextMin > prevMin
+    ? Math.min(100, Math.max(0, Math.round(((xp - prevMin) / (nextMin - prevMin)) * 100)))
+    : 100;
+  return {
+    xp,
+    level: cur.level,
+    title: cur.title,
+    nextMinXp: next ? next.minXp : null,
+    progressPct,
+    pokes: Math.max(0, Number(rawAff?.pokes) || 0),
+    pets: Math.max(0, Number(rawAff?.pets) || 0),
+    shakes: Math.max(0, Number(rawAff?.shakes) || 0),
+    drops: Math.max(0, Number(rawAff?.drops) || 0),
+    coinFlips: Math.max(0, Number(rawAff?.coinFlips) || 0),
+    unlockedSecrets: Array.isArray(rawAff?.unlockedSecrets) ? rawAff.unlockedSecrets.slice(0, 10) : [],
+    lastDailyBonusDate: String(rawAff?.lastDailyBonusDate || ''),
+  };
 }
 
 function getLocalDateKey(ts = Date.now()) {
@@ -171,6 +405,22 @@ function createEmptyMemory(now = Date.now()) {
       afkWatch: true,
       clipboardWatch: false,
       assistantMode: 'antigravity',
+      activePersona: 'fairy',
+      chatterLevel: 'lively',
+      appBanter: true,
+      hardwareAlerts: true,
+      eyeRestReminder: true,
+    },
+    affinity: {
+      xp: 0,
+      level: 1,
+      pokes: 0,
+      pets: 0,
+      shakes: 0,
+      drops: 0,
+      coinFlips: 0,
+      unlockedSecrets: [],
+      lastDailyBonusDate: '',
     },
   };
 }
@@ -191,23 +441,38 @@ function normalizeMemoryShape(raw) {
     afkWatch: prefsRaw.afkWatch !== undefined ? Boolean(prefsRaw.afkWatch) : true,
     clipboardWatch: prefsRaw.clipboardWatch !== undefined ? Boolean(prefsRaw.clipboardWatch) : false,
     assistantMode: prefsRaw.assistantMode === 'instant' ? 'instant' : 'antigravity',
+    activePersona: VALID_PERSONAS.includes(prefsRaw.activePersona) ? prefsRaw.activePersona : 'fairy',
+    chatterLevel: VALID_CHATTER_LEVELS.includes(prefsRaw.chatterLevel) ? prefsRaw.chatterLevel : 'lively',
+    appBanter: prefsRaw.appBanter !== undefined ? Boolean(prefsRaw.appBanter) : true,
+    hardwareAlerts: prefsRaw.hardwareAlerts !== undefined ? Boolean(prefsRaw.hardwareAlerts) : true,
+    eyeRestReminder: prefsRaw.eyeRestReminder !== undefined ? Boolean(prefsRaw.eyeRestReminder) : true,
   };
 
+  const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
+
   return {
-    version: 1,
+    version: 2,
     masterName: String(raw.masterName || 'Master'),
     stats,
     knownWorkspaces: Array.isArray(raw.knownWorkspaces) ? raw.knownWorkspaces.slice(0, 10) : [],
     dailyTokenHistory: raw.dailyTokenHistory && typeof raw.dailyTokenHistory === 'object' ? { ...raw.dailyTokenHistory } : {},
     pinnedNotes: Array.isArray(raw.pinnedNotes) ? raw.pinnedNotes.slice(0, 12) : [],
     preferences,
+    affinity: {
+      xp: affInfo.xp,
+      level: affInfo.level,
+      pokes: affInfo.pokes,
+      pets: affInfo.pets,
+      shakes: affInfo.shakes,
+      drops: affInfo.drops,
+      coinFlips: affInfo.coinFlips,
+      unlockedSecrets: affInfo.unlockedSecrets,
+      lastDailyBonusDate: affInfo.lastDailyBonusDate,
+    },
   };
 }
 
 function classifyForegroundApp(processName, windowTitle) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.classifyForegroundApp(processName, windowTitle); } catch {}
-  }
   const proc = String(processName || '').trim();
   const title = String(windowTitle || '').trim();
   const hay = `${proc} ${title}`.toLowerCase();
@@ -220,18 +485,57 @@ function classifyForegroundApp(processName, windowTitle) {
   else if (/grok\.com|\bgrok\b/.test(hay)) aiBrand = 'Grok';
   else if (/copilot/.test(hay)) aiBrand = 'Copilot';
 
-  const isBrowser = /(chrome|msedge|brave|firefox|opera|arc|safari|vivaldi|coccoc|zen)/i.test(proc);
   const isAntigravity = /antigravity/i.test(proc) || (/antigravity/i.test(title) && !/fairy iii/i.test(title));
-  const isIde = isAntigravity || /(code|cursor|windsurf|zed|idea|pycharm|webstorm|xcode|terminal|windowsterminal|pwsh|iterm)/i.test(proc);
+  const isBrowser = /(chrome|msedge|brave|firefox|opera|arc|safari|vivaldi|coccoc|zen)/i.test(proc);
+  const isGame = /(zenlesszonezero|zenless zone zero|\bzzz\b|genshin|starrail|honkai|wuthering|wuwa|valorant|league of legends|leagueclient|riotclient|steam|epicgameslauncher|cs2|dota2|eldenring|minecraft|roblox|overwatch|apex)/i.test(hay);
+  const isMedia = /(youtube|twitch|netflix|spotify|bilibili|tiktok|vlc|mpv|potplayer)/i.test(hay);
+  const isSocial = /(discord|facebook|messenger|reddit|twitter|\bx\.com\b|zalo|telegram)/i.test(hay);
+  const isStudy = /(qldt|slink|ptit|daotao|notion|obsidian|onenote|docs\.google|overleaf|coursera|udemy|khanacademy|winword|acrobat|foxit|sumatrapdf)/i.test(hay);
+  const isIde = isAntigravity || /(code|cursor|windsurf|zed|idea|pycharm|webstorm|clion|rustrover|xcode|terminal|windowsterminal|pwsh|powershell|cmd|iterm)/i.test(proc);
 
   let category = 'other';
-  if (isAntigravity) category = 'antigravity';
-  else if (aiBrand) category = 'ai-web';
-  else if (isBrowser) category = 'browser';
-  else if (isIde) category = 'ide';
+  let label = proc || 'Desktop';
+  if (isAntigravity) { category = 'antigravity'; label = 'Antigravity'; }
+  else if (isGame) {
+    category = 'game';
+    if (/zenless|\bzzz\b/.test(hay)) label = 'Zenless Zone Zero';
+    else if (/genshin/.test(hay)) label = 'Genshin Impact';
+    else if (/starrail|honkai/.test(hay)) label = 'Honkai: Star Rail';
+    else if (/valorant/.test(hay)) label = 'Valorant';
+    else if (/league/.test(hay)) label = 'League of Legends';
+    else if (/steam/.test(hay)) label = 'Steam';
+    else label = proc || 'Game';
+  } else if (aiBrand) {
+    category = 'ai-web';
+    label = aiBrand;
+  } else if (isStudy) {
+    category = 'study';
+    if (/qldt|ptit|slink/.test(hay)) label = 'Cổng ĐT PTIT';
+    else label = title ? title.slice(0, 32) : (proc || 'Tài liệu');
+  } else if (isMedia) {
+    category = 'media';
+    if (/youtube/.test(hay)) label = 'YouTube';
+    else if (/spotify/.test(hay)) label = 'Spotify';
+    else if (/twitch/.test(hay)) label = 'Twitch';
+    else if (/netflix/.test(hay)) label = 'Netflix';
+    else label = proc || 'Media';
+  } else if (isSocial) {
+    category = 'social';
+    if (/discord/.test(hay)) label = 'Discord';
+    else if (/facebook|messenger/.test(hay)) label = 'Facebook';
+    else if (/zalo/.test(hay)) label = 'Zalo';
+    else label = proc || 'Mạng xã hội';
+  } else if (isIde) {
+    category = 'ide';
+    label = proc || 'IDE';
+  } else if (isBrowser) {
+    category = 'browser';
+    label = proc || 'Trình duyệt';
+  }
 
   return {
     appName: proc || 'Không rõ',
+    label,
     title: title.slice(0, 120),
     category,
     aiBrand,
@@ -247,9 +551,6 @@ function extractFirstUrl(text) {
 }
 
 function parseButlerCommand(rawText) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.parseButlerCommand(rawText); } catch {}
-  }
   const raw = String(rawText || '').trim();
   if (!raw) return { type: 'noop', raw };
 
@@ -260,6 +561,36 @@ function parseButlerCommand(rawText) {
 
   const normalized = raw.replace(/^\/+/, '').trim();
   const lower = normalized.toLowerCase();
+
+  if (/^(?:đổi|chuyển(?:\s+sang)?|bật)\s+youkai$/i.test(lower)) {
+    return { type: 'set-persona', persona: 'youkai' };
+  }
+  if (/^(?:đổi|chuyển(?:\s+sang)?|bật)\s+fairy$/i.test(lower)) {
+    return { type: 'set-persona', persona: 'fairy' };
+  }
+  if (/^(?:đổi\s*(?:nhân vật|ai|tính cách)|switch\s*persona)$/i.test(lower)) {
+    return { type: 'set-persona', persona: 'toggle' };
+  }
+  if (/^(?:tung\s*(?:đồng\s*)?xu|sấp\s*ngửa|may\s*rủi|coin(?:\s*flip)?)$/i.test(lower)) {
+    return { type: 'coin-flip' };
+  }
+  const pickMatch = normalized.match(/^(?:chọn(?:\s+giúp)?|quyết\s*định|random|pick)\s+([\s\S]+)$/i);
+  if (pickMatch && pickMatch[1]) {
+    const parts = pickMatch[1]
+      .split(/\s+(?:hay|hoặc|or)\s+|\s*\|\s*/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) return { type: 'random-pick', choices: parts };
+  }
+  if (/^(?:(?:kiểm tra|xem|báo cáo)\s+)?(?:phần cứng|nhiệt độ(?:\s+(?:gpu|cpu|máy))?|gpu|cpu|ram|hardware|cấu hình)(?:\s+(?:ngay|hiện tại))?$/i.test(lower)) {
+    return { type: 'hardware-report' };
+  }
+  if (/^(?:thân thiết|độ đồng bộ|đồng bộ|affinity|bí mật|cấp độ)$/i.test(lower)) {
+    return { type: 'affinity-status' };
+  }
+  if (/^(?:nghỉ mắt|nhắc nghỉ mắt|thư giãn mắt|eye rest)$/i.test(lower)) {
+    return { type: 'eye-rest' };
+  }
 
   if (/^(?:trợ giúp|help|lệnh|\?)$/i.test(lower)) {
     return { type: 'help' };
@@ -493,11 +824,59 @@ function createButlerCore({ appDataDir, brainDir }) {
     if (patch.electricityAlerts !== undefined) memory.preferences.electricityAlerts = Boolean(patch.electricityAlerts);
     if (patch.afkWatch !== undefined) memory.preferences.afkWatch = Boolean(patch.afkWatch);
     if (patch.clipboardWatch !== undefined) memory.preferences.clipboardWatch = Boolean(patch.clipboardWatch);
+    if (patch.appBanter !== undefined) memory.preferences.appBanter = Boolean(patch.appBanter);
+    if (patch.hardwareAlerts !== undefined) memory.preferences.hardwareAlerts = Boolean(patch.hardwareAlerts);
+    if (patch.eyeRestReminder !== undefined) memory.preferences.eyeRestReminder = Boolean(patch.eyeRestReminder);
     if (patch.assistantMode === 'instant' || patch.assistantMode === 'antigravity') {
       memory.preferences.assistantMode = patch.assistantMode;
     }
+    if (VALID_PERSONAS.includes(patch.activePersona)) {
+      memory.preferences.activePersona = patch.activePersona;
+    }
+    if (VALID_CHATTER_LEVELS.includes(patch.chatterLevel)) {
+      memory.preferences.chatterLevel = patch.chatterLevel;
+    }
     saveMemory();
     return memory.preferences;
+  }
+
+  function grantAffinityXp(kind = 'interact', amount = 4) {
+    if (!memory.affinity || typeof memory.affinity !== 'object') {
+      memory.affinity = { ...createEmptyMemory().affinity };
+    }
+    const prevInfo = computeAffinityInfo(memory.affinity);
+    const todayKey = getLocalDateKey();
+    let gain = Math.max(0, Math.round(Number(amount) || 0));
+    if (memory.affinity.lastDailyBonusDate !== todayKey) {
+      memory.affinity.lastDailyBonusDate = todayKey;
+      gain += 15;
+    }
+    memory.affinity.xp = Math.max(0, (Number(memory.affinity.xp) || 0) + gain);
+    if (kind === 'poke') memory.affinity.pokes = (Number(memory.affinity.pokes) || 0) + 1;
+    else if (kind === 'pet') memory.affinity.pets = (Number(memory.affinity.pets) || 0) + 1;
+    else if (kind === 'shake') memory.affinity.shakes = (Number(memory.affinity.shakes) || 0) + 1;
+    else if (kind === 'drop') memory.affinity.drops = (Number(memory.affinity.drops) || 0) + 1;
+    else if (kind === 'coin') memory.affinity.coinFlips = (Number(memory.affinity.coinFlips) || 0) + 1;
+
+    const nextInfo = computeAffinityInfo(memory.affinity);
+    memory.affinity.level = nextInfo.level;
+    const leveledUp = nextInfo.level > prevInfo.level;
+    const unlockMilestones = [2, 3, 5, 7, 10];
+    const unlockedNow = [];
+    for (let i = 0; i < unlockMilestones.length; i += 1) {
+      const mLvl = unlockMilestones[i];
+      if (nextInfo.level >= mLvl && !memory.affinity.unlockedSecrets.includes(i)) {
+        memory.affinity.unlockedSecrets.push(i);
+        unlockedNow.push(i);
+      }
+    }
+    saveMemory();
+    return {
+      gain,
+      leveledUp,
+      unlockedNow,
+      affinity: computeAffinityInfo(memory.affinity),
+    };
   }
 
   function readChunkUtf8(filePath, start, end) {
@@ -726,6 +1105,7 @@ function createButlerCore({ appDataDir, brainDir }) {
       else if (pct >= 90 && !triggered.includes(90)) hitLevel = 90;
       else if (pct >= 75 && !triggered.includes(75)) hitLevel = 75;
 
+      const persona = memory.preferences.activePersona || 'fairy';
       if (hitLevel > 0) {
         for (const lvl of [75, 90, 100]) {
           if (lvl <= hitLevel && !triggered.includes(lvl)) triggered.push(lvl);
@@ -734,7 +1114,7 @@ function createButlerCore({ appDataDir, brainDir }) {
         memory.dailyTokenHistory[todayKey] = hist;
         saveMemory();
         const cat = hitLevel === 100 ? 'electricity100' : hitLevel === 90 ? 'electricity90' : 'electricity75';
-        const line = pickQuip(cat, now);
+        const line = pickQuip(cat, now, persona);
         return { kind: 'electricity', level: hitLevel, mood: 'alert', quip: line, speakText: line };
       }
 
@@ -745,25 +1125,26 @@ function createButlerCore({ appDataDir, brainDir }) {
       } else if (curUncached - lastSpikeSample.uncached >= 500_000 && now - lastSpikeAlertAt > 20 * 60_000) {
         lastSpikeAlertAt = now;
         lastSpikeSample = { ts: now, uncached: curUncached, todayKey };
-        const line = pickQuip('spike', now);
+        const line = pickQuip('spike', now, persona);
         return { kind: 'spike', mood: 'alert', quip: line, speakText: line };
       }
     }
 
+    const persona = memory.preferences.activePersona || 'fairy';
     // 3. Late-night watch (00:00..04:59, once per night)
     const hour = new Date(now).getHours();
     if (hour >= 0 && hour < 5 && lastNightAlertDate !== todayKey) {
       lastNightAlertDate = todayKey;
       memory.stats.lateNightSessions = (Number(memory.stats.lateNightSessions) || 0) + 1;
       saveMemory();
-      const line = pickQuip('night', now);
+      const line = pickQuip('night', now, persona);
       return { kind: 'night', mood: 'sleepy', quip: line, speakText: line };
     }
 
     // 4. AFK scolding (idle >= 45 min, cooldown 60 min)
     if (memory.preferences.afkWatch && idleMs >= 45 * 60_000 && now - lastAfkAlertAt > 60 * 60_000) {
       lastAfkAlertAt = now;
-      const line = pickQuip('afk', now);
+      const line = pickQuip('afk', now, persona);
       return { kind: 'afk', mood: 'smug', quip: line, speakText: line };
     }
 
@@ -826,20 +1207,22 @@ function createButlerCore({ appDataDir, brainDir }) {
     return repos;
   }
 
-  function generateSessionBriefing({ activeConvId = '', cwd = '', workspaceUris = [], tokenUsage = null } = {}) {
+  function generateSessionBriefing({ activeConvId = '', cwd = '', workspaceUris = [], tokenUsage = null, hardware = null } = {}) {
     const usage = tokenUsage || scanAntigravityTokenUsage(activeConvId);
     const repos = collectGitStatus({ cwd, workspaceUris });
+    const persona = memory.preferences.activePersona || 'fairy';
+    const isYoukai = persona === 'youkai';
     const h = new Date().getHours();
     const greetPrefix =
       h >= 5 && h < 11
-        ? 'Chào buổi sáng, Master.'
+        ? (isYoukai ? 'Buổi sáng tốt lành nhé.' : 'Chào buổi sáng, Master.')
         : h >= 11 && h < 14
-          ? 'Đã đến trưa rồi, Master.'
+          ? (isYoukai ? 'Giữa trưa rồi đấy.' : 'Đã đến trưa rồi, Master.')
           : h >= 14 && h < 18
-            ? 'Chào buổi chiều, Master.'
+            ? (isYoukai ? 'Buổi chiều rồi, bắt đầu chứ?' : 'Chào buổi chiều, Master.')
             : h >= 18 && h < 23
-              ? 'Buổi tối tốt lành, Master.'
-              : 'Đã quá nửa đêm rồi, Master.';
+              ? (isYoukai ? 'Màn đêm buông rồi, giờ săn dữ liệu của Youkai đây.' : 'Buổi tối tốt lành, Master.')
+              : (isYoukai ? 'Quá nửa đêm rồi đấy, còn thức tiếp à?' : 'Đã quá nửa đêm rồi, Master.');
 
     const primary = repos[0] || null;
     const repoPart = primary
@@ -854,19 +1237,23 @@ function createButlerCore({ appDataDir, brainDir }) {
       ? ' Cảnh báo: hóa đơn tiền điện hôm nay có dấu hiệu tăng vọt đấy.'
       : '';
 
-    const speechText =
-      `${greetPrefix} Khẳng định: ${repoPart}. ` +
-      `Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} token (${usage.budgetPct}% định mức)${notePart}.${extraJoke}`;
+    const speechText = isYoukai
+      ? `${greetPrefix} Youkai báo cáo: ${repoPart}. Điện năng hôm nay ${formatCompactTokens(usage.todayUncached)} token (${usage.budgetPct}% định mức)${notePart}.${extraJoke}`
+      : `${greetPrefix} Khẳng định: ${repoPart}. Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} token (${usage.budgetPct}% định mức)${notePart}.${extraJoke}`;
 
     const repoLines = repos.length
       ? repos.map((r) => `• ${r.name} [${r.branch}]: ${r.dirtyCount === 0 ? 'sạch' : `${r.dirtyCount} thay đổi`}${r.ahead ? ` · ↑${r.ahead}` : ''}`).join('\n')
       : '• Chưa gắn kho Git (sẽ tự học từ workspace của ngài).';
 
+    const hwLine = hardware
+      ? `\n• Hệ thống: CPU ${hardware.cpuPct}% · RAM ${hardware.ramPct}%${hardware.gpu ? ` · GPU ${hardware.gpu.tempC}°C (${hardware.gpu.utilPct}%)` : ''}`
+      : '';
+
     const cardText =
-      `BÁO CÁO H.D.D // ĐẦU PHIÊN\n` +
+      `${isYoukai ? 'YOUKAI.OS' : 'BÁO CÁO H.D.D'} // ĐẦU PHIÊN\n` +
       `${repoLines}\n` +
       `• Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} / ${formatCompactTokens(usage.budgetTokens)} (${usage.budgetPct}% · Cache ${formatCompactTokens(usage.todayCacheRead)})\n` +
-      `• Ghi chú ghim: ${noteCount} mục · Phiên tích lũy: ${memory.stats.totalSessions || 1}`;
+      `• Ghi chú ghim: ${noteCount} mục · Phiên tích lũy: ${memory.stats.totalSessions || 1}${hwLine}`;
 
     memory.stats.briefingsDelivered = (Number(memory.stats.briefingsDelivered) || 0) + 1;
     saveMemory();
@@ -879,16 +1266,18 @@ function createButlerCore({ appDataDir, brainDir }) {
     };
   }
 
-  function getButlerSnapshot({ activeConvId = '', activeApp = null, pomodoro = null } = {}) {
+  function getButlerSnapshot({ activeConvId = '', activeApp = null, pomodoro = null, hardware = null } = {}) {
     const tokenUsage = scanAntigravityTokenUsage(activeConvId);
     return {
       memoryFile,
       tokenUsage,
       preferences: { ...memory.preferences },
       stats: { ...memory.stats },
+      affinity: computeAffinityInfo(memory.affinity),
       pinnedNotes: [...(memory.pinnedNotes || [])],
       knownWorkspaces: [...(memory.knownWorkspaces || [])],
       activeApp: activeApp || null,
+      hardware: hardware || null,
       pomodoro: pomodoro || { active: false, remainingSec: 0, durationMin: 25 },
     };
   }
@@ -904,6 +1293,8 @@ function createButlerCore({ appDataDir, brainDir }) {
     removePinnedNote,
     clearPinnedNotes,
     updatePrefs,
+    grantAffinityXp,
+    getAffinitySnapshot: () => computeAffinityInfo(memory.affinity),
     recordPomodoroCompleted: () => {
       memory.stats.pomodorosCompleted = (Number(memory.stats.pomodorosCompleted) || 0) + 1;
       saveMemory();
@@ -920,15 +1311,506 @@ function createButlerCore({ appDataDir, brainDir }) {
   };
 }
 
+let prevCpuIdleTotal = null;
+function sampleCpuPct() {
+  try {
+    const cpus = os.cpus() || [];
+    if (!cpus.length) return 0;
+    let idle = 0;
+    let total = 0;
+    for (const c of cpus) {
+      const t = c.times || {};
+      idle += Number(t.idle) || 0;
+      total += (Number(t.user) || 0) + (Number(t.nice) || 0) + (Number(t.sys) || 0) + (Number(t.irq) || 0) + (Number(t.idle) || 0);
+    }
+    const prev = prevCpuIdleTotal;
+    prevCpuIdleTotal = { idle, total };
+    if (!prev || total <= prev.total) return 0;
+    const dIdle = Math.max(0, idle - prev.idle);
+    const dTotal = total - prev.total;
+    return Math.min(100, Math.max(0, Math.round(((dTotal - dIdle) / dTotal) * 100)));
+  } catch {
+    return 0;
+  }
+}
+
+let hwGpuInFlight = false;
+let lastGpuVitals = null;
+function readHardwareVitalsAsync() {
+  const cpuPct = sampleCpuPct();
+  const totalBytes = os.totalmem() || 1;
+  const freeBytes = os.freemem() || 0;
+  const usedBytes = Math.max(0, totalBytes - freeBytes);
+  const ramPct = Math.min(100, Math.max(0, Math.round((usedBytes / totalBytes) * 100)));
+  const ramUsedGb = Number((usedBytes / (1024 ** 3)).toFixed(1));
+  const ramTotalGb = Number((totalBytes / (1024 ** 3)).toFixed(1));
+
+  if (hwGpuInFlight) {
+    return Promise.resolve({ cpuPct, ramPct, ramUsedGb, ramTotalGb, gpu: lastGpuVitals, sampledAt: Date.now() });
+  }
+  hwGpuInFlight = true;
+  return new Promise((resolve) => {
+    execFile(
+      'nvidia-smi',
+      ['--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'],
+      { encoding: 'utf-8', timeout: 1400, windowsHide: true },
+      (err, stdout) => {
+        hwGpuInFlight = false;
+        if (!err && stdout) {
+          const line = String(stdout).trim().split(/\r?\n/)[0] || '';
+          const parts = line.split(',').map((s) => s.trim());
+          if (parts.length >= 5) {
+            const utilPct = Math.round(Number(parts[1]) || 0);
+            const tempC = Math.round(Number(parts[2]) || 0);
+            const vramUsedMb = Math.round(Number(parts[3]) || 0);
+            const vramTotalMb = Math.max(1, Math.round(Number(parts[4]) || 1));
+            lastGpuVitals = {
+              name: parts[0].replace(/^NVIDIA\s+GeForce\s+/i, '').trim() || 'GPU',
+              utilPct,
+              tempC,
+              vramUsedMb,
+              vramTotalMb,
+              vramPct: Math.min(100, Math.round((vramUsedMb / vramTotalMb) * 100)),
+            };
+          }
+        }
+        resolve({ cpuPct, ramPct, ramUsedGb, ramTotalGb, gpu: lastGpuVitals, sampledAt: Date.now() });
+      }
+    );
+  });
+}
+
+function getChatterPolicy(chatterLevel = 'lively', category = 'other') {
+  const lvl = VALID_CHATTER_LEVELS.includes(chatterLevel) ? chatterLevel : 'lively';
+  if (lvl === 'quiet') {
+    return { enabled: true, speak: false, globalCooldownMs: 900_000, catCooldownMs: 1_800_000 };
+  }
+  if (lvl === 'balanced') {
+    const speakCats = new Set(['game', 'ai-web', 'hwHot', 'hwBusy']);
+    return { enabled: true, speak: speakCats.has(category), globalCooldownMs: 240_000, catCooldownMs: 720_000 };
+  }
+  return { enabled: true, speak: true, globalCooldownMs: 85_000, catCooldownMs: 220_000 };
+}
+
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
+const TEXT_CODE_EXTS = new Set([
+  '.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.rs', '.go', '.java', '.c', '.cpp', '.h', '.cs',
+  '.html', '.css', '.scss', '.json', '.yaml', '.yml', '.toml', '.md', '.txt', '.csv', '.log', '.sql', '.ps1', '.sh',
+]);
+
+function prepareDroppedPayload({ paths = [], text = '', url = '' } = {}) {
+  const cleanPaths = Array.isArray(paths)
+    ? paths.map((p) => String(p || '').trim()).filter((p) => p && existsSync(p))
+    : [];
+  const cleanUrl = String(url || '').trim() || extractFirstUrl(text);
+  const cleanText = String(text || '').trim();
+
+  if (cleanPaths.length > 0) {
+    const fileNotes = [];
+    for (const filePath of cleanPaths.slice(0, 4)) {
+      const ext = extname(filePath).toLowerCase();
+      const name = basename(filePath);
+      let sizeKb = 0;
+      try {
+        sizeKb = Math.max(1, Math.round(statSync(filePath).size / 1024));
+      } catch {}
+      if (IMAGE_EXTS.has(ext)) {
+        fileNotes.push(`[Hình ảnh: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`);
+      } else if (TEXT_CODE_EXTS.has(ext)) {
+        let excerpt = '';
+        try {
+          excerpt = readFileSync(filePath, 'utf-8').slice(0, 1400).trim();
+        } catch {}
+        fileNotes.push(
+          excerpt
+            ? `[Tệp mã/văn bản: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}\n\`\`\`\n${excerpt}\n\`\`\``
+            : `[Tệp: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`
+        );
+      } else {
+        fileNotes.push(`[Tệp: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`);
+      }
+    }
+    return {
+      kind: 'file',
+      count: cleanPaths.length,
+      names: cleanPaths.map((p) => basename(p)),
+      bridgeMessage: `Master vừa thả ${cleanPaths.length} tệp vào H.D.D để nhờ phân tích/xử lý:\n${fileNotes.join('\n\n')}`,
+    };
+  }
+
+  if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
+    return {
+      kind: 'url',
+      url: cleanUrl,
+      bridgeMessage: `Master vừa thả liên kết vào H.D.D: ${cleanUrl}${cleanText && cleanText !== cleanUrl ? `\nGhi chú: ${cleanText.slice(0, 500)}` : ''}`,
+    };
+  }
+
+  if (cleanText) {
+    return {
+      kind: 'text',
+      text: cleanText,
+      bridgeMessage: cleanText.length > 420 ? `Master vừa thả đoạn văn bản vào H.D.D:\n${cleanText.slice(0, 1600)}` : '',
+    };
+  }
+  return { kind: 'empty' };
+}
+
+function formatHardwareCard(hw, persona = 'fairy') {
+  const isYoukai = persona === 'youkai';
+  if (!hw) {
+    return {
+      cardText: `${isYoukai ? 'YOUKAI.OS' : 'H.D.D'} // PHẦN CỨNG\n• Đang thu thập thông số CPU / RAM / GPU...`,
+      speechText: 'Hệ thống đang thu thập thông số phần cứng.',
+    };
+  }
+  const gpuLine = hw.gpu
+    ? `• GPU (${hw.gpu.name}): ${hw.gpu.utilPct}% tải · ${hw.gpu.tempC}°C · VRAM ${hw.gpu.vramUsedMb}/${hw.gpu.vramTotalMb} MB (${hw.gpu.vramPct}%)`
+    : '• GPU NVIDIA: Không phát hiện hoặc đang ngủ';
+  const gpuSpeech = hw.gpu ? `, GPU ${hw.gpu.tempC} độ C với ${hw.gpu.utilPct}% tải` : '';
+  const cardText =
+    `${isYoukai ? 'YOUKAI.OS' : 'H.D.D'} // CẢM BIẾN PHẦN CỨNG\n` +
+    `• CPU: ${hw.cpuPct}% · RAM: ${hw.ramUsedGb}/${hw.ramTotalGb} GB (${hw.ramPct}%)\n` +
+    gpuLine;
+  const speechText = isYoukai
+    ? `Cảm biến phần cứng: CPU ${hw.cpuPct}%, RAM ${hw.ramPct}%${gpuSpeech}. Vẫn chịu tải tốt đấy chứ.`
+    : `Ghi nhận dữ liệu: CPU hiện ở mức ${hw.cpuPct}%, RAM ${hw.ramPct}%${gpuSpeech}.`;
+  return { cardText, speechText };
+}
+
+function formatAffinityCard(aff, persona = 'fairy') {
+  const isYoukai = persona === 'youkai';
+  const nextPart = aff.nextMinXp ? `${aff.xp}/${aff.nextMinXp} XP (${aff.progressPct}%)` : `${aff.xp} XP (TỐI ĐA)`;
+  const secrets = PERSONA_QUIPS[isYoukai ? 'youkai' : 'fairy'].secrets || [];
+  const unlockedIdx = aff.unlockedSecrets && aff.unlockedSecrets.length ? aff.unlockedSecrets[aff.unlockedSecrets.length - 1] : 0;
+  const secretHint = aff.unlockedSecrets && aff.unlockedSecrets.length
+    ? secrets[unlockedIdx % secrets.length]
+    : 'Đạt Cấp 2 (50 XP) bằng cách xoa mắt, trò chuyện hoặc kéo tệp để mở khóa bí mật H.D.D đầu tiên!';
+  const cardText =
+    `${isYoukai ? 'YOUKAI.OS' : 'H.D.D'} // ĐỘ ĐỒNG BỘ CẤP ${aff.level} (${aff.title})\n` +
+    `• Kinh nghiệm: ${nextPart}\n` +
+    `• Tương tác: Chọc ${aff.pokes} · Xoa ${aff.pets} · Thả tệp ${aff.drops} · Tung xu ${aff.coinFlips}\n` +
+    `• ${secretHint}`;
+  const speechText = isYoukai
+    ? `Độ đồng bộ của ngươi với Youkai đang ở cấp ${aff.level}, ${aff.title}, tổng cộng ${aff.xp} điểm.`
+    : `Độ đồng bộ H.D.D hiện đạt cấp ${aff.level}, danh hiệu ${aff.title}, tích lũy ${aff.xp} điểm kinh nghiệm.`;
+  return { cardText, speechText };
+}
+
+function shouldSpeakForInteraction(chatterLevel = 'lively', kind = 'poke', count = 1) {
+  const lvl = VALID_CHATTER_LEVELS.includes(chatterLevel) ? chatterLevel : 'lively';
+  if (lvl === 'quiet') return false;
+  if (lvl === 'lively') return kind !== 'poke' || count >= 3;
+  return kind === 'pet' || kind === 'shake' || (kind === 'poke' && count >= 6);
+}
+
+function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emitButlerEvent, pushState, executeHybridAction }) {
+  let hwVitals = null;
+  let hwTimer = null;
+  let lastAppCategory = '';
+  let lastGlobalChatterAt = 0;
+  const lastCatChatterAt = new Map();
+  let lastTouchSpeechAt = 0;
+  let hotHwStreak = 0;
+  let busyHwStreak = 0;
+  let lastHwAlertAt = 0;
+  let continuousWorkStartAt = Date.now();
+  let lastEyeRestAt = Date.now();
+
+  const maybeSpeak = (text, snap, force = false) => {
+    if (!text) return;
+    if (snap?.voiceActive) return;
+    if (!force && typeof isTtsEnabled === 'function' && !isTtsEnabled()) return;
+    if (typeof enqueueSpeech === 'function') enqueueSpeech(text);
+  };
+
+  async function sampleHardware() {
+    hwVitals = await readHardwareVitalsAsync();
+    return hwVitals;
+  }
+
+  function startHardwareTimer() {
+    if (hwTimer) return;
+    sampleHardware().catch(() => {});
+    hwTimer = setInterval(() => {
+      sampleHardware().then(() => {
+        if (typeof pushState === 'function') pushState();
+      }).catch(() => {});
+    }, 5500);
+  }
+
+  function stopHardwareTimer() {
+    if (hwTimer) {
+      clearInterval(hwTimer);
+      hwTimer = null;
+    }
+  }
+
+  function onForegroundAppObserved(info, snap, phase = 'dock') {
+    if (!info || phase !== 'dock') return;
+    const cat = info.category || 'other';
+    const prevCat = lastAppCategory;
+    lastAppCategory = cat;
+    if (cat === 'other' || cat === 'browser' || cat === 'antigravity') return;
+
+    const prefs = butler.loadMemory().preferences;
+    if (prefs.appBanter === false || snap?.voiceActive) return;
+    if (cat === 'ai-web' && prefs.clipboardWatch) return;
+    if (prevCat === cat && cat !== 'game' && cat !== 'ai-web') return;
+
+    const now = Date.now();
+    const policy = getChatterPolicy(prefs.chatterLevel, cat);
+    const lastCatAt = lastCatChatterAt.get(cat) || 0;
+    if (now - lastGlobalChatterAt < policy.globalCooldownMs) return;
+    if (now - lastCatAt < policy.catCooldownMs) return;
+
+    lastGlobalChatterAt = now;
+    lastCatChatterAt.set(cat, now);
+    const quipKey = cat === 'ai-web' ? 'aiWeb' : cat;
+    const persona = prefs.activePersona || 'fairy';
+    const quip = pickQuip(quipKey, now, persona);
+    const mood = cat === 'game' ? 'smug' : cat === 'study' ? 'working' : cat === 'ai-web' ? 'smug' : 'comforting';
+
+    if (typeof emitButlerEvent === 'function') {
+      emitButlerEvent({
+        kind: `app-${cat}`,
+        mood,
+        quip,
+        appLabel: info.label || info.appName,
+        aiBrand: info.aiBrand || '',
+      });
+    }
+    if (policy.speak) maybeSpeak(quip, snap);
+  }
+
+  function evaluateExtraAlerts(snap, phase = 'dock', now = Date.now()) {
+    if (phase !== 'dock' || snap?.voiceActive) return null;
+    const prefs = butler.loadMemory().preferences;
+    const persona = prefs.activePersona || 'fairy';
+
+    if (prefs.hardwareAlerts !== false && hwVitals) {
+      const gpuHot = Boolean(hwVitals.gpu && hwVitals.gpu.tempC >= 76);
+      const sysBusy = hwVitals.cpuPct >= 92 || hwVitals.ramPct >= 92;
+      hotHwStreak = gpuHot ? hotHwStreak + 1 : 0;
+      busyHwStreak = sysBusy ? busyHwStreak + 1 : 0;
+
+      if ((hotHwStreak >= 2 || busyHwStreak >= 2) && now - lastHwAlertAt > 15 * 60_000) {
+        lastHwAlertAt = now;
+        const cat = hotHwStreak >= 2 ? 'hwHot' : 'hwBusy';
+        const line = pickQuip(cat, now, persona);
+        if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap);
+        return { kind: 'hardware-alert', mood: 'alert', quip: line, speakText: line };
+      }
+    }
+
+    if (snap.mood === 'idle') {
+      continuousWorkStartAt = now;
+    } else if (prefs.eyeRestReminder !== false && now - continuousWorkStartAt >= 55 * 60_000 && now - lastEyeRestAt > 60 * 60_000) {
+      lastEyeRestAt = now;
+      continuousWorkStartAt = now;
+      const line = pickQuip('eyeRest', now, persona);
+      if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap);
+      return { kind: 'eye-rest', mood: 'comforting', quip: line, speakText: line };
+    }
+    return null;
+  }
+
+  async function executeCompanionAction(action, req = {}, snap = {}) {
+    const prefs = butler.loadMemory().preferences;
+    let persona = prefs.activePersona || 'fairy';
+
+    if (action === 'set-persona') {
+      const target = req?.persona === 'toggle'
+        ? (persona === 'fairy' ? 'youkai' : 'fairy')
+        : (VALID_PERSONAS.includes(req?.persona) ? req.persona : 'fairy');
+      butler.updatePrefs({ activePersona: target });
+      persona = target;
+      const xpRes = butler.grantAffinityXp('interact', 3);
+      const quip = pickQuip('switchIn', Date.now(), target);
+      if (typeof pushState === 'function') pushState();
+      if (req?.speak !== false) maybeSpeak(quip, snap);
+      return { ok: true, kind: 'persona-changed', persona: target, mood: 'smug', quip, xpRes };
+    }
+
+    if (action === 'eye-interaction') {
+      const kind = String(req?.kind || 'poke');
+      const count = Math.max(1, Number(req?.count) || 1);
+      const now = Date.now();
+      let xpRes = null;
+      let quipKey = 'idle';
+      let mood = 'smug';
+      let chip = '';
+
+      if (kind === 'pet') {
+        xpRes = butler.grantAffinityXp('pet', 8);
+        quipKey = 'pet';
+        mood = 'comforting';
+        chip = `+${xpRes.gain} XP · DỊU DÀNG`;
+      } else if (kind === 'shake') {
+        xpRes = butler.grantAffinityXp('shake', 3);
+        quipKey = 'shake';
+        mood = 'alert';
+        chip = `+${xpRes.gain} XP · CHÓNG MẶT`;
+      } else {
+        xpRes = butler.grantAffinityXp('poke', count >= 6 ? 3 : 2);
+        quipKey = count >= 6 ? 'poke6' : 'poke3';
+        mood = count >= 6 ? 'alert' : 'smug';
+        chip = count >= 6 ? `+${xpRes.gain} XP · NỔI ĐÓA!` : `+${xpRes.gain} XP · CHỌC ${count}x`;
+      }
+
+      if (xpRes?.leveledUp) {
+        chip = `LV.${xpRes.affinity.level} ${xpRes.affinity.title.toUpperCase()}!`;
+      }
+      const quip = xpRes?.leveledUp
+        ? `${pickQuip(quipKey, now, persona)}\n${pickQuip('levelUp', now, persona)}`
+        : pickQuip(quipKey, now, persona);
+
+      if (shouldSpeakForInteraction(prefs.chatterLevel, kind, count) && now - lastTouchSpeechAt > 3800) {
+        lastTouchSpeechAt = now;
+        maybeSpeak(pickQuip(quipKey, now, persona), snap);
+      }
+      if (typeof pushState === 'function') pushState();
+      return { ok: true, kind: `touch-${kind}`, mood, quip, chip, xpRes };
+    }
+
+    if (action === 'drop-payload') {
+      const prepared = prepareDroppedPayload({ paths: req?.paths, text: req?.text, url: req?.url });
+      if (prepared.kind === 'empty') {
+        return { ok: false, mood: 'idle', quip: 'Không đọc được dữ liệu vừa thả vào mắt, thưa Master.' };
+      }
+      const xpRes = butler.grantAffinityXp('drop', 12);
+      const now = Date.now();
+      if (prepared.kind === 'file' || prepared.kind === 'url') {
+        if (typeof executeHybridAction === 'function') {
+          await executeHybridAction({
+            action: 'send-message',
+            conversationId: req?.conversationId || snap?.conversationId || '',
+            message: prepared.bridgeMessage,
+          });
+        }
+        const quipKey = prepared.kind === 'file' ? 'dropFile' : 'dropUrl';
+        const quip = pickQuip(quipKey, now, persona);
+        maybeSpeak(quip, snap);
+        if (typeof pushState === 'function') pushState();
+        return {
+          ok: true,
+          kind: 'drop-payload',
+          mood: 'working',
+          quip: prepared.names ? `${quip}\n• Tệp: ${prepared.names.join(', ')}` : `${quip}\n• URL: ${prepared.url}`,
+          chip: `+${xpRes.gain} XP · ĐÃ NUỐT TỆP`,
+          xpRes,
+        };
+      }
+
+      // Dropped text
+      const shortPreview = prepared.text.replace(/\s+/g, ' ').trim().slice(0, 260);
+      if (prepared.bridgeMessage && typeof executeHybridAction === 'function') {
+        await executeHybridAction({
+          action: 'send-message',
+          conversationId: req?.conversationId || snap?.conversationId || '',
+          message: prepared.bridgeMessage,
+        });
+      } else {
+        maybeSpeak(shortPreview, snap, true);
+      }
+      if (typeof pushState === 'function') pushState();
+      return {
+        ok: true,
+        kind: 'drop-payload',
+        mood: 'comforting',
+        quip: `${pickQuip('dropText', now, persona)}\n"${shortPreview}"`,
+        chip: `+${xpRes.gain} XP · ĐÃ NHẬN CHỮ`,
+        xpRes,
+      };
+    }
+
+    if (action === 'coin-flip') {
+      const heads = Math.random() < 0.5;
+      const xpRes = butler.grantAffinityXp('coin', 4);
+      const quip = pickQuip(heads ? 'coinHeads' : 'coinTails', Date.now(), persona);
+      maybeSpeak(quip, snap);
+      if (typeof pushState === 'function') pushState();
+      return {
+        ok: true,
+        kind: 'coin-flip',
+        heads,
+        mood: 'smug',
+        quip,
+        chip: `+${xpRes.gain} XP · ${heads ? 'MẶT SẤP' : 'MẶT NGỬA'}`,
+        xpRes,
+      };
+    }
+
+    if (action === 'random-pick') {
+      const choices = Array.isArray(req?.choices) ? req.choices.filter(Boolean) : [];
+      if (choices.length < 2) {
+        return { ok: false, mood: 'idle', quip: 'Hãy đưa ít nhất 2 lựa chọn (ví dụ: chọn phở hay bún).', };
+      }
+      const winner = choices[Math.floor(Math.random() * choices.length)];
+      const xpRes = butler.grantAffinityXp('coin', 4);
+      const quip = persona === 'youkai'
+        ? `— Xong! Ta chọn "${winner}" cho ngươi rồi đấy, đừng thắc mắc nhiều.`
+        : `— Ting~ Xác suất H.D.D đã chọn phương án: "${winner}", thưa Master.`;
+      maybeSpeak(quip, snap);
+      if (typeof pushState === 'function') pushState();
+      return { ok: true, kind: 'random-pick', winner, mood: 'smug', quip, xpRes };
+    }
+
+    if (action === 'hardware-report') {
+      const hw = hwVitals || (await sampleHardware());
+      const { cardText, speechText } = formatHardwareCard(hw, persona);
+      if (req?.speak !== false) maybeSpeak(speechText, snap);
+      return { ok: true, kind: 'hardware-report', mood: hw?.gpu?.tempC >= 76 ? 'alert' : 'smug', quip: cardText, hardware: hw };
+    }
+
+    if (action === 'affinity-status') {
+      const aff = butler.getAffinitySnapshot();
+      const { cardText, speechText } = formatAffinityCard(aff, persona);
+      if (req?.speak !== false) maybeSpeak(speechText, snap);
+      return { ok: true, kind: 'affinity', mood: 'comforting', quip: cardText, affinity: aff };
+    }
+
+    if (action === 'eye-rest') {
+      const quip = pickQuip('eyeRest', Date.now(), persona);
+      if (req?.speak !== false) maybeSpeak(quip, snap);
+      return { ok: true, kind: 'eye-rest', mood: 'comforting', quip };
+    }
+
+    return null;
+  }
+
+  return {
+    getHardwareVitals: () => hwVitals,
+    sampleHardware,
+    startHardwareTimer,
+    stopHardwareTimer,
+    onForegroundAppObserved,
+    evaluateExtraAlerts,
+    executeCompanionAction,
+  };
+}
+
 module.exports = {
   VALID_BUDGETS,
+  VALID_PERSONAS,
+  VALID_CHATTER_LEVELS,
+  AFFINITY_LEVELS,
   FAIRY_QUIPS,
+  PERSONA_QUIPS,
   pickQuip,
+  computeAffinityInfo,
   getLocalDateKey,
   formatCompactTokens,
   formatModelLabel,
   normalizeWorkspacePath,
   classifyForegroundApp,
   parseButlerCommand,
+  readHardwareVitalsAsync,
+  getChatterPolicy,
+  prepareDroppedPayload,
+  formatHardwareCard,
+  formatAffinityCard,
+  shouldSpeakForInteraction,
+  createCompanionOrchestrator,
   createButlerCore,
 };

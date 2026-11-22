@@ -311,6 +311,7 @@ async fn handle_local_cmd(
             | "briefing-now"
             | "reset-pos"
             | "toggle-eye"
+            | "switch-persona"
     );
     if !is_allowed_ui {
         return (

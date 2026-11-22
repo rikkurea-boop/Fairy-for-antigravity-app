@@ -130,6 +130,7 @@ def main():
             req = json.loads(line)
             req_id = req.get("id")
             out_path = str(req.get("out") or "").strip()
+            persona = "youkai" if str(req.get("persona") or "").strip().lower() == "youkai" else "fairy"
             clauses = split_speech_clauses(str(req.get("text") or ""))
             if not out_path or not clauses:
                 emit_json({"id": req_id, "ok": False, "error": "empty_text_or_out"})
@@ -148,12 +149,13 @@ def main():
                     y_seg = tf.trim_silence_taper(y_raw.astype(tf.np.float32), sr=tf.SR, pad_ms=45)
                     # Leave 120ms tail buffer so rubberband/vocoder windows never truncate the final syllable
                     y_seg = tf.np.concatenate([y_seg, tf.np.zeros(int(0.120 * tf.SR), dtype=tf.np.float32)])
-                    tf.render_with_locked_preset(y_seg, tmp_out)
+                    tf.render_with_locked_preset(y_seg, tmp_out, persona=persona)
                 os.replace(tmp_out, chunk_out)
                 chunk_paths.append(chunk_out)
                 emit_json({
                     "id": req_id,
                     "chunk": True,
+                    "persona": persona,
                     "chunkIndex": idx,
                     "totalChunks": total_chunks,
                     "out": chunk_out,
@@ -165,6 +167,7 @@ def main():
             emit_json({
                 "id": req_id,
                 "ok": True,
+                "persona": persona,
                 "out": chunk_paths[0],
                 "chunks": chunk_paths,
                 "clauses": clauses,

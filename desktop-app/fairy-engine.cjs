@@ -25,10 +25,10 @@ const { fileURLToPath } = require('node:url');
 const {
   classifyForegroundApp,
   createButlerCore,
+  createCompanionOrchestrator,
   formatCompactTokens,
   getLocalDateKey,
   parseButlerCommand,
-  pickQuip,
 } = require('./butler-core.cjs');
 
 const IS_SMOKE_TEST = process.env.FAIRY_SMOKE_TEST === '1';
@@ -183,6 +183,14 @@ let uiaSubSeq = 0;
 const uiaSeenNorms = new Set();
 
 const butler = createButlerCore({ appDataDir: APP_DATA_DIR, brainDir: BRAIN_DIR });
+const companion = createCompanionOrchestrator({
+  butler,
+  isTtsEnabled: () => ttsEnabled && !IS_SMOKE_TEST && !IS_SELF_TEST,
+  enqueueSpeech: (txt) => enqueueFairySpeech(txt).catch(() => {}),
+  emitButlerEvent: (evt) => emitEvent('fairy:butler-event', evt),
+  pushState: () => pushStateToRenderer(),
+  executeHybridAction: (req) => executeHybridAction(req),
+});
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;
 let currentActiveApp = null;
@@ -222,6 +230,7 @@ function dispatchControlCommand(cmd) {
     'briefing-now',
     'reset-pos',
     'toggle-eye',
+    'switch-persona',
   ]);
   if (!allowedUiCmds.has(clean)) {
     return { ok: false, error: 'unknown_cmd' };
@@ -968,9 +977,11 @@ function buildButlerSnapshotField(activeConvId = '', forceTokenRefresh = false) 
     tokenUsage,
     preferences: { ...mem.preferences },
     stats: { ...mem.stats },
+    affinity: butler.getAffinitySnapshot(),
     pinnedNotes: [...(mem.pinnedNotes || [])],
     knownWorkspaces: [...(mem.knownWorkspaces || [])],
     activeApp: currentActiveApp,
+    hardware: companion.getHardwareVitals(),
     pomodoro: { ...pomodoroState },
   };
 }
@@ -1272,7 +1283,9 @@ function pushStateToRenderer() {
   const snap = readSnapshot();
   const b = snap.butler || {};
   const tu = b.tokenUsage || {};
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.aiBrand || ''}`;
+  const hw = b.hardware || {};
+  const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
+  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
   const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
@@ -1817,6 +1830,7 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
       return;
     }
     const id = ++ttsReqSeq;
+    const persona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
     const fileName = `live-${id % 16}.wav`;
     const outPath = join(PLUGIN_ROOT, 'assets', 'voice', fileName);
     let sawChunk = false;
@@ -1831,15 +1845,15 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
       text: cleaned,
       onChunk: (chunkPayload) => {
         sawChunk = true;
-        if (typeof onChunk === 'function') onChunk(chunkPayload);
+        if (typeof onChunk === 'function') onChunk({ ...chunkPayload, persona });
       },
       resolve: (res) => {
         const resName = String(res?.out || '').split(/[\\/]/).pop() || fileName;
-        resolve({ ...res, reqId: id, sawChunk, url: `/assets/voice/${resName}?t=${Date.now()}`, text: cleaned });
+        resolve({ ...res, reqId: id, persona, sawChunk, url: `/assets/voice/${resName}?t=${Date.now()}`, text: cleaned });
       },
     });
     try {
-      ttsWorker.stdin.write(`${JSON.stringify({ id, text: cleaned, out: outPath })}\n`, 'utf-8');
+      ttsWorker.stdin.write(`${JSON.stringify({ id, text: cleaned, out: outPath, persona })}\n`, 'utf-8');
     } catch {
       clearTimeout(timer);
       ttsPending.delete(id);
@@ -2289,22 +2303,7 @@ async function pollActiveApp() {
       butler.saveMemory();
     }
     const snap = readSnapshot();
-    const prefs = butler.loadMemory().preferences;
-    if (
-      info.category === 'ai-web' &&
-      !snap.voiceActive &&
-      !prefs.clipboardWatch &&
-      overlayPhase === 'dock' &&
-      now - lastAiWebTipAt > 30 * 60_000
-    ) {
-      lastAiWebTipAt = now;
-      emitEvent('fairy:butler-event', {
-        kind: 'ai-web',
-        mood: 'smug',
-        quip: pickQuip('aiWeb', now),
-        aiBrand: info.aiBrand,
-      });
-    }
+    companion.onForegroundAppObserved(info, snap, overlayPhase);
     pushStateToRenderer();
   } catch {
     // Ignore transient foreground app probe error.
@@ -2317,10 +2316,10 @@ function pollProactiveAlerts() {
   if (snap.voiceActive) return;
   const tokenUsage = snap.butler?.tokenUsage || getCachedTokenUsage(snap.conversationId, false);
   const idleMs = Date.now() - lastUserActivityAt;
-  const alert = butler.evaluateProactiveAlert({ tokenUsage, idleMs });
+  const alert = butler.evaluateProactiveAlert({ tokenUsage, idleMs }) || companion.evaluateExtraAlerts(snap, overlayPhase);
   if (!alert) return;
   emitEvent('fairy:butler-event', { ...alert, source: 'proactive' });
-  if (ttsEnabled && alert.speakText && !IS_SMOKE_TEST) {
+  if (ttsEnabled && alert.speakText && !IS_SMOKE_TEST && butler.loadMemory().preferences.chatterLevel !== 'quiet') {
     enqueueFairySpeech(alert.speakText).catch(() => {});
   }
 }
@@ -2361,6 +2360,7 @@ function pollClipboardWatcher() {
 
 function startButlerMonitors() {
   if (IS_SMOKE_TEST || IS_SELF_TEST) return;
+  companion.startHardwareTimer();
   if (!activeAppTimer) {
     activeAppTimer = setInterval(pollActiveApp, 3000);
   }
@@ -2452,12 +2452,12 @@ async function executeButlerAction(req = {}) {
         mood: 'smug',
         quip:
           'LỆNH TỨC THÌ H.D.D:\n' +
-          '• "báo cáo" | "điện năng" | "git"\n' +
+          '• "báo cáo" | "điện năng" | "phần cứng" | "git"\n' +
+          '• "đổi youkai" / "đổi fairy" | "độ đồng bộ"\n' +
+          '• "tung xu" | "chọn <A> hay <B>" | "nghỉ mắt"\n' +
           '• "đọc clipboard" | "bật/tắt tự đọc"\n' +
-          '• "pomodoro 25" | "dừng pomodoro"\n' +
-          '• "ghi nhớ <nội dung>" | "bộ nhớ"\n' +
-          '• "mở chatgpt/claude/gemini/github" | "tìm <từ khóa>"\n' +
-          '• "antigravity: <câu hỏi>"',
+          '• "pomodoro 25" | "ghi nhớ <nội dung>"\n' +
+          '• "mở chatgpt/claude/gemini/github" | "antigravity: <câu hỏi>"',
       };
     }
     if (parsed.type === 'unknown') {
@@ -2471,13 +2471,18 @@ async function executeButlerAction(req = {}) {
     return executeButlerAction({ ...parsed, action: parsed.type, speak: req?.speak, clipboardText: req?.clipboardText });
   }
 
+  const companionRes = await companion.executeCompanionAction(action, req, snap);
+  if (companionRes) return companionRes;
+
   if (action === 'briefing-now') {
     const usage = getCachedTokenUsage(snap.conversationId, true);
+    const hw = companion.getHardwareVitals() || (await companion.sampleHardware());
     const briefing = butler.generateSessionBriefing({
       activeConvId: snap.conversationId,
       cwd: snap.cwd || '',
       workspaceUris: snap.workspaceUris || [],
       tokenUsage: usage,
+      hardware: hw,
     });
     const shouldSpeak = req?.speak !== false && ttsEnabled && !IS_SMOKE_TEST && !(req?.auto && snap.voiceActive);
     if (shouldSpeak && briefing.speechText) {
@@ -2680,6 +2685,7 @@ async function executeButlerAction(req = {}) {
 }
 
 async function shutdownEngine() {
+  companion.stopHardwareTimer();
   if (IS_WIN && !IS_SMOKE_TEST && voiceWorkerReady && voiceWorker && voiceWorker.stdin && !voiceWorker.killed) {
     await Promise.race([
       sendVoiceWorkerCommand('UNMUTE_ANTIGRAVITY', {}, 350),

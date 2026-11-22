@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('fairyDesktop', {
   setIgnoreMouse: (ignore) => ipcRenderer.send('fairy:set-ignore-mouse', Boolean(ignore)),
+  syncInteractiveRects: () => {},
   setShape: (rects) => ipcRenderer.send('fairy:set-shape', Array.isArray(rects) ? rects : null),
   setWindowRect: (rect) => ipcRenderer.send('fairy:set-window-rect', rect || null),
   getDisplayBounds: () => ipcRenderer.invoke('fairy:get-display-bounds'),
@@ -22,6 +23,21 @@ contextBridge.exposeInMainWorld('fairyDesktop', {
     const handler = (_event, payload) => cb(payload);
     ipcRenderer.on('fairy:speak', handler);
     return () => ipcRenderer.removeListener('fairy:speak', handler);
+  },
+  onCursor: (cb) => {
+    const handler = (_event, payload) => cb(payload);
+    ipcRenderer.on('fairy:cursor', handler);
+    return () => ipcRenderer.removeListener('fairy:cursor', handler);
+  },
+  onFileDrag: (cb) => {
+    const handler = (_event, payload) => cb(payload);
+    ipcRenderer.on('fairy:file-drag', handler);
+    return () => ipcRenderer.removeListener('fairy:file-drag', handler);
+  },
+  onFileDrop: (cb) => {
+    const handler = (_event, payload) => cb(payload);
+    ipcRenderer.on('fairy:file-drop', handler);
+    return () => ipcRenderer.removeListener('fairy:file-drop', handler);
   },
   setTtsEnabled: (enabled) => ipcRenderer.send('fairy:set-tts', Boolean(enabled)),
   setAutoMute: (enabled) => ipcRenderer.send('fairy:set-auto-mute', Boolean(enabled)),

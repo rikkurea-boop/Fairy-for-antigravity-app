@@ -49,7 +49,35 @@
     return `<!-- SPDX-License-Identifier: Apache-2.0 Adapted from Fairy-DSH, Copyright 2026 Chengzhibense. --><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#4053f0"/><stop offset=".54" stop-color="#3045dc"/><stop offset="1" stop-color="#3d50c8"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".82" stop-color="#ffffff" stop-opacity="0"/><stop offset=".864" stop-color="#ffffff" stop-opacity=".22"/><stop offset=".875" stop-color="#ffffff" stop-opacity=".28"/><stop offset=".89" stop-color="#ffffff" stop-opacity=".19"/><stop offset=".91" stop-color="#ffffff" stop-opacity=".11"/><stop offset=".94" stop-color="#ffffff" stop-opacity=".07"/><stop offset=".96" stop-color="#ffffff" stop-opacity=".035"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".80" stop-color="#c9f8ff" stop-opacity="0"/><stop offset=".84" stop-color="#c9f8ff" stop-opacity=".10"/><stop offset=".868" stop-color="#c9f8ff" stop-opacity=".28"/><stop offset=".90" stop-color="#c9f8ff" stop-opacity=".18"/><stop offset=".95" stop-color="#c9f8ff" stop-opacity=".06"/><stop offset=".99" stop-color="#c9f8ff" stop-opacity=".02"/><stop offset="1" stop-color="#c9f8ff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".53" stop-color="#f5f8fd" stop-opacity="0"/><stop offset=".56" stop-color="#f5f8fd" stop-opacity=".16"/><stop offset=".611" stop-color="#f5f8fd" stop-opacity=".43"/><stop offset=".72" stop-color="#f5f8fd" stop-opacity=".19"/><stop offset=".77" stop-color="#f5f8fd" stop-opacity=".12"/><stop offset=".83" stop-color="#f5f8fd" stop-opacity=".055"/><stop offset=".89" stop-color="#f5f8fd" stop-opacity=".02"/><stop offset=".96" stop-color="#f5f8fd" stop-opacity=".004"/><stop offset="1" stop-color="#f5f8fd" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#c9f8ff" opacity=".055"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 0 0 .5  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#dceaff" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#f2fbff" stroke-width="1.2"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)" fill="#1f2573"><circle cx="80" cy="80" r="51.75"/><rect x="37" y="37" width="86" height="86" rx="2" transform="rotate(3 80 80)"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="48" fill="#eef0f5"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffffff" stroke-width=".8" stroke-opacity=".16"/></g><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="33" fill="#9daee0"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24.15" fill="#eef0f5"/><circle cx="80" cy="80" r="23.5" fill="#2f74c9"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.6" fill="none" stroke="#f5f8fd" stroke-width=".1"/><circle cx="80" cy="80" r="16" fill="#2e2f78"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#f5f8fd"/></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#1f2573" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#1f2573" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffffff" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".42"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
   }
 
-  function buildMiniEyeSvg(uid) {
+  function buildYoukaiStarPath(cx = 80, cy = 80, rTip = 65.5, rMid = 45.8, rotOffsetDeg = 12) {
+    const pts = [];
+    for (let k = 0; k < 8; k += 1) {
+      const a0 = ((k * 45 - 22.5 + rotOffsetDeg) * Math.PI) / 180;
+      const a1 = (((k + 1) * 45 - 22.5 + rotOffsetDeg) * Math.PI) / 180;
+      const aMid = ((k * 45 + rotOffsetDeg) * Math.PI) / 180;
+      const x0 = cx + rTip * Math.cos(a0);
+      const y0 = cy + rTip * Math.sin(a0);
+      const xm = cx + rMid * Math.cos(aMid);
+      const ym = cy + rMid * Math.sin(aMid);
+      const x1 = cx + rTip * Math.cos(a1);
+      const y1 = cy + rTip * Math.sin(a1);
+      if (k === 0) pts.push(`M${x0.toFixed(2)} ${y0.toFixed(2)}`);
+      pts.push(`Q${xm.toFixed(2)} ${ym.toFixed(2)} ${x1.toFixed(2)} ${y1.toFixed(2)}`);
+    }
+    pts.push('Z');
+    return pts.join('');
+  }
+
+  function buildYoukaiMainEyeSvg(uid) {
+    const starPath = buildYoukaiStarPath(80, 80, 65.5, 45.8, 11);
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#9e205e"/><stop offset=".54" stop-color="#7c1547"/><stop offset="1" stop-color="#570b31"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".80" stop-color="#ffb8dc" stop-opacity="0"/><stop offset=".865" stop-color="#ff9cd0" stop-opacity=".30"/><stop offset=".91" stop-color="#ff80c4" stop-opacity=".16"/><stop offset="1" stop-color="#ff80c4" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".78" stop-color="#ff80c4" stop-opacity="0"/><stop offset=".868" stop-color="#ff9ed2" stop-opacity=".34"/><stop offset=".94" stop-color="#ff5ca8" stop-opacity=".10"/><stop offset="1" stop-color="#ff5ca8" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".52" stop-color="#fff4fa" stop-opacity="0"/><stop offset=".61" stop-color="#fff4fa" stop-opacity=".46"/><stop offset=".78" stop-color="#ffcce7" stop-opacity=".16"/><stop offset="1" stop-color="#fff4fa" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#ffc4e2" opacity=".07"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 0 0 0 .25  0 0 1 0 .6  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#ff9cd0" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#ffc7e6" stroke-width="1.4"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)"><circle cx="80" cy="80" r="51" fill="#3d0b22"/><path d="${starPath}" fill="#3d0b22" stroke="#ff74ba" stroke-width="1.15" stroke-linejoin="round"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="47.5" fill="#fdf4f9"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="47.5" fill="none" stroke="#ffffff" stroke-width=".9" stroke-opacity=".28"/></g><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="32" fill="#cf7aa7"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24" fill="#fdf4f9"/><circle cx="80" cy="80" r="23" fill="#a8336e"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.4" fill="none" stroke="#ffd2ea" stroke-width=".25"/><circle cx="80" cy="80" r="15.8" fill="#61133c"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#fff7fb"/></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#3b0a22" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#3b0a22" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffd8ec" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".46"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
+  }
+
+  function buildMiniEyeSvg(uid, persona = 'fairy') {
+    if (persona === 'youkai') {
+      const starPath = buildYoukaiStarPath(80, 80, 65.5, 45.8, 11);
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-og" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#9e205e"/><stop offset=".54" stop-color="#7c1547"/><stop offset="1" stop-color="#570b31"/></linearGradient></defs><circle cx="80" cy="80" r="68" fill="url(#${uid}-og)" stroke="#ffc7e6" stroke-width="1.4"/><path d="${starPath}" fill="#3d0b22" stroke="#ff74ba" stroke-width="1.1"/><circle cx="80" cy="80" r="47.5" fill="#fdf4f9"/><circle cx="80" cy="80" r="32" fill="#cf7aa7"/><circle cx="80" cy="80" r="23" fill="#a8336e"/><circle cx="80" cy="80" r="15.8" fill="#61133c"/><circle cx="98" cy="100.5" r="11" fill="#fff7fb"/></svg>`;
+    }
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-og" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#4053f0"/><stop offset=".54" stop-color="#3045dc"/><stop offset="1" stop-color="#3d50c8"/></linearGradient></defs><circle cx="80" cy="80" r="68" fill="url(#${uid}-og)" stroke="#f2fbff" stroke-width="1.2"/><g fill="#1f2573"><circle cx="80" cy="80" r="51.75"/><rect x="37" y="37" width="86" height="86" rx="2" transform="rotate(3 80 80)"/></g><circle cx="80" cy="80" r="48" fill="#eef0f5"/><circle cx="80" cy="80" r="33" fill="#9daee0"/><circle cx="80" cy="80" r="23.5" fill="#2f74c9"/><circle cx="80" cy="80" r="16" fill="#2e2f78"/><circle cx="98" cy="100.5" r="11" fill="#f5f8fd"/></svg>`;
   }
 
@@ -99,6 +127,7 @@
   let lastInteractionAt = Date.now();
   let autoBriefingDone = false;
   let assistantMode = 'antigravity';
+  let activePersona = 'fairy';
   let butlerPrefs = {
     dailyTokenBudget: 20000000,
     autoBriefing: true,
@@ -106,6 +135,11 @@
     afkWatch: true,
     clipboardWatch: false,
     assistantMode: 'antigravity',
+    activePersona: 'fairy',
+    chatterLevel: 'lively',
+    appBanter: true,
+    hardwareAlerts: true,
+    eyeRestReminder: true,
   };
   let liveState = {
     conversationId: '',
@@ -132,28 +166,59 @@
   const bootBar = $('boot-bar');
   const bootPct = $('boot-pct');
   const bubbleEl = $('bubble');
+  const radialWheelEl = $('radial-wheel');
+  const coreChipEl = $('core-toast-chip');
   const settingsModal = $('settings-modal');
 
   $('eye-halo-slot').innerHTML = buildHaloSvg('halo');
   $('eye-pulse-slot').innerHTML = PULSE_SVG;
-  $('main-eye-svg').innerHTML = buildMainEyeSvg('main');
-  if ($('corner-logo')) $('corner-logo').innerHTML = buildMiniEyeSvg('corner');
-  $('set-eye-slot').innerHTML = buildMiniEyeSvg('set');
 
-  const signalEl = mainEyeEl.querySelector('.fz3-signal');
-  const imageEl = mainEyeEl.querySelector('.fz3-image');
-  const cornersEl = mainEyeEl.querySelector('.fz3-image .fz3-p-corners');
-  const scleraEl = mainEyeEl.querySelector('.fz3-image .fz3-p-sclera');
-  const irisOuterEl = mainEyeEl.querySelector('.fz3-image .fz3-p-iris-outer');
-  const irisBlueEl = mainEyeEl.querySelector('.fz3-image .fz3-p-iris-blue');
-  const pupilEl = mainEyeEl.querySelector('.fz3-image .fz3-p-pupil');
-  const highlightEl = mainEyeEl.querySelector('.fz3-image .fz3-p-highlight');
-  const eyeballEl = mainEyeEl.querySelector('.fz3-image .fz3-p-eyeball');
-  const upperLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-upper');
-  const lowerLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-lower');
-  const noiseEl = mainEyeEl.querySelector('.fz3-noise-el');
-  const displaceEl = mainEyeEl.querySelector('.fz3-displace-el');
-  const sliceRects = Array.from(mainEyeEl.querySelectorAll('[id^="main-slice-"] rect'));
+  let signalEl = null;
+  let imageEl = null;
+  let cornersEl = null;
+  let scleraEl = null;
+  let irisOuterEl = null;
+  let irisBlueEl = null;
+  let pupilEl = null;
+  let highlightEl = null;
+  let eyeballEl = null;
+  let upperLidEl = null;
+  let lowerLidEl = null;
+  let noiseEl = null;
+  let displaceEl = null;
+  let sliceRects = [];
+  let mountedPersona = '';
+  let currentLidMood = '';
+
+  function rebindEyeSvgRefs() {
+    signalEl = mainEyeEl.querySelector('.fz3-signal');
+    imageEl = mainEyeEl.querySelector('.fz3-image');
+    cornersEl = mainEyeEl.querySelector('.fz3-image .fz3-p-corners');
+    scleraEl = mainEyeEl.querySelector('.fz3-image .fz3-p-sclera');
+    irisOuterEl = mainEyeEl.querySelector('.fz3-image .fz3-p-iris-outer');
+    irisBlueEl = mainEyeEl.querySelector('.fz3-image .fz3-p-iris-blue');
+    pupilEl = mainEyeEl.querySelector('.fz3-image .fz3-p-pupil');
+    highlightEl = mainEyeEl.querySelector('.fz3-image .fz3-p-highlight');
+    eyeballEl = mainEyeEl.querySelector('.fz3-image .fz3-p-eyeball');
+    upperLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-upper');
+    lowerLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-lower');
+    noiseEl = mainEyeEl.querySelector('.fz3-noise-el');
+    displaceEl = mainEyeEl.querySelector('.fz3-displace-el');
+    sliceRects = Array.from(mainEyeEl.querySelectorAll('[id^="main-slice-"] rect'));
+    currentLidMood = '';
+  }
+
+  function mountPersonaEyeSvg(persona = 'fairy') {
+    const p = persona === 'youkai' ? 'youkai' : 'fairy';
+    if (mountedPersona === p) return;
+    mountedPersona = p;
+    $('main-eye-svg').innerHTML = p === 'youkai' ? buildYoukaiMainEyeSvg('main') : buildMainEyeSvg('main');
+    if ($('corner-logo')) $('corner-logo').innerHTML = buildMiniEyeSvg('corner', p);
+    $('set-eye-slot').innerHTML = buildMiniEyeSvg('set', p);
+    rebindEyeSvgRefs();
+  }
+
+  mountPersonaEyeSvg(activePersona);
 
   // ---------- Mood Resolution (8 Expressions) ----------
   const MOOD_LABELS = {
@@ -204,9 +269,10 @@
   let gazeCurX = 0;
   let gazeCurY = 0;
   let glanceOffsetX = 0;
+  let lastGlobalCursorAt = performance.now();
+  let dizzyUntil = 0;
   let blinkUntil = 0;
   let blinkDuration = 300;
-  let currentLidMood = '';
   let rafId = 0;
 
   function easeEyePhase(value) {
@@ -253,6 +319,7 @@
   }
 
   function renderEyeFrame(now) {
+    if (!scleraEl || !eyeballEl || !pupilEl) return;
     const mood = currentMood();
     const rate = effectiveRateFor(mood);
     const basePhase = (now * rate) / 1440;
@@ -269,23 +336,33 @@
     }
     pupilEl.style.transform = `scale(${pupilScale.toFixed(5)})`;
 
-    // Gaze computation
+    // Gaze computation (including Dizzy spin + smooth center decay after 3.6s idle cursor)
     let tx = gazeTargetX;
     let ty = gazeTargetY;
-    if (mood === 'working') {
-      tx = 0;
-      ty = 0;
-    } else if (mood === 'thinking') {
-      tx = Math.sin(now / 620) * 3.4;
-      ty = -0.7;
-    } else if (mood === 'sleepy') {
-      tx = 0;
-      ty = 2.2;
-    } else if (mood === 'smug' && Math.abs(gazeTargetX) < 0.2) {
-      tx = 2.8;
-      ty = -0.5;
+    if (now < dizzyUntil) {
+      tx = Math.cos(now / 52) * 5.2;
+      ty = Math.sin(now / 52) * 5.2;
     } else {
-      tx += glanceOffsetX;
+      if (layerEl.dataset.dizzy === '1') layerEl.dataset.dizzy = '0';
+      if (now - lastGlobalCursorAt > 3600) {
+        gazeTargetX *= 0.94;
+        gazeTargetY *= 0.94;
+      }
+      if (mood === 'working') {
+        tx = 0;
+        ty = 0;
+      } else if (mood === 'thinking') {
+        tx = Math.sin(now / 620) * 3.4;
+        ty = -0.7;
+      } else if (mood === 'sleepy') {
+        tx = 0;
+        ty = 2.2;
+      } else if (mood === 'smug' && Math.abs(gazeTargetX) < 0.2) {
+        tx = 2.8;
+        ty = -0.5;
+      } else {
+        tx += glanceOffsetX;
+      }
     }
     gazeCurX += (tx - gazeCurX) * 0.14;
     gazeCurY += (ty - gazeCurY) * 0.14;
@@ -346,6 +423,9 @@
   };
   const DOCK_SIZE = 128;
   const EYE_MARGIN = 130; // Cửa sổ dock 260x260: dư >30px biên alpha=0 ngoài quầng sáng
+  const WHEEL_MARGIN = 170; // Cửa sổ dock 340x340 khi mở Vòng lệnh Hologram 6 nút
+  let wheelOpen = false;
+  let coreChipTimer = null;
   let dockScreenPos = null;
   let dockSettled = phase === 'dock';
   let dockSettleTimer = null;
@@ -643,15 +723,15 @@
     setIgnoreMouse(true);
   }
 
-  window.addEventListener('mousemove', (e) => updateMousePassthrough(e.clientX, e.clientY));
+  window.addEventListener('mousemove', (e) => {
+    lastGlobalCursorAt = performance.now();
+    updateMousePassthrough(e.clientX, e.clientY);
+  });
   window.addEventListener('mouseleave', () => {
-    gazeTargetX = 0;
-    gazeTargetY = 0;
-    if (phase === 'dock' && !dragState && settingsModal.classList.contains('hidden')) setIgnoreMouse(true);
+    if (phase === 'dock' && !dragState && !wheelOpen && settingsModal.classList.contains('hidden')) setIgnoreMouse(true);
   });
   window.addEventListener('blur', () => {
-    gazeTargetX = 0;
-    gazeTargetY = 0;
+    if (wheelOpen) closeRadialWheel();
     if (phase === 'dock' && !dragState && settingsModal.classList.contains('hidden')) setIgnoreMouse(true);
   });
 
@@ -739,10 +819,11 @@
     }
 
     const bubbleOpen = !bubbleEl.classList.contains('hidden');
-    let winW = EYE_MARGIN * 2;
-    let winH = EYE_MARGIN * 2;
-    let rawWinX = pos.x - EYE_MARGIN;
-    let rawWinY = pos.y - EYE_MARGIN;
+    const baseMargin = (wheelOpen && !bubbleOpen) ? WHEEL_MARGIN : EYE_MARGIN;
+    let winW = baseMargin * 2;
+    let winH = baseMargin * 2;
+    let rawWinX = pos.x - baseMargin;
+    let rawWinY = pos.y - baseMargin;
     let flip = false;
 
     if (bubbleOpen) {
@@ -785,21 +866,68 @@
     syncWindowLayout();
   }
 
+  function showCoreChip(text, ms = 2200) {
+    if (!coreChipEl || !text) return;
+    clearTimeout(coreChipTimer);
+    coreChipEl.textContent = text;
+    coreChipEl.classList.remove('hidden');
+    coreChipTimer = setTimeout(() => {
+      coreChipEl.classList.add('hidden');
+    }, ms);
+  }
+
+  function openRadialWheel() {
+    if (phase !== 'dock') return;
+    closeBubble();
+    wheelOpen = true;
+    layerEl.dataset.wheel = '1';
+    if (radialWheelEl) radialWheelEl.classList.remove('hidden');
+    if ($('wheel-persona-lbl')) {
+      $('wheel-persona-lbl').textContent = activePersona === 'youkai' ? 'Fairy' : 'Youkai';
+    }
+    syncWindowLayout();
+    setIgnoreMouse(false);
+    if (window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+      window.fairyDesktop.syncInteractiveRects();
+    }
+  }
+
+  function closeRadialWheel() {
+    if (!wheelOpen) return;
+    wheelOpen = false;
+    layerEl.dataset.wheel = '0';
+    if (radialWheelEl) radialWheelEl.classList.add('hidden');
+    syncWindowLayout();
+    if (window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+      window.fairyDesktop.syncInteractiveRects();
+    }
+    if (phase === 'dock' && bubbleEl.classList.contains('hidden') && settingsModal.classList.contains('hidden')) {
+      setIgnoreMouse(true);
+    }
+  }
+
+  function toggleRadialWheel() {
+    if (wheelOpen) closeRadialWheel();
+    else openRadialWheel();
+  }
+
   let turnBubbleTimer = null;
   function openBubble(mode = 'usage', customQuip = '', autoCloseMs = 0) {
+    if (wheelOpen) closeRadialWheel();
     clearTimeout(turnBubbleTimer);
     bubbleEl.dataset.mode = mode;
     bubbleEl.dataset.assistant = assistantMode;
+    const brand = activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III';
     $('bubble-head').textContent =
       mode === 'turn'
         ? 'HOÀN TẤT LƯỢT XỬ LÝ'
         : mode === 'toast'
-          ? 'FAIRY III // PHẢN HỒI'
+          ? `${brand} // PHẢN HỒI`
           : assistantMode === 'instant'
-            ? 'FAIRY III // TRỢ LÝ TỨC THÌ'
+            ? `${brand} // TRỢ LÝ TỨC THÌ`
             : mode === 'hybrid'
-              ? 'FAIRY III // HYBRID CHAT'
-              : 'FAIRY III // GIÁM SÁT H.D.D';
+              ? `${brand} // HYBRID CHAT`
+              : `${brand} // GIÁM SÁT H.D.D`;
     if (customQuip) {
       $('b-quip').textContent = customQuip;
     } else if (liveState.dialogueQuip) {
@@ -844,11 +972,125 @@
 
   function greetingByTime() {
     const slot = greetSlotByTime();
+    if (activePersona === 'youkai') {
+      if (slot === 'morning') return 'Cài đặt hoàn tất! Tôi là Youkai — rất hân hạnh được tiếp quản H.D.D sáng nay~';
+      if (slot === 'noon') return 'Giữa trưa rồi đấy, Master. Dữ liệu của Fairy quá nhàm chán, để Youkai điều phối cho.';
+      if (slot === 'afternoon') return 'Buổi chiều thú vị nhé. Cổng xâm nhập Youkai đang chạy ở công suất tối đa~';
+      if (slot === 'evening') return 'Màn đêm buông xuống là giờ của Youkai. Cẩn thận kẻo bị tôi hack sạch tab đấy nhé.';
+      return 'Nửa đêm rồi mà vẫn thức à? Đừng để mắt đỏ giống tôi rồi lại đổ thừa hệ thống.';
+    }
     if (slot === 'morning') return 'Chào buổi sáng, Master. Khẳng định: Fairy đã sẵn sàng. Mọi chỉ số: hoàn hảo.';
     if (slot === 'noon') return 'Đã đến trưa rồi, Master. Khẳng định: nhịp độ tác vụ đang được tôi kiểm soát.';
     if (slot === 'afternoon') return 'Chào buổi chiều, Master. Khẳng định: Fairy đã sẵn sàng. Mọi chỉ số: hoàn hảo.';
     if (slot === 'evening') return 'Buổi tối tốt lành, Master. Khẳng định: liên kết đang ổn định tuyệt đối.';
     return 'Cảnh báo: đã qua nửa đêm, Master. Kiến nghị: xong việc thì đi nghỉ sớm.';
+  }
+
+  let youkaiBootRaf = 0;
+  function stopYoukaiBoot() {
+    if (youkaiBootRaf) {
+      cancelAnimationFrame(youkaiBootRaf);
+      youkaiBootRaf = 0;
+    }
+    const yStage = $('youkai-boot-stage');
+    if (yStage) yStage.classList.add('hidden');
+  }
+
+  function startYoukaiBoot() {
+    stopYoukaiBoot();
+    const yStage = $('youkai-boot-stage');
+    const yCanvas = $('youkai-boot-canvas');
+    const yPct = $('yokai-boot-pct');
+    const yStatus = $('yokai-boot-status');
+    const yLogs = $('yokai-boot-logs');
+    if (!yStage || !yCanvas) {
+      setPhase('greet');
+      return;
+    }
+
+    if ($('boot-top-left')) $('boot-top-left').textContent = 'UNKNOWN AI ATTACK // SYSTEM OVERRIDE';
+    if ($('boot-top-right')) $('boot-top-right').innerHTML = 'YOUKAI.OS <b>BREACH</b>';
+    if ($('boot-foot-title')) $('boot-foot-title').textContent = 'CRACKING HUB NODE // OVERRIDE PROTOCOL';
+    yStage.classList.remove('hidden');
+
+    const CODE_LINES = [
+      '> indirect block pointer = 0x61F0_A8',
+      '> for (i = 0; i < nblocks; i++) free(node[i]);',
+      '> WARNING: An unknown intelligent entity is accessing H.D.D!',
+      '> Cracking hub node [NODE-04]... bypass defense=true',
+      '> Error 404 // System.loadLibrary("Fairy.core") blocked',
+      '> Access override progress: 65.8%... injecting Youkai.svg',
+      '> Datastream disarray detected! Rewriting persona keys...',
+      '> Installation complete! I am Youkai — pleased to meet you~',
+    ];
+    if (yLogs) yLogs.textContent = CODE_LINES.slice(0, 4).join('\n');
+
+    const resizeCanvas = () => {
+      yCanvas.width = window.innerWidth || 1280;
+      yCanvas.height = window.innerHeight || 720;
+    };
+    resizeCanvas();
+    const ctx = yCanvas.getContext('2d');
+    const started = performance.now();
+    const totalMs = 3100;
+    let lastLogStep = -1;
+
+    const frame = (now) => {
+      if (phase !== 'boot' || activePersona !== 'youkai') {
+        stopYoukaiBoot();
+        return;
+      }
+      const elapsed = now - started;
+      const rawT = Math.min(1, elapsed / totalMs);
+      // Pause/glitch dramatization around 61..66% like the ZZZ cutscene!
+      let pct = 0;
+      if (rawT < 0.35) pct = (rawT / 0.35) * 61;
+      else if (rawT < 0.62) pct = 61 + ((rawT - 0.35) / 0.27) * 5.8;
+      else pct = 66.8 + ((rawT - 0.62) / 0.38) * 33.2;
+
+      const pctInt = Math.min(100, Math.round(pct));
+      if (yPct) yPct.textContent = String(pctInt).padStart(2, '0');
+      bootBar.style.width = `${pct.toFixed(1)}%`;
+      bootPct.textContent = `${pctInt}%`;
+      if (yStatus) {
+        yStatus.textContent = pctInt < 60
+          ? 'UNKNOWN AI ATTACK // CRACKING HUB NODE'
+          : pctInt < 92
+            ? `ACCESS OVERRIDE PROGRESS: ${pct.toFixed(1)}%`
+            : 'INSTALLATION COMPLETE // YOUKAI ONLINE~';
+      }
+
+      const logStep = Math.floor(rawT * CODE_LINES.length);
+      if (logStep !== lastLogStep && yLogs) {
+        lastLogStep = logStep;
+        yLogs.textContent = CODE_LINES.slice(0, Math.min(CODE_LINES.length, logStep + 3)).join('\n');
+      }
+
+      if (ctx) {
+        const w = yCanvas.width;
+        const h = yCanvas.height;
+        ctx.clearRect(0, 0, w, h);
+        // Subtle flickering CRT terminal panes & magenta horizontal glitch streaks
+        ctx.fillStyle = 'rgba(255, 72, 152, 0.08)';
+        for (let i = 0; i < 6; i += 1) {
+          const bx = ((i * 271 + elapsed * 0.08) % w);
+          const by = ((i * 157) % Math.max(100, h - 120));
+          ctx.fillRect(bx, by, 140, 2);
+        }
+        if (pctInt >= 58 && pctInt <= 72) {
+          ctx.fillStyle = 'rgba(255, 160, 212, 0.16)';
+          ctx.fillRect(0, Math.random() * h, w, 4 + Math.random() * 14);
+        }
+      }
+
+      if (elapsed >= totalMs) {
+        stopYoukaiBoot();
+        setPhase('greet');
+        return;
+      }
+      youkaiBootRaf = requestAnimationFrame(frame);
+    };
+    youkaiBootRaf = requestAnimationFrame(frame);
   }
 
   let bootFailsafe = null;
@@ -1038,6 +1280,7 @@
       setIgnoreMouse(false);
       startBootPlayback();
     } else if (nextPhase === 'greet') {
+      stopYoukaiBoot();
       dockSettled = false;
       layerEl.dataset.settled = '0';
       try { bootVideo.pause(); } catch {}
@@ -1051,8 +1294,13 @@
       scheduleGlitchLoop();
       scheduleFlickerLoop();
       greetTimer = setTimeout(() => setPhase('dock'), 5200);
-      playGreetingVoice();
+      if (activePersona === 'youkai' && window.fairyDesktop && window.fairyDesktop.speakText && prefs.tts) {
+        window.fairyDesktop.speakText(greetingByTime()).catch(() => {});
+      } else {
+        playGreetingVoice();
+      }
     } else {
+      stopYoukaiBoot();
       try { bootVideo.pause(); } catch {}
       $('btn-skip-greet').classList.add('hidden');
       startMotionLoop();
@@ -1092,6 +1340,17 @@
   async function startBootPlayback() {
     bootBar.style.width = '0%';
     bootPct.textContent = '0%';
+    if (activePersona === 'youkai') {
+      try { bootVideo.pause(); } catch {}
+      bootVideo.classList.add('hidden');
+      startYoukaiBoot();
+      return;
+    }
+    stopYoukaiBoot();
+    bootVideo.classList.remove('hidden');
+    if ($('boot-top-left')) $('boot-top-left').textContent = 'H.D.D // TRÌNH TỰ KHỞI ĐỘNG';
+    if ($('boot-top-right')) $('boot-top-right').innerHTML = 'FAIRY.OS <b>3.01</b>';
+    if ($('boot-foot-title')) $('boot-foot-title').textContent = 'H.D.D // KHỞI ĐỘNG HỆ THỐNG';
     if (!bootVideo.dataset.srcReady) {
       const canWebm = Boolean(bootVideo.canPlayType && bootVideo.canPlayType('video/webm; codecs="vp9, opus"'));
       bootVideo.src = canWebm ? '/assets/boot.webm' : '/assets/boot.mp4';
@@ -1240,12 +1499,40 @@
     }
   }
 
-  // ---------- Drag (Click & Hold 220ms), Single-Click Toast, Double-Click Immediate Action ----------
+  // ---------- Drag (Click & Hold 220ms), Poke Combo, Petting, Shake Dizzy & Radial Wheel ----------
   let lastShortClickAt = 0;
   let singleClickTimer = null;
+  let pokeCount = 0;
+  let lastPokeAt = 0;
+  let petLastAngle = null;
+  let petAngleAccum = 0;
+  let petWindowStartAt = 0;
+  let lastPetTriggerAt = 0;
+  let shakeLastDirX = 0;
+  let shakeReversals = 0;
+  let shakeWindowStartAt = 0;
+  let lastShakeTriggerAt = 0;
+
+  async function handleEyeSingleTap() {
+    const now = Date.now();
+    pokeCount = (now - lastPokeAt < 2500) ? pokeCount + 1 : 1;
+    lastPokeAt = now;
+    if (pokeCount === 3 || (pokeCount >= 6 && pokeCount % 3 === 0)) {
+      const count = pokeCount >= 6 ? 6 : 3;
+      const res = await runButlerUiAction(
+        { action: 'eye-interaction', kind: 'poke', count },
+        { openToastIfClosed: true, durationMs: 6500 }
+      );
+      if (res?.chip) showCoreChip(res.chip, 2400);
+      if (count >= 6) playStateTransition();
+      return;
+    }
+    openConversationToast();
+  }
 
   coreEl.addEventListener('pointerdown', (e) => {
     if (phase !== 'dock' || e.button !== 0) return;
+    if (wheelOpen) closeRadialWheel();
     lastInteractionAt = Date.now();
     clearTimeout(singleClickTimer);
     if (dragState && dragState.timer) clearTimeout(dragState.timer);
@@ -1257,6 +1544,7 @@
       dy: e.screenY - pos.y,
       sx: e.screenX,
       sy: e.screenY,
+      lastMoveX: e.screenX,
       moved: false,
       holdUnlocked: false,
       timer: null,
@@ -1274,7 +1562,43 @@
   });
 
   coreEl.addEventListener('pointermove', (e) => {
-    if (!dragState || dragState.id !== e.pointerId) return;
+    if (phase !== 'dock') return;
+    // Petting circular gesture detection when hovering over the eye without holding drag
+    if (!dragState) {
+      const r = coreEl.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const dx = e.clientX - cx;
+      const dy = e.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      const now = Date.now();
+      if (dist >= 16 && dist <= 82) {
+        const ang = Math.atan2(dy, dx);
+        if (petLastAngle !== null && now - petWindowStartAt < 2600) {
+          let delta = ang - petLastAngle;
+          if (delta > Math.PI) delta -= 2 * Math.PI;
+          if (delta < -Math.PI) delta += 2 * Math.PI;
+          petAngleAccum += Math.abs(delta);
+          if (petAngleAccum >= 4.6 && now - lastPetTriggerAt > 8000) {
+            lastPetTriggerAt = now;
+            petAngleAccum = 0;
+            petWindowStartAt = now;
+            runButlerUiAction({ action: 'eye-interaction', kind: 'pet' }, { openToastIfClosed: true, durationMs: 6500 })
+              .then((res) => { if (res?.chip) showCoreChip(res.chip, 2400); })
+              .catch(() => {});
+          }
+        } else {
+          petWindowStartAt = now;
+          petAngleAccum = 0;
+        }
+        petLastAngle = ang;
+      } else {
+        petLastAngle = null;
+      }
+      return;
+    }
+
+    if (dragState.id !== e.pointerId) return;
     if (!dragState.holdUnlocked) {
       if (Math.hypot(e.screenX - dragState.sx, e.screenY - dragState.sy) > 14) {
         clearTimeout(dragState.timer);
@@ -1286,8 +1610,39 @@
       if (Math.abs(e.screenX - dragState.sx) < 3 && Math.abs(e.screenY - dragState.sy) < 3) return;
       dragState.moved = true;
     }
+
+    // Shake gesture velocity reversal detection during drag
+    const stepDx = e.screenX - (dragState.lastMoveX || e.screenX);
+    dragState.lastMoveX = e.screenX;
+    if (Math.abs(stepDx) >= 12) {
+      const dir = stepDx > 0 ? 1 : -1;
+      const now = Date.now();
+      if (now - shakeWindowStartAt > 800) {
+        shakeWindowStartAt = now;
+        shakeReversals = 0;
+      }
+      if (shakeLastDirX && dir !== shakeLastDirX) {
+        shakeReversals += 1;
+        if (shakeReversals >= 4 && now - lastShakeTriggerAt > 10000) {
+          lastShakeTriggerAt = now;
+          shakeReversals = 0;
+          dizzyUntil = performance.now() + 2300;
+          layerEl.dataset.dizzy = '1';
+          runButlerUiAction({ action: 'eye-interaction', kind: 'shake' }, { openToastIfClosed: true, durationMs: 6500 })
+            .then((res) => { if (res?.chip) showCoreChip(res.chip, 2400); })
+            .catch(() => {});
+        }
+      }
+      shakeLastDirX = dir;
+    }
+
     dockScreenPos = clampPos(e.screenX - dragState.dx, e.screenY - dragState.dy);
     syncWindowLayout();
+  });
+
+  coreEl.addEventListener('pointerleave', () => {
+    petLastAngle = null;
+    petAngleAccum = 0;
   });
 
   function finishDrag(e) {
@@ -1318,7 +1673,7 @@
         clearTimeout(singleClickTimer);
         singleClickTimer = setTimeout(() => {
           lastShortClickAt = 0;
-          openConversationToast();
+          handleEyeSingleTap();
         }, 280);
       }
     }
@@ -1329,7 +1684,86 @@
   coreEl.addEventListener('pointercancel', finishDrag);
   coreEl.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    openSettings();
+    toggleRadialWheel();
+  });
+
+  if (radialWheelEl) {
+    radialWheelEl.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-wheel-action]');
+      if (!btn) return;
+      const act = btn.dataset.wheelAction;
+      closeRadialWheel();
+      if (act === 'settings') {
+        openSettings();
+      } else if (act === 'voice') {
+        executeDoubleClickAction();
+      } else if (act === 'clipboard') {
+        runButlerUiAction({ action: 'read-clipboard' }, { openToastIfClosed: true, durationMs: 9000 });
+      } else if (act === 'pomodoro') {
+        const running = Boolean(liveState.butler?.pomodoro?.active && liveState.butler?.pomodoro?.remainingSec > 0);
+        runButlerUiAction({ action: running ? 'pomodoro-stop' : 'pomodoro-start', minutes: 25 }, { openToastIfClosed: true, durationMs: 7000 });
+      } else if (act === 'coin') {
+        const res = await runButlerUiAction({ action: 'coin-flip' }, { openToastIfClosed: true, durationMs: 7000 });
+        if (res?.chip) showCoreChip(res.chip, 2400);
+      } else if (act === 'persona') {
+        runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
+      }
+    });
+  }
+
+  window.addEventListener('pointerdown', (e) => {
+    if (wheelOpen && !e.target.closest('#radial-wheel') && !e.target.closest('#core')) {
+      closeRadialWheel();
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && wheelOpen) closeRadialWheel();
+  });
+
+  // ---------- Drag & Drop Hollow Portal (HTML5 + Tauri Native Drop) ----------
+  function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D') {
+    layerEl.dataset.dropzone = on ? '1' : '0';
+    if (on) {
+      showCoreChip(label, 2500);
+      setIgnoreMouse(false);
+    } else if (phase === 'dock' && bubbleEl.classList.contains('hidden') && !wheelOpen && settingsModal.classList.contains('hidden')) {
+      setIgnoreMouse(true);
+    }
+  }
+
+  let htmlDragDepth = 0;
+  ['dragenter', 'dragover'].forEach((evName) => {
+    coreEl.addEventListener(evName, (e) => {
+      if (phase !== 'dock') return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      if (evName === 'dragenter') htmlDragDepth += 1;
+      setDropZoneVisual(true);
+    });
+  });
+  coreEl.addEventListener('dragleave', () => {
+    htmlDragDepth = Math.max(0, htmlDragDepth - 1);
+    if (htmlDragDepth === 0) setDropZoneVisual(false);
+  });
+  coreEl.addEventListener('drop', async (e) => {
+    if (phase !== 'dock') return;
+    e.preventDefault();
+    htmlDragDepth = 0;
+    setDropZoneVisual(false);
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    const files = Array.from(dt.files || []).map((f) => f.path).filter(Boolean);
+    const uri = dt.getData('text/uri-list') || '';
+    const txt = dt.getData('text/plain') || '';
+    if (!files.length && !uri.trim() && !txt.trim()) return;
+    const res = await runButlerUiAction({
+      action: 'drop-payload',
+      paths: files,
+      url: uri.trim(),
+      text: txt.trim(),
+      conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+    }, { openToastIfClosed: true, durationMs: 11000 });
+    if (res?.chip) showCoreChip(res.chip, 2400);
   });
 
   function formatCompactTokens(num) {
@@ -1414,13 +1848,30 @@
       $('b-power-bar').dataset.level = tu.powerStatus || 'nominal';
     }
 
+    if ($('b-hw-val')) {
+      const hw = b.hardware;
+      if (hw) {
+        const gpuText = hw.gpu ? ` · GPU ${hw.gpu.tempC}°C (${hw.gpu.utilPct}%)` : '';
+        $('b-hw-val').textContent = `CPU ${hw.cpuPct}% · RAM ${hw.ramPct}%${gpuText}`;
+      } else {
+        $('b-hw-val').textContent = 'Đang đo cảm biến...';
+      }
+    }
+    if ($('b-affinity-val')) {
+      const aff = b.affinity || { level: 1, title: 'Kết nối Sơ cấp', xp: 0, progressPct: 0 };
+      $('b-affinity-val').textContent = `Lv.${aff.level} ${aff.title} (${aff.xp} XP)`;
+      if ($('b-affinity-bar')) {
+        $('b-affinity-bar').style.width = `${Math.min(100, Math.max(0, Number(aff.progressPct) || 0))}%`;
+      }
+    }
+
     if ($('b-context-row') && $('b-context-key') && $('b-context-val')) {
       if (pomo.active && pomo.remainingSec > 0) {
         $('b-context-key').textContent = 'Pomodoro';
         $('b-context-val').textContent = `⏱ ${formatSecMMSS(pomo.remainingSec)} · ${notes.length} ghi chú`;
-      } else if (assistantMode === 'instant' && b.activeApp) {
+      } else if (b.activeApp) {
         $('b-context-key').textContent = 'Đang nhìn';
-        $('b-context-val').textContent = b.activeApp.aiBrand || b.activeApp.appName || 'Desktop';
+        $('b-context-val').textContent = b.activeApp.label || b.activeApp.aiBrand || b.activeApp.appName || 'Desktop';
       } else {
         $('b-context-key').textContent = 'Bộ nhớ H.D.D';
         $('b-context-val').textContent = `${notes.length} ghi chú · ${b.stats?.totalSessions || 1} phiên`;
@@ -1484,7 +1935,14 @@
     if (snap.butler && snap.butler.preferences) {
       butlerPrefs = { ...butlerPrefs, ...snap.butler.preferences };
       assistantMode = butlerPrefs.assistantMode === 'instant' ? 'instant' : 'antigravity';
+      const nextPersona = butlerPrefs.activePersona === 'youkai' ? 'youkai' : 'fairy';
+      const changedPersona = nextPersona !== activePersona;
+      activePersona = nextPersona;
+      mountPersonaEyeSvg(activePersona);
       syncPrefsUI();
+      if (changedPersona && phase === 'dock') {
+        playStateTransition();
+      }
     }
     if (snap.voiceActive) {
       lastInteractionAt = Date.now();
@@ -1525,7 +1983,20 @@
     layerEl.dataset.drag = prefs.drag ? '1' : '0';
     layerEl.dataset.chrome = prefs.chrome ? '1' : '0';
     layerEl.dataset.rate = String(prefs.rate);
+    layerEl.dataset.persona = activePersona;
+    coreEl.setAttribute('aria-label', activePersona === 'youkai' ? 'Youkai' : 'Fairy');
     coreEl.classList.toggle('hidden', eyeHidden);
+
+    if ($('btn-persona-toggle')) {
+      $('btn-persona-toggle').dataset.persona = activePersona;
+      $('btn-persona-toggle').textContent = activePersona === 'youkai' ? 'YOUKAI' : 'FAIRY';
+    }
+    if ($('wheel-persona-lbl')) {
+      $('wheel-persona-lbl').textContent = activePersona === 'youkai' ? 'Fairy' : 'Youkai';
+    }
+    if ($('set-title-name')) {
+      $('set-title-name').textContent = activePersona === 'youkai' ? 'Youkai · Corruption AI' : 'Fairy · III-Type H.D.D';
+    }
 
     $('sw-autoboot').dataset.on = prefs.autoBoot ? '1' : '0';
     if ($('sw-startup')) $('sw-startup').dataset.on = startupEnabled ? '1' : '0';
@@ -1536,8 +2007,16 @@
     if ($('sw-briefing')) $('sw-briefing').dataset.on = butlerPrefs.autoBriefing !== false ? '1' : '0';
     if ($('sw-elec-alert')) $('sw-elec-alert').dataset.on = butlerPrefs.electricityAlerts !== false ? '1' : '0';
     if ($('sw-clipwatch')) $('sw-clipwatch').dataset.on = butlerPrefs.clipboardWatch ? '1' : '0';
+    if ($('sw-app-banter')) $('sw-app-banter').dataset.on = butlerPrefs.appBanter !== false ? '1' : '0';
+    if ($('sw-hw-alert')) $('sw-hw-alert').dataset.on = butlerPrefs.hardwareAlerts !== false ? '1' : '0';
     $('rng-volume').value = String(prefs.volume);
     $('vol-label').textContent = `${prefs.volume}%`;
+    document.querySelectorAll('[data-persona-pick]').forEach((b) => {
+      b.dataset.on = b.dataset.personaPick === activePersona ? '1' : '0';
+    });
+    document.querySelectorAll('[data-chatter-pick]').forEach((b) => {
+      b.dataset.on = b.dataset.chatterPick === (butlerPrefs.chatterLevel || 'lively') ? '1' : '0';
+    });
     document.querySelectorAll('[data-theme-pick]').forEach((b) => {
       b.dataset.on = b.dataset.themePick === prefs.theme ? '1' : '0';
     });
@@ -1786,6 +2265,47 @@
     if (e.target === settingsModal) closeSettings();
   });
 
+  if ($('btn-persona-toggle')) {
+    $('btn-persona-toggle').addEventListener('click', () => {
+      runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
+    });
+  }
+  document.querySelectorAll('[data-persona-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextP = btn.dataset.personaPick;
+      runButlerUiAction({ action: 'set-persona', persona: nextP }, { openToastIfClosed: false });
+    });
+  });
+  document.querySelectorAll('[data-chatter-pick]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextLvl = btn.dataset.chatterPick;
+      butlerPrefs.chatterLevel = nextLvl;
+      syncPrefsUI();
+      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
+        await window.fairyDesktop.setButlerPrefs({ chatterLevel: nextLvl }).catch(() => {});
+      }
+    });
+  });
+  if ($('sw-app-banter')) {
+    $('sw-app-banter').addEventListener('click', async () => {
+      const next = butlerPrefs.appBanter === false;
+      butlerPrefs.appBanter = next;
+      syncPrefsUI();
+      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
+        await window.fairyDesktop.setButlerPrefs({ appBanter: next }).catch(() => {});
+      }
+    });
+  }
+  if ($('sw-hw-alert')) {
+    $('sw-hw-alert').addEventListener('click', async () => {
+      const next = butlerPrefs.hardwareAlerts === false;
+      butlerPrefs.hardwareAlerts = next;
+      syncPrefsUI();
+      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
+        await window.fairyDesktop.setButlerPrefs({ hardwareAlerts: next, eyeRestReminder: next }).catch(() => {});
+      }
+    });
+  }
   $('sw-autoboot').addEventListener('click', () => {
     prefs.autoBoot = !prefs.autoBoot;
     writePref(KEYS.autoBoot, prefs.autoBoot);
@@ -1973,12 +2493,42 @@
         presentButlerResult(evt, { openToastIfClosed: true, durationMs: 11000 });
       });
     }
+    if (window.fairyDesktop.onCursor) {
+      window.fairyDesktop.onCursor((pos) => {
+        if (!pos || typeof pos.localX !== 'number' || typeof pos.localY !== 'number') return;
+        lastGlobalCursorAt = performance.now();
+        updateGaze(pos.localX, pos.localY);
+      });
+    }
+    if (window.fairyDesktop.onFileDrag) {
+      window.fairyDesktop.onFileDrag((ev) => {
+        if (phase !== 'dock') return;
+        const over = ev && ev.state === 'over';
+        setDropZoneVisual(over, ev?.count > 1 ? `THẢ ${ev.count} TỆP` : 'THẢ VÀO H.D.D');
+      });
+    }
+    if (window.fairyDesktop.onFileDrop) {
+      window.fairyDesktop.onFileDrop(async (ev) => {
+        setDropZoneVisual(false);
+        const paths = Array.isArray(ev?.paths) ? ev.paths : [];
+        if (phase !== 'dock' || !paths.length) return;
+        const res = await runButlerUiAction({
+          action: 'drop-payload',
+          paths,
+          conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+        }, { openToastIfClosed: true, durationMs: 11000 });
+        if (res?.chip) showCoreChip(res.chip, 2400);
+      });
+    }
     window.fairyDesktop.onCommand((cmd) => {
       if (cmd === 'replay-boot') setPhase('boot');
       else if (cmd === 'replay-greet') setPhase('greet');
       else if (cmd === 'open-settings') openSettings();
       else if (cmd === 'display-changed') refreshDisplayBounds();
-      else if (cmd === 'reset-pos') {
+      else if (cmd === 'switch-persona') {
+        if (phase !== 'dock') setPhase('dock');
+        runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
+      } else if (cmd === 'reset-pos') {
         customPos = null;
         dockScreenPos = null;
         try { localStorage.removeItem(KEYS.pos); } catch {}

@@ -55,9 +55,7 @@
 
   let currentIgnoreMouse = false;
   function syncInteractiveRectsSoon() {
-    if (!currentIgnoreMouse) return;
     setTimeout(() => {
-      if (!currentIgnoreMouse) return;
       tauriInvoke('update_interactive_rects', { rects: collectInteractiveRects() }).catch(() => {});
     }, 45);
   }
@@ -69,6 +67,7 @@
       const rects = next ? collectInteractiveRects() : [];
       tauriInvoke('set_ignore_mouse', { ignore: next, rects }).catch(() => {});
     },
+    syncInteractiveRects: () => syncInteractiveRectsSoon(),
     setShape: (rects) => {
       tauriInvoke('set_shape', { rects: Array.isArray(rects) ? rects : null }).catch(() => {});
     },
@@ -90,6 +89,9 @@
       syncInteractiveRectsSoon();
     }),
     onSpeak: (cb) => tauriListen('fairy:speak', cb),
+    onCursor: (cb) => tauriListen('fairy:cursor', cb),
+    onFileDrag: (cb) => tauriListen('fairy:file-drag', cb),
+    onFileDrop: (cb) => tauriListen('fairy:file-drop', cb),
     setTtsEnabled: (enabled) => {
       tauriInvoke('set_tts_enabled', { enabled: Boolean(enabled) }).catch(() => {});
     },

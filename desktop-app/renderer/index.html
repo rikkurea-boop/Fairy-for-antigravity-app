@@ -7,21 +7,30 @@
   <link rel="stylesheet" href="/desktop-fairy.css">
 </head>
 <body>
-  <div id="layer" class="fz3-layer" data-phase="boot" data-mood="idle" data-drag="1" data-dragging="0" data-chrome="0" data-rate="1">
+  <div id="layer" class="fz3-layer" data-phase="boot" data-mood="idle" data-persona="fairy" data-drag="1" data-dragging="0" data-chrome="0" data-rate="1" data-dropzone="0" data-dizzy="0" data-wheel="0">
     <!-- Fullscreen Boot & Greet Backdrop (fades to transparent in dock phase) -->
     <div id="screen" class="fz3-screen">
       <div class="fz3-bg"></div>
       <div class="fz3-hero"></div>
       <div class="fz3-veil"></div>
 
-      <!-- Boot Video Stage -->
+      <!-- Boot Video Stage + Youkai Hack Override Stage -->
       <div id="boot-stage" class="fz3-boot">
         <div class="fz3-boot-fill" aria-hidden="true"></div>
         <video id="boot-video" poster="/assets/poster.jpg" playsinline preload="auto"></video>
+        <div id="youkai-boot-stage" class="fz3-youkai-boot hidden" aria-hidden="true">
+          <canvas id="youkai-boot-canvas" class="fz3-yokai-canvas"></canvas>
+          <div class="fz3-yokai-core">
+            <div class="fz3-yokai-ring"></div>
+            <div id="yokai-boot-pct" class="fz3-yokai-pct">00</div>
+            <div id="yokai-boot-status" class="fz3-yokai-status">UNKNOWN AI ATTACK // CRACKING HUB NODE</div>
+          </div>
+          <div id="yokai-boot-logs" class="fz3-yokai-logs"></div>
+        </div>
         <div class="fz3-boot-hud">
           <div class="fz3-boot-top">
-            <span>H.D.D // TRÌNH TỰ KHỞI ĐỘNG</span>
-            <span>FAIRY.OS <b>3.01</b></span>
+            <span id="boot-top-left">H.D.D // TRÌNH TỰ KHỞI ĐỘNG</span>
+            <span id="boot-top-right">FAIRY.OS <b>3.01</b></span>
           </div>
           <span class="fz3-corner tl" aria-hidden="true"></span>
           <span class="fz3-corner tr" aria-hidden="true"></span>
@@ -29,7 +38,7 @@
           <span class="fz3-corner br" aria-hidden="true"></span>
           <div class="fz3-boot-foot">
             <div class="fz3-boot-row">
-              <span class="fz3-boot-title">H.D.D // KHỞI ĐỘNG HỆ THỐNG</span>
+              <span id="boot-foot-title" class="fz3-boot-title">H.D.D // KHỞI ĐỘNG HỆ THỐNG</span>
               <span class="fz3-boot-checks">
                 <span>CORE LINK</span>
                 <span>ANTIGRAVITY SYNC</span>
@@ -50,20 +59,21 @@
 
     <!-- Centered Greeting Copy -->
     <div id="greet-copy" class="fz3-copy">
-      <div class="fz3-copy-kicker">H.D.D CORE // TRỰC TUYẾN</div>
+      <div id="greet-kicker" class="fz3-copy-kicker">H.D.D CORE // TRỰC TUYẾN</div>
       <div class="fz3-copy-title-vi">H Ệ &nbsp; T H Ố N G &nbsp; L Ặ N &nbsp; S Â U &nbsp; H O L L O W</div>
       <div class="fz3-copy-title-wrap">
-        <div class="fz3-copy-title" data-text="HOLLOW DEEP DIVE SYSTEM">HOLLOW DEEP DIVE SYSTEM</div>
+        <div id="greet-title-en" class="fz3-copy-title" data-text="HOLLOW DEEP DIVE SYSTEM">HOLLOW DEEP DIVE SYSTEM</div>
       </div>
       <div class="fz3-copy-lines">
         <span id="greet-line">Master, hệ thống Fairy III đã sẵn sàng.</span>
       </div>
-      <div class="fz3-copy-sub">AI TỔNG HỢP ĐA NĂNG THẾ HỆ III · DESKTOP H.D.D OVERLAY</div>
+      <div id="greet-sub" class="fz3-copy-sub">AI TỔNG HỢP ĐA NĂNG THẾ HỆ III · DESKTOP H.D.D OVERLAY</div>
     </div>
 
-    <!-- Floating Interactive Fairy Eye Core (DSH left-docked position) -->
+    <!-- Floating Interactive Eye Core -->
     <div id="core" class="fz3-core" data-interactive="1" aria-label="Fairy">
       <div id="main-eye" class="fz3-eye" data-blink="0">
+        <span class="fz3-drop-portal" aria-hidden="true"></span>
         <span id="eye-halo-slot" class="fz3-halo-slot" aria-hidden="true"></span>
         <span id="eye-pulse-slot" class="fz3-pulse-slot" aria-hidden="true"></span>
         <span class="fz3-eye-halo" aria-hidden="true"></span>
@@ -71,12 +81,37 @@
         <span class="fz3-eye-scan" aria-hidden="true"></span>
         <span class="fz3-eye-flash" aria-hidden="true"></span>
       </div>
+      <span id="core-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
+    </div>
+
+    <!-- H.D.D Radial Hologram Wheel (Right-click on eye) -->
+    <div id="radial-wheel" class="fz3-wheel hidden" role="menu" aria-label="Vòng lệnh Hologram H.D.D">
+      <div class="fz3-wheel-ring" aria-hidden="true"></div>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="voice" style="--wx:0px;--wy:-94px" title="Bật / Tắt Voice Mode">
+        <b>🔊</b><span>Voice</span>
+      </button>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="clipboard" style="--wx:82px;--wy:-47px" title="Đọc Clipboard ngay">
+        <b>📋</b><span>Đọc Clip</span>
+      </button>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="pomodoro" style="--wx:82px;--wy:47px" title="Bật / Dừng Pomodoro 25p">
+        <b>⏱</b><span>25 Phút</span>
+      </button>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="coin" style="--wx:0px;--wy:94px" title="Tung đồng xu H.D.D">
+        <b>🎲</b><span>Tung xu</span>
+      </button>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="persona" style="--wx:-82px;--wy:47px" title="Chuyển đổi Fairy ↔ Youkai">
+        <b>🎭</b><span id="wheel-persona-lbl">Youkai</span>
+      </button>
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="settings" style="--wx:-82px;--wy:-47px" title="Mở Cài đặt H.D.D">
+        <b>⚙</b><span>Cài đặt</span>
+      </button>
     </div>
 
     <!-- DSH-style Status Bubble / Hybrid Chat + Instant Butler Bridge anchored next to Fairy Eye -->
     <div id="bubble" class="fz3-bubble hidden" data-interactive="1" data-side="right" data-mode="usage" data-assistant="antigravity">
       <div class="fz3-bubble-head-row">
         <span id="bubble-head" class="fz3-bubble-head">FAIRY III // GIÁM SÁT H.D.D</span>
+        <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
         <button id="btn-mode-toggle" type="button" class="fz3-hybrid-badge" data-mode="antigravity" title="Chuyển chế độ: AGY (Antigravity) ↔ TỨC THÌ (Trợ lý Toàn hệ thống)">AGY</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
@@ -104,6 +139,17 @@
       </div>
       <div class="fz3-power-track fz3-bubble-detail" aria-hidden="true">
         <span id="b-power-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
+      </div>
+      <div id="b-hw-row" class="fz3-bubble-row fz3-bubble-detail">
+        <span class="fz3-bubble-k">Phần cứng</span>
+        <span id="b-hw-val" class="fz3-bubble-v">CPU 0% · RAM 0%</span>
+      </div>
+      <div id="b-affinity-row" class="fz3-bubble-row fz3-bubble-detail">
+        <span class="fz3-bubble-k">Đồng bộ H.D.D</span>
+        <span id="b-affinity-val" class="fz3-bubble-v">Lv.1 · 0 XP</span>
+      </div>
+      <div class="fz3-power-track fz3-bubble-detail" aria-hidden="true">
+        <span id="b-affinity-bar" class="fz3-power-fill fz3-affinity-fill" style="width:0%"></span>
       </div>
       <div id="b-context-row" class="fz3-bubble-row fz3-bubble-detail">
         <span id="b-context-key" class="fz3-bubble-k">Ngữ cảnh</span>
@@ -142,10 +188,45 @@
         <div class="fz3-set-head">
           <span id="set-eye-slot" class="fz3-set-eye" aria-hidden="true"></span>
           <div>
-            <div class="fz3-set-name">Fairy · III-Type H.D.D</div>
-            <div class="fz3-set-sub">Desktop Overlay · Phím tắt Alt/Cmd+Shift+F</div>
+            <div id="set-title-name" class="fz3-set-name">Fairy · III-Type H.D.D</div>
+            <div id="set-title-sub" class="fz3-set-sub">Desktop Overlay · Chuột phải vào mắt để mở Vòng lệnh Hologram</div>
           </div>
           <button id="btn-close-settings" type="button" class="fz3-bubble-x" style="margin-left:auto">✕</button>
+        </div>
+
+        <div class="fz3-set-row fz3-set-stack">
+          <div class="fz3-set-label">Nhân vật H.D.D (Persona)</div>
+          <div class="fz3-set-desc">Chuyển đổi ngay ngoại hình Vector SVG, hoạt ảnh Boot, tính cách &amp; sắc thái giọng AI</div>
+          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
+            <button type="button" class="fz3-set-segbtn" data-persona-pick="fairy">💠 Fairy III (Xanh dương · Chuẩn xác)</button>
+            <button type="button" class="fz3-set-segbtn" data-persona-pick="youkai">🔮 Youkai (Hồng thẫm · Xâm nhập)</button>
+          </div>
+        </div>
+
+        <div class="fz3-set-row fz3-set-stack">
+          <div class="fz3-set-label">Mức độ chủ động nói ngoài Antigravity</div>
+          <div class="fz3-set-desc">Kiểm soát tần suất AI phản hồi giọng nói khi mở game, YouTube, chạm mắt hoặc nóng GPU (luôn im lặng khi Antigravity Voice Mode đang bật)</div>
+          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
+            <button type="button" class="fz3-set-segbtn" data-chatter-pick="lively">🔥 Sôi nổi</button>
+            <button type="button" class="fz3-set-segbtn" data-chatter-pick="balanced">⚖️ Cân bằng</button>
+            <button type="button" class="fz3-set-segbtn" data-chatter-pick="quiet">🤫 Yên tĩnh</button>
+          </div>
+        </div>
+
+        <div class="fz3-set-row">
+          <div>
+            <div class="fz3-set-label">Bình luận theo Ứng dụng &amp; Game</div>
+            <div class="fz3-set-desc">Phản ứng tự nhiên khi ngài mở game, YouTube, Discord hay trang học tập</div>
+          </div>
+          <button id="sw-app-banter" type="button" class="fz3-set-switch" data-on="1"></button>
+        </div>
+
+        <div class="fz3-set-row">
+          <div>
+            <div class="fz3-set-label">Cảnh báo Phần cứng (GPU / CPU) &amp; Nghỉ mắt</div>
+            <div class="fz3-set-desc">Nhắc khi GPU nóng (&ge;76&deg;C), CPU căng tải hoặc nhìn màn hình liên tục lâu</div>
+          </div>
+          <button id="sw-hw-alert" type="button" class="fz3-set-switch" data-on="1"></button>
         </div>
 
         <div class="fz3-set-row">

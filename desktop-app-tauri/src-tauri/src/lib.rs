@@ -491,6 +491,7 @@ async fn quit_app(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(
 fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let i_boot = MenuItem::with_id(app, "replay-boot", "▶ Phát lại Boot + Âm thanh", true, None::<&str>)?;
     let i_greet = MenuItem::with_id(app, "replay-greet", "◈ Hiện lời chào H.D.D", true, None::<&str>)?;
+    let i_persona = MenuItem::with_id(app, "switch-persona", "🎭 Đổi AI: Fairy ↔ Youkai", true, None::<&str>)?;
     let i_bubble = MenuItem::with_id(app, "toggle-bubble", "💬 Bật / Tắt bong bóng (Alt+Shift+F)", true, None::<&str>)?;
     let i_instant = MenuItem::with_id(app, "open-instant", "⚡ Mở Trợ lý Tức thì (Alt+Shift+A)", true, None::<&str>)?;
     let i_brief = MenuItem::with_id(app, "briefing-now", "📋 Báo cáo H.D.D ngay", true, None::<&str>)?;
@@ -506,7 +507,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(
         app,
         &[
-            &i_boot, &i_greet, &i_bubble, &i_instant, &i_brief, &i_clip, &i_pomo,
+            &i_boot, &i_greet, &i_persona, &i_bubble, &i_instant, &i_brief, &i_clip, &i_pomo,
             &sep1,
             &i_set, &i_reset, &i_eye,
             &sep2,
@@ -609,12 +610,13 @@ fn start_hover_recovery_loop(app: AppHandle) {
         use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
         tauri::async_runtime::spawn(async move {
+            let mut tick: u32 = 0;
+            let mut last_gx: f64 = -99999.0;
+            let mut last_gy: f64 = -99999.0;
             loop {
                 tokio::time::sleep(std::time::Duration::from_millis(33)).await;
+                tick = tick.wrapping_add(1);
                 let state = app.state::<AppState>();
-                if !state.ignore_mouse.load(Ordering::Relaxed) {
-                    continue;
-                }
                 let in_dock = state
                     .overlay_phase
                     .lock()
@@ -635,23 +637,42 @@ fn start_hover_recovery_loop(app: AppHandle) {
                 if !got_pos {
                     continue;
                 }
+                let sx = pt.x as f64 / scale;
+                let sy = pt.y as f64 / scale;
                 let lx = (pt.x as f64 - win_pos.x as f64) / scale;
                 let ly = (pt.y as f64 - win_pos.y as f64) / scale;
-                let hit = state
-                    .interactive_rects
-                    .lock()
-                    .map(|rects| {
-                        rects.iter().any(|r| {
-                            lx >= r.x - 2.0
-                                && lx <= r.x + r.width + 2.0
-                                && ly >= r.y - 2.0
-                                && ly <= r.y + r.height + 2.0
+
+                if tick % 2 == 0 && ((sx - last_gx).abs() >= 4.0 || (sy - last_gy).abs() >= 4.0) {
+                    last_gx = sx;
+                    last_gy = sy;
+                    let _ = win.emit(
+                        "fairy:cursor",
+                        json!({
+                            "screenX": sx.round(),
+                            "screenY": sy.round(),
+                            "localX": lx.round(),
+                            "localY": ly.round(),
+                        }),
+                    );
+                }
+
+                if state.ignore_mouse.load(Ordering::Relaxed) {
+                    let hit = state
+                        .interactive_rects
+                        .lock()
+                        .map(|rects| {
+                            rects.iter().any(|r| {
+                                lx >= r.x - 2.0
+                                    && lx <= r.x + r.width + 2.0
+                                    && ly >= r.y - 2.0
+                                    && ly <= r.y + r.height + 2.0
+                            })
                         })
-                    })
-                    .unwrap_or(false);
-                if hit {
-                    state.ignore_mouse.store(false, Ordering::Relaxed);
-                    let _ = win.set_ignore_cursor_events(false);
+                        .unwrap_or(false);
+                    if hit {
+                        state.ignore_mouse.store(false, Ordering::Relaxed);
+                        let _ = win.set_ignore_cursor_events(false);
+                    }
                 }
             }
         });
@@ -787,6 +808,43 @@ pub fn run() {
                 win_set_noactivate_style(&win, true);
                 win_set_topmost_noactivate(&win);
             }
+
+            let win_drag = win.clone();
+            win.on_window_event(move |event| {
+                if let tauri::WindowEvent::DragDrop(ev) = event {
+                    match ev {
+                        tauri::DragDropEvent::Enter { paths, .. } => {
+                            let _ = win_drag.emit(
+                                "fairy:file-drag",
+                                json!({ "state": "over", "count": paths.len() }),
+                            );
+                        }
+                        tauri::DragDropEvent::Leave => {
+                            let _ = win_drag.emit(
+                                "fairy:file-drag",
+                                json!({ "state": "leave" }),
+                            );
+                        }
+                        tauri::DragDropEvent::Drop { paths, .. } => {
+                            let str_paths: Vec<String> = paths
+                                .iter()
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .collect();
+                            let _ = win_drag.emit(
+                                "fairy:file-drag",
+                                json!({ "state": "leave" }),
+                            );
+                            if !str_paths.is_empty() {
+                                let _ = win_drag.emit(
+                                    "fairy:file-drop",
+                                    json!({ "paths": str_paths }),
+                                );
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
 
             if !smoke_test {
                 let _ = setup_tray(app.handle());

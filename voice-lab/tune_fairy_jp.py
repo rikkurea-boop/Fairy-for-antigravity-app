@@ -99,7 +99,7 @@ def _build_pitch_formant_filter(formant_shift: float, pitch_comp: float, trailin
             f"rubberband=pitch={pitch_comp}:formant=preserved,"
             f"{trailing_chain}[out]"
         )
-    total_pitch = max(0.65, min(1.5, round(formant_shift * pitch_comp, 4)))
+    total_pitch = max(0.50, min(1.5, round(formant_shift * pitch_comp, 4)))
     atempo = max(0.5, min(2.0, round(1.0 / total_pitch, 4)))
     rate_hz = int(round(sr * total_pitch))
     return f"[0:a]asetrate={rate_hz},aresample={sr},atempo={atempo},{trailing_chain}[out]"
@@ -125,14 +125,15 @@ def write_mono_wav(path: str, y: np.ndarray, sr: int = SR):
         wf.writeframes(pcm.tobytes())
 
 
-def extract_f0_track(y: np.ndarray, sr: int = SR):
+def extract_f0_track(y: np.ndarray, sr: int = SR, fmin: float = 150.0, fmax: float = 420.0):
     """Estimate frame-by-frame F0 (10 ms hop, 40 ms window) via vectorized FFT autocorrelation."""
     flen = int(0.04 * sr)
     hop = int(0.01 * sr)
     if len(y) < flen:
         return np.zeros(1, dtype=np.float64), np.zeros(1, dtype=bool), hop
     n_frames = (len(y) - flen) // hop + 1
-    lmin, lmax = int(sr / 420), int(sr / 150)
+    lmin = max(4, int(sr / max(fmin + 10.0, float(fmax))))
+    lmax = max(lmin + 2, int(sr / max(60.0, float(fmin))))
 
     idx = np.arange(n_frames)[:, None] * hop + np.arange(flen)[None, :]
     frames = y[idx].astype(np.float64)
@@ -382,6 +383,7 @@ def render_independent_formant_android(
     unison_total_weight: float,
     detune_cents: float,
     sr: int = SR,
+    eq_chain: str = None,
 ):
     """Apply pitch quantizer + warm vocoder + staccato tail gate + independent formant shift + RAM comb/unison."""
     yq, f0_targ, voiced, hop = quantize_semitone_fast(y_src, snap_alpha=snap_alpha, sr=sr)
@@ -394,13 +396,15 @@ def render_independent_formant_android(
     u_each = round(unison_total_weight / 2.0, 3)
     comb_samples = int(round(0.0035 * sr))
 
-    # Single-stream rubberband decouples vocal-tract formant (+6.5%) + main EQ; comb/unison run in RAM
+    trailing_eq = eq_chain or (
+        "highpass=f=100,equalizer=f=230:t=q:w=1.2:g=1.4,"
+        "equalizer=f=3300:t=q:w=1.3:g=-1.8,"
+        "acompressor=threshold=-19dB:ratio=2.8:attack=5:release=70"
+    )
     fc = _build_pitch_formant_filter(
         formant_shift,
         pitch_comp,
-        "highpass=f=100,equalizer=f=230:t=q:w=1.2:g=1.4,"
-        "equalizer=f=3300:t=q:w=1.3:g=-1.8,"
-        "acompressor=threshold=-19dB:ratio=2.8:attack=5:release=70",
+        trailing_eq,
         sr=sr,
     )
 
@@ -444,6 +448,59 @@ FAIRY_LOCKED_PRESET = {
     "unison_total_weight": 0.20,
     "detune_cents": 18.0,
 }
+
+# Tuned from ZZZ Youkai JP cutscene reference (sharp youthful Boku rival AI)
+YOUKAI_LOCKED_PRESET = {
+    "snap_alpha": 0.90,
+    "voc_mix": 0.40,
+    "formant_shift": 0.87,
+    "comb_weight": 0.22,
+    "unison_total_weight": 0.23,
+    "detune_cents": 24.0,
+    "eq_chain": (
+        "highpass=f=80,equalizer=f=175:t=q:w=1.2:g=2.4,"
+        "equalizer=f=2650:t=q:w=1.3:g=2.0,"
+        "equalizer=f=4800:t=q:w=1.3:g=-2.0,"
+        "acompressor=threshold=-18dB:ratio=3.0:attack=4:release=60"
+    ),
+}
+
+_PRESET_CACHE = {}
+
+
+def load_persona_dsp_preset(persona: str = "fairy"):
+    """Load default or JSON-calibrated DSP preset for 'fairy' or 'youkai', hot-reloading on file mtime."""
+    import json
+
+    key = "youkai" if str(persona or "").strip().lower() == "youkai" else "fairy"
+    base = dict(YOUKAI_LOCKED_PRESET if key == "youkai" else FAIRY_LOCKED_PRESET)
+    defaults = {
+        **base,
+        "target_f0": 162.0 if key == "youkai" else 228.0,
+        "pitch_min": 0.58 if key == "youkai" else 0.89,
+        "pitch_max": 0.74 if key == "youkai" else 0.96,
+    }
+    json_name = "youkai_dsp_preset.json" if key == "youkai" else "fairy_dsp_preset.json"
+    json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), json_name)
+    if not os.path.isfile(json_path):
+        return defaults
+    try:
+        mtime = os.path.getmtime(json_path)
+        cached = _PRESET_CACHE.get(key)
+        if cached and cached[0] == mtime:
+            return dict(cached[1])
+        with open(json_path, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        merged = dict(defaults)
+        for k in ("snap_alpha", "voc_mix", "formant_shift", "comb_weight", "unison_total_weight", "detune_cents", "target_f0", "pitch_min", "pitch_max"):
+            if k in raw and isinstance(raw[k], (int, float)):
+                merged[k] = float(raw[k])
+        if isinstance(raw.get("eq_chain"), str) and raw["eq_chain"].strip():
+            merged["eq_chain"] = raw["eq_chain"].strip()
+        _PRESET_CACHE[key] = (mtime, merged)
+        return dict(merged)
+    except Exception:
+        return defaults
 
 GREET_PACK_CLAUSES = {
     "greet-morning.wav": [
@@ -558,19 +615,23 @@ def synthesize_clauses(tts, voice_id: str, clauses, sr: int = SR) -> np.ndarray:
     return np.concatenate(parts)
 
 
-def render_with_locked_preset(y_raw: np.ndarray, out_path: str, sr: int = SR):
-    """Apply the locked trucly_android_2lop DSP chain, targeting a warm ~228 Hz median F0."""
+def render_with_locked_preset(y_raw: np.ndarray, out_path: str, sr: int = SR, persona: str = "fairy"):
+    """Apply the persona DSP chain ('fairy' warm ~228Hz or 'youkai' crisp youthful ~162Hz)."""
+    cfg = load_persona_dsp_preset(persona)
     f0s_syn, _, _ = extract_f0_track(y_raw, sr=sr)
     syn_vals = f0s_syn[f0s_syn > 0]
     syn_f0 = float(np.median(syn_vals)) if len(syn_vals) else 245.0
-    auto_pitch = round(float(np.clip(228.0 / max(150.0, syn_f0), 0.89, 0.96)), 4)
+    target_f0 = float(cfg.pop("target_f0", 228.0))
+    pitch_min = float(cfg.pop("pitch_min", 0.89))
+    pitch_max = float(cfg.pop("pitch_max", 0.96))
+    auto_pitch = round(float(np.clip(target_f0 / max(130.0, syn_f0), pitch_min, pitch_max)), 4)
 
     render_independent_formant_android(
         y_raw,
         out_path,
         base_pitch=auto_pitch,
         sr=sr,
-        **FAIRY_LOCKED_PRESET,
+        **cfg,
     )
 
 
@@ -591,6 +652,7 @@ def main():
     parser.add_argument("--copy-to", default="", help="Optional second directory to mirror generated pack files.")
     parser.add_argument("--mps", action="store_true", help="Prefer PyTorch Metal (MPS) backend on Apple Silicon.")
     parser.add_argument("--backend", default="", help="Override TTS backend (auto|onnx|mps|cuda).")
+    parser.add_argument("--persona", default="fairy", choices=["fairy", "youkai"], help="Voice DSP persona (fairy|youkai).")
     args = parser.parse_args()
     if args.mps:
         os.environ["FAIRY_PREFER_MPS"] = "1"
@@ -603,10 +665,10 @@ def main():
 
         if args.text:
             clauses = [c.strip() for c in args.text.split("|") if c.strip()] or [args.text.strip()]
-            out_p = args.out or os.path.join(args.out_dir, "fairy_custom.wav")
+            out_p = args.out or os.path.join(args.out_dir, f"{args.persona}_custom.wav")
             os.makedirs(os.path.dirname(os.path.abspath(out_p)), exist_ok=True)
-            render_with_locked_preset(synthesize_clauses(tts, voice_id, clauses), out_p)
-            print(f"OK {os.path.basename(out_p)} | {os.path.getsize(out_p)} bytes")
+            render_with_locked_preset(synthesize_clauses(tts, voice_id, clauses), out_p, persona=args.persona)
+            print(f"OK {os.path.basename(out_p)} ({args.persona}) | {os.path.getsize(out_p)} bytes")
             return
 
         if args.build_pack:
