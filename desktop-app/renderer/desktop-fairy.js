@@ -1227,6 +1227,44 @@
       }
     }
 
+    // Offscreen 256x128 coarse analog VHS granular static matching 8371a6aa.jpg (black/plum/chalk speckle clusters)
+    const vhsGrainStaticCanvas = document.createElement('canvas');
+    vhsGrainStaticCanvas.width = 256;
+    vhsGrainStaticCanvas.height = 128;
+    const vhsGrainCtx = vhsGrainStaticCanvas.getContext('2d');
+    if (vhsGrainCtx) {
+      vhsGrainCtx.fillStyle = '#28091b';
+      vhsGrainCtx.fillRect(0, 0, 256, 128);
+      // Faint eroded static digit silhouettes in background
+      vhsGrainCtx.fillStyle = 'rgba(232, 198, 218, 0.16)';
+      vhsGrainCtx.font = '900 54px "Impact", "Arial Black", sans-serif';
+      vhsGrainCtx.textAlign = 'center';
+      vhsGrainCtx.textBaseline = 'middle';
+      vhsGrainCtx.fillText('033 26', 128, 66);
+      for (let i = 0; i < 2400; i += 1) {
+        const gx = (i * 173 + (i % 7) * 29) % 256;
+        const gy = (i * 97 + (i % 11) * 13) % 128;
+        const gw = 1 + ((i * 5) % 3);
+        const gh = 1 + (i % 2);
+        const tone = i % 7;
+        vhsGrainCtx.fillStyle = tone < 2
+          ? 'rgba(14, 2, 9, 0.85)'
+          : tone < 4
+            ? 'rgba(138, 26, 88, 0.78)'
+            : tone === 4
+              ? 'rgba(206, 68, 144, 0.72)'
+              : 'rgba(242, 230, 238, 0.76)';
+        vhsGrainCtx.fillRect(gx, gy, gw, gh);
+      }
+      for (let s = 0; s < 28; s += 1) {
+        const sy = (s * 43 + 5) % 128;
+        const sx = (s * 61) % 192;
+        const swSeg = 18 + (s % 5) * 16;
+        vhsGrainCtx.fillStyle = s % 3 === 0 ? 'rgba(12, 2, 8, 0.65)' : 'rgba(242, 230, 238, 0.34)';
+        vhsGrainCtx.fillRect(sx, sy, swSeg, 1);
+      }
+    }
+
     const setHudPct = (pct, titleText) => {
       const clamped = Math.min(100, Math.max(0, pct));
       bootBar.style.width = `${clamped.toFixed(1)}%`;
@@ -1503,144 +1541,262 @@
       targetCtx.restore();
     };
 
-    // Shared vintage ZZZ / boot.webm smoky plum-to-milky-white CRT window chrome
-    const drawVintageCrtWindowChrome = (targetCtx, x, y, w, h, titleH, isDimBg = false, variant = 'code') => {
-      const alphaScale = isDimBg ? 0.80 : 0.95;
+    // Shared vintage ZZZ / boot.webm CRT window chrome: uneven plum center / faded ends header, black smudges & crisp chalk border
+    const drawVintageCrtWindowChrome = (targetCtx, x, y, w, h, titleH, isDimBg = false, variant = 'code', seedOffset = 0) => {
+      const alphaScale = isDimBg ? 0.80 : 0.96;
       const bodyY = y + titleH;
       const bodyH = Math.max(4, h - titleH);
 
-      // Smoky horizontal-brushed plum/grey-lavender body matching boot.webm CRT windows
-      const bodyGrad = targetCtx.createLinearGradient(x, bodyY, x + w, bodyY);
-      if (variant === 'alert') {
-        bodyGrad.addColorStop(0, `rgba(98, 66, 86, ${alphaScale})`);
-        bodyGrad.addColorStop(0.22, `rgba(176, 160, 170, ${alphaScale})`);
-        bodyGrad.addColorStop(0.66, `rgba(216, 208, 214, ${alphaScale})`);
-        bodyGrad.addColorStop(1, `rgba(164, 144, 156, ${alphaScale})`);
-      } else {
-        bodyGrad.addColorStop(0, `rgba(74, 38, 60, ${alphaScale})`);
-        bodyGrad.addColorStop(0.28, `rgba(154, 134, 148, ${alphaScale})`);
-        bodyGrad.addColorStop(0.72, `rgba(206, 196, 203, ${alphaScale})`);
-        bodyGrad.addColorStop(1, `rgba(162, 142, 154, ${alphaScale})`);
-      }
+      // Base chalky grey-lavender CRT body matching boot.webm original windows
+      const bodyGrad = targetCtx.createLinearGradient(x, bodyY, x + w, y + h);
+      bodyGrad.addColorStop(0, `rgba(223, 215, 220, ${alphaScale})`);
+      bodyGrad.addColorStop(0.48, `rgba(236, 229, 234, ${alphaScale})`);
+      bodyGrad.addColorStop(1, `rgba(207, 197, 204, ${alphaScale})`);
       targetCtx.fillStyle = bodyGrad;
       targetCtx.fillRect(x, bodyY, w, bodyH);
 
-      // Subtle vertical vignette inside body
-      const vGrad = targetCtx.createLinearGradient(x, bodyY, x, y + h);
-      vGrad.addColorStop(0, 'rgba(64, 24, 48, 0.24)');
-      vGrad.addColorStop(0.18, 'rgba(255, 250, 253, 0.04)');
-      vGrad.addColorStop(0.84, 'rgba(40, 16, 30, 0.08)');
-      vGrad.addColorStop(1, 'rgba(42, 14, 30, 0.26)');
-      targetCtx.fillStyle = vGrad;
-      targetCtx.fillRect(x, bodyY, w, bodyH);
+      // Asymmetrical dark charcoal-plum smudge regions ("lem/ám màu đen")
+      if (variant === 'alert') {
+        const topSmudge = targetCtx.createLinearGradient(x, bodyY, x, bodyY + bodyH * 0.25);
+        topSmudge.addColorStop(0, 'rgba(18, 4, 12, 0.56)');
+        topSmudge.addColorStop(0.55, 'rgba(24, 6, 16, 0.26)');
+        topSmudge.addColorStop(1, 'rgba(24, 6, 16, 0)');
+        targetCtx.fillStyle = topSmudge;
+        targetCtx.fillRect(x, bodyY, w, bodyH * 0.25);
 
-      // Horizontal plum-to-milky-white header bar (no title text)
+        const midY = bodyY + bodyH * 0.22;
+        const midH = bodyH * 0.50;
+        const midSmudgeH = targetCtx.createLinearGradient(x, midY, x + w * 0.76, midY);
+        midSmudgeH.addColorStop(0, 'rgba(22, 5, 15, 0.48)');
+        midSmudgeH.addColorStop(0.56, 'rgba(28, 7, 19, 0.34)');
+        midSmudgeH.addColorStop(1, 'rgba(28, 7, 19, 0)');
+        targetCtx.fillStyle = midSmudgeH;
+        targetCtx.fillRect(x, midY, w * 0.78, midH);
+
+        const botSmudge = targetCtx.createLinearGradient(x, y + h, x + w * 0.52, bodyY + bodyH * 0.72);
+        botSmudge.addColorStop(0, 'rgba(16, 3, 11, 0.42)');
+        botSmudge.addColorStop(1, 'rgba(16, 3, 11, 0)');
+        targetCtx.fillStyle = botSmudge;
+        targetCtx.fillRect(x, bodyY + bodyH * 0.72, w * 0.54, bodyH * 0.28);
+      } else {
+        // Code window: bright upper area + dark smudge across lower half & left edge (cae19c1e.jpg)
+        const leftSmudge = targetCtx.createLinearGradient(x, bodyY, x + w * 0.36, bodyY);
+        leftSmudge.addColorStop(0, 'rgba(18, 4, 12, 0.38)');
+        leftSmudge.addColorStop(1, 'rgba(18, 4, 12, 0)');
+        targetCtx.fillStyle = leftSmudge;
+        targetCtx.fillRect(x, bodyY, w * 0.36, bodyH * 0.52);
+
+        const lowerSmudge = targetCtx.createLinearGradient(x, bodyY + bodyH * 0.40, x, y + h);
+        lowerSmudge.addColorStop(0, 'rgba(18, 4, 12, 0)');
+        lowerSmudge.addColorStop(0.32, 'rgba(20, 4, 13, 0.56)');
+        lowerSmudge.addColorStop(1, 'rgba(14, 2, 9, 0.84)');
+        targetCtx.fillStyle = lowerSmudge;
+        targetCtx.fillRect(x, bodyY + bodyH * 0.40, w, bodyH * 0.60);
+      }
+
+      // Header bar: uneven pale smoked ends, richer deep crimson-plum middle
+      const hAlpha = isDimBg ? 0.86 : 0.97;
       const hdrGrad = targetCtx.createLinearGradient(x, y, x + w, y);
-      hdrGrad.addColorStop(0, `rgba(92, 31, 68, ${isDimBg ? 0.86 : 0.97})`);
-      hdrGrad.addColorStop(0.36, `rgba(115, 45, 86, ${isDimBg ? 0.86 : 0.97})`);
-      hdrGrad.addColorStop(0.72, `rgba(168, 138, 157, ${isDimBg ? 0.88 : 0.97})`);
-      hdrGrad.addColorStop(1, `rgba(230, 220, 226, ${isDimBg ? 0.90 : 0.98})`);
+      hdrGrad.addColorStop(0.00, `rgba(185, 161, 175, ${hAlpha})`);
+      hdrGrad.addColorStop(0.11, `rgba(150, 112, 134, ${hAlpha})`);
+      hdrGrad.addColorStop(0.24, `rgba(108, 24, 72, ${hAlpha})`);
+      hdrGrad.addColorStop(0.44, `rgba(133, 26, 87, ${hAlpha})`);
+      hdrGrad.addColorStop(0.62, `rgba(102, 18, 66, ${hAlpha})`);
+      hdrGrad.addColorStop(0.78, `rgba(158, 122, 143, ${hAlpha})`);
+      hdrGrad.addColorStop(0.90, `rgba(220, 211, 217, ${hAlpha})`);
+      hdrGrad.addColorStop(1.00, `rgba(197, 182, 191, ${hAlpha})`);
       targetCtx.fillStyle = hdrGrad;
       targetCtx.fillRect(x, y, w, titleH);
 
-      // 3 milky-white circular buttons on top-right
-      const dotR = Math.max(2.4, Math.min(6.2, titleH * 0.23));
+      // Broken horizontal CRT wear scratches inside title bar
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.rect(x, y, w, titleH);
+      targetCtx.clip();
+      for (let hs = 0; hs < 7; hs += 1) {
+        const hy = y + ((hs * 5 + (seedOffset % 3)) % Math.max(4, Math.floor(titleH)));
+        const hx = x + (((hs * 37 + seedOffset * 13) % 40) / 100) * w;
+        const hw = w * (0.35 + ((hs * 19) % 45) / 100);
+        targetCtx.fillStyle = hs % 3 === 0 ? 'rgba(248, 240, 244, 0.25)' : 'rgba(20, 4, 13, 0.34)';
+        targetCtx.fillRect(hx, hy, hw, hs % 2 === 0 ? 1.4 : 1);
+      }
+      targetCtx.restore();
+
+      // 3 proportional milky-white circular buttons on top-right
+      const dotR = Math.max(3.4, titleH * 0.33);
       for (let d = 0; d < 3; d += 1) {
-        const bx = x + w - (dotR * 2.3 + d * dotR * 2.95);
+        const bx = x + w - (dotR * 1.65 + d * dotR * 2.55);
         const by = y + titleH * 0.5;
-        targetCtx.fillStyle = isDimBg ? 'rgba(246, 238, 243, 0.78)' : '#f7eff4';
+        targetCtx.fillStyle = isDimBg ? 'rgba(246, 239, 243, 0.80)' : '#f6eff3';
         targetCtx.beginPath();
         targetCtx.arc(bx, by, dotR, 0, Math.PI * 2);
         targetCtx.fill();
-        targetCtx.strokeStyle = 'rgba(72, 28, 54, 0.36)';
+        targetCtx.strokeStyle = 'rgba(54, 18, 38, 0.32)';
         targetCtx.lineWidth = 0.8;
         targetCtx.stroke();
       }
 
-      // Outer pale rose-white border + inset dark plum frame
-      targetCtx.strokeStyle = isDimBg ? 'rgba(220, 206, 214, 0.65)' : 'rgba(236, 226, 232, 0.92)';
-      targetCtx.lineWidth = 1.4;
+      // Thick crisp chalk-white outer border + dark plum title divider
+      targetCtx.strokeStyle = isDimBg ? 'rgba(225, 214, 221, 0.72)' : '#eee6eb';
+      targetCtx.lineWidth = Math.max(2.2, Math.min(3.6, w * 0.008));
       targetCtx.strokeRect(x, y, w, h);
-      targetCtx.strokeStyle = 'rgba(40, 16, 30, 0.78)';
-      targetCtx.lineWidth = 1;
-      targetCtx.strokeRect(x + 1.2, y + 1.2, Math.max(2, w - 2.4), Math.max(2, h - 2.4));
+
+      targetCtx.strokeStyle = 'rgba(32, 10, 22, 0.88)';
+      targetCtx.lineWidth = 1.6;
       targetCtx.beginPath();
-      targetCtx.moveTo(x, bodyY);
-      targetCtx.lineTo(x + w, bodyY);
+      targetCtx.moveTo(x + 1, bodyY);
+      targetCtx.lineTo(x + w - 1, bodyY);
       targetCtx.stroke();
     };
 
-    const drawVintageCrtScanlines = (targetCtx, x, bodyY, w, bodyH, seedOffset = 0) => {
-      for (let sy = 0; sy < bodyH; sy += 2) {
-        const band = ((Math.floor(sy * 0.5) + seedOffset) * 37) % 11;
-        targetCtx.fillStyle = band < 4 ? 'rgba(42, 16, 32, 0.16)' : (band > 8 ? 'rgba(255, 246, 251, 0.10)' : 'rgba(52, 22, 40, 0.08)');
-        targetCtx.fillRect(x, bodyY + sy, w, 1);
-      }
+    // Reusable granular analog VHS noise overlay (from 8371a6aa.jpg canvas)
+    const drawVhsGranularStaticOverlay = (targetCtx, x, y, w, h, intensity, seedOffset = 0) => {
+      if (!vhsGrainStaticCanvas || intensity <= 0.01) return;
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.rect(x, y, w, h);
+      targetCtx.clip();
+      targetCtx.globalAlpha = Math.max(0, Math.min(1, intensity));
+      const sx = ((seedOffset * 73) % 128);
+      const sy = ((seedOffset * 41) % 64);
+      targetCtx.drawImage(vhsGrainStaticCanvas, sx, sy, 256 - sx, 128 - sy, x, y, w, h);
+      targetCtx.restore();
     };
 
-    const drawVintageAlertBody = (targetCtx, x, bodyY, w, bodyH, bigText, seedOffset = 0) => {
-      const boxPadX = Math.max(12, w * 0.13);
-      const boxPadY = Math.max(10, bodyH * 0.17);
-      const bx = x + boxPadX;
-      const by = bodyY + boxPadY;
-      const bw = Math.max(24, w - boxPadX * 2);
-      const bh = Math.max(20, bodyH - boxPadY * 2);
-      const cxBody = x + w * 0.5;
-      const cyBody = bodyY + bodyH * 0.5;
+    const drawVintageCrtScanlines = (targetCtx, x, bodyY, w, bodyH, seedOffset = 0, glitchBurst = 0) => {
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.rect(x + 1, bodyY, Math.max(1, w - 2), bodyH);
+      targetCtx.clip();
 
-      // Double-bordered dark plum frame matching boot.webm LOADING ERROR window
-      targetCtx.strokeStyle = 'rgba(42, 19, 33, 0.88)';
-      targetCtx.lineWidth = 2.4;
-      targetCtx.strokeRect(bx, by, bw, bh);
-      targetCtx.strokeStyle = 'rgba(54, 24, 42, 0.72)';
-      targetCtx.lineWidth = 1.2;
-      targetCtx.strokeRect(bx + 4, by + 4, Math.max(10, bw - 8), Math.max(10, bh - 8));
+      // Fine base CRT raster scanlines
+      for (let sy = 0; sy < bodyH; sy += 2) {
+        const band = ((Math.floor(sy * 0.5) + seedOffset) * 37) % 13;
+        targetCtx.fillStyle = band < 4
+          ? 'rgba(18, 4, 12, 0.22)'
+          : band > 10
+            ? 'rgba(255, 248, 252, 0.14)'
+            : 'rgba(36, 12, 26, 0.10)';
+        targetCtx.fillRect(x, bodyY + sy, w, 1);
+      }
 
-      const mainPx = Math.max(18, Math.round(bh * (bigText.length > 6 ? 0.42 : 0.54)));
+      // 10 irregular horizontal black streaks ("sọc đen") varying in width & thickness
+      const blackBandCount = 10;
+      for (let bi = 0; bi < blackBandCount; bi += 1) {
+        const fracY = (((bi * 29 + seedOffset * 17 + (bi % 3) * 7) % 94) + 3) / 100;
+        const sy = bodyY + fracY * bodyH;
+        const thick = 1.5 + ((bi + seedOffset) % 3) * 1.1;
+        const alpha = 0.28 + ((bi * 7 + seedOffset) % 5) * 0.085;
+        const partial = bi % 3 === 1;
+        const sx = partial ? x + ((bi * 19 + seedOffset) % 24) * 0.01 * w : x;
+        const swSeg = partial ? w * (0.55 + ((bi * 13 + seedOffset) % 33) * 0.01) : w;
+        targetCtx.fillStyle = `rgba(12, 2, 8, ${alpha.toFixed(2)})`;
+        targetCtx.fillRect(sx, sy, swSeg, thick);
+      }
+
+      // 6 chalk-white horizontal interference streaks cutting across dark smudges
+      for (let wi = 0; wi < 6; wi += 1) {
+        const fracY = (((wi * 37 + seedOffset * 23 + 11) % 92) + 4) / 100;
+        const sy = bodyY + fracY * bodyH;
+        const thick = wi % 2 === 0 ? 1.8 : 1.1;
+        const alpha = 0.36 + (wi % 3) * 0.10;
+        targetCtx.fillStyle = `rgba(246, 240, 244, ${alpha.toFixed(2)})`;
+        targetCtx.fillRect(x, sy, w, thick);
+      }
+
+      // Subtle vertical CRT fold/ripple guides (~17% and ~77% width)
+      targetCtx.fillStyle = 'rgba(28, 8, 19, 0.14)';
+      targetCtx.fillRect(x + w * 0.17, bodyY, 1.2, bodyH);
+      targetCtx.fillRect(x + w * 0.77, bodyY, 1.2, bodyH);
+
+      // Granular VHS analog surface noise (stronger during pop/glitch bursts)
+      drawVhsGranularStaticOverlay(targetCtx, x, bodyY, w, bodyH, 0.13 + glitchBurst * 0.48, seedOffset);
+
+      if (glitchBurst > 0.2 && vhsGrainStaticCanvas) {
+        const bandCount = glitchBurst > 0.5 ? 3 : 2;
+        for (let gi = 0; gi < bandCount; gi += 1) {
+          const bandY = bodyY + (((gi * 39 + seedOffset * 19 + Math.floor(glitchBurst * 20)) % 78) / 100) * bodyH;
+          const bandH = Math.max(6, bodyH * (0.10 + (gi % 2) * 0.07));
+          targetCtx.save();
+          targetCtx.globalAlpha = Math.min(0.85, 0.38 + glitchBurst * 0.45);
+          targetCtx.drawImage(vhsGrainStaticCanvas, (gi * 67) % 120, (gi * 29) % 64, 136, 48, x, bandY, w, bandH);
+          targetCtx.restore();
+        }
+      }
+
+      targetCtx.restore();
+    };
+
+    const drawVintageAlertBody = (targetCtx, x, bodyY, w, bodyH, bigText, seedOffset = 0, glitchBurst = 0) => {
+      const mainPx = Math.max(18, Math.round(bodyH * (bigText.length > 5 ? 0.26 : 0.34)));
       targetCtx.font = `900 ${mainPx}px "Impact", "Arial Black", sans-serif`;
       targetCtx.textAlign = 'center';
       targetCtx.textBaseline = 'middle';
-      targetCtx.fillStyle = '#2a1321';
-      targetCtx.fillText(bigText, cxBody, cyBody + 1, bw - 16);
 
-      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset);
+      const textW = targetCtx.measureText(bigText).width;
+      const bw = Math.min(w * 0.72, Math.max(w * 0.34, textW + mainPx * 0.95));
+      const bh = Math.round(mainPx * 1.48);
+      const cxBody = x + w * 0.5;
+      const cyBody = bodyY + bodyH * 0.5;
+      const bx = cxBody - bw * 0.5;
+      const by = cyBody - bh * 0.5;
+
+      // Double-bordered dark plum frame hugging text cleanly like boot.webm LOADING ERROR
+      targetCtx.strokeStyle = '#240c1a';
+      targetCtx.lineWidth = 2.2;
+      targetCtx.strokeRect(bx, by, bw, bh);
+      targetCtx.lineWidth = 1.1;
+      targetCtx.strokeRect(bx + 3.5, by + 3.5, Math.max(8, bw - 7), Math.max(8, bh - 7));
+
+      targetCtx.fillStyle = '#220b18';
+      targetCtx.fillText(bigText, cxBody, cyBody + 1, Math.max(12, bw - 14));
+
+      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset, glitchBurst);
     };
 
-    const drawVintageCodeBody = (targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, off = 0, seedOffset = 0) => {
+    const drawVintageCodeBody = (targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, off = 0, seedOffset = 0, glitchBurst = 0) => {
       const startLine = Math.floor(scrollLines);
       const fracPx = (scrollLines - startLine) * lineH;
       const padLeft = Math.max(8, Math.round(w * 0.045));
+      const indentLeft = padLeft + Math.max(12, Math.round(w * 0.055));
       const padTop = Math.max(6, Math.round(bodyH * 0.06));
       const errHeaderPx = Math.max(10, Math.round(fontPx * 1.12));
 
-      // Fixed top diagnostic header matching boot.webm background CRT windows
+      // Fixed top diagnostic header & 'Static[' label matching cae19c1e.jpg
       targetCtx.font = `700 ${errHeaderPx}px "Segoe UI", Tahoma, sans-serif`;
       targetCtx.textAlign = 'left';
       targetCtx.textBaseline = 'top';
-      targetCtx.fillStyle = 'rgba(34, 14, 26, 0.92)';
+      targetCtx.fillStyle = '#240d1b';
       targetCtx.fillText('Error loading operating system ...', x + padLeft, bodyY + padTop, w - padLeft * 2);
 
-      const codeTop = bodyY + padTop + errHeaderPx + Math.max(6, Math.round(lineH * 0.45));
-      const rows = Math.ceil((bodyY + bodyH - codeTop) / lineH) + 2;
+      const staticY = bodyY + padTop + errHeaderPx + Math.max(4, Math.round(lineH * 0.28));
       targetCtx.font = `700 ${fontPx}px "Cascadia Code", Consolas, monospace`;
+      targetCtx.fillStyle = 'rgba(36, 13, 27, 0.90)';
+      targetCtx.fillText('Static[', x + padLeft, staticY, w - padLeft * 2);
+
+      const codeTop = staticY + lineH;
+      const rows = Math.ceil((bodyY + bodyH - codeTop) / lineH) + 2;
 
       for (let r = -1; r < rows; r += 1) {
         const idx = ((startLine + r + off) % FAIRY_OS_WINDOW_CODE.length + FAIRY_OS_WINDOW_CODE.length) % FAIRY_OS_WINDOW_CODE.length;
         const ly = codeTop + r * lineH - fracPx;
         if (ly < codeTop - lineH || ly > bodyY + bodyH) continue;
         const txt = FAIRY_OS_WINDOW_CODE[idx];
+        const inDarkSmudge = (ly - bodyY) > bodyH * 0.45;
         const isActive = (r + off) % 4 === 0 || txt.includes('YOUKAI') || txt.includes('404') || txt.includes('ENOMEM');
-        if (isActive) {
-          targetCtx.fillStyle = 'rgba(92, 31, 68, 0.16)';
+        if (inDarkSmudge) {
+          targetCtx.fillStyle = isActive ? 'rgba(198, 178, 190, 0.42)' : 'rgba(28, 10, 20, 0.85)';
+        } else if (isActive) {
+          targetCtx.fillStyle = 'rgba(92, 31, 68, 0.14)';
           targetCtx.fillRect(x + 4, ly - 1, w - 8, lineH);
-          targetCtx.fillStyle = 'rgba(38, 12, 28, 0.94)';
+          targetCtx.fillStyle = 'rgba(36, 12, 26, 0.94)';
         } else {
-          targetCtx.fillStyle = r % 2 === 0 ? 'rgba(54, 24, 42, 0.86)' : 'rgba(70, 36, 56, 0.82)';
+          targetCtx.fillStyle = r % 2 === 0 ? 'rgba(54, 24, 42, 0.84)' : 'rgba(70, 36, 56, 0.78)';
         }
-        targetCtx.fillText(txt, x + padLeft, ly, w - padLeft * 2);
+        targetCtx.fillText(txt, x + indentLeft, ly, w - indentLeft - padLeft);
       }
 
-      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset);
+      drawVintageCrtScanlines(targetCtx, x, bodyY, w, bodyH, seedOffset, glitchBurst);
     };
 
     // Helper rendering vintage smoky plum/grey-lavender retro-CRT code terminals matching boot.webm
@@ -1648,11 +1804,13 @@
       const titleH = Math.max(14, Math.round(h * 0.12));
       const fontPx = Math.max(9, Math.round(winCfg.centerHero ? sh * 0.038 : isDimBg ? sh * 0.026 : sh * 0.032));
       const lineH = Math.round(fontPx * 1.34);
+      const seedOffset = winCfg.off || 0;
 
       targetCtx.save();
-      const glitchSlot = Math.floor(elapsedMs / 360) + (winCfg.off || 0);
+      const glitchSlot = Math.floor(elapsedMs / 360) + seedOffset;
       const glitchWin = (dangerMode || isDimBg) && (glitchSlot % (dangerMode ? 17 : 19) === 0);
-      drawVintageCrtWindowChrome(targetCtx, x, y, w, h, titleH, isDimBg, glitchWin ? 'alert' : 'code');
+      const glitchBurst = glitchWin ? 0.58 : ((Math.floor(elapsedMs / 180) + seedOffset) % 13 === 0 ? 0.38 : 0);
+      drawVintageCrtWindowChrome(targetCtx, x, y, w, h, titleH, isDimBg, glitchWin ? 'alert' : 'code', seedOffset);
 
       targetCtx.beginPath();
       targetCtx.rect(x + 2, y + titleH + 2, Math.max(2, w - 4), Math.max(2, h - titleH - 4));
@@ -1662,9 +1820,9 @@
       const bodyH = Math.max(4, h - titleH);
       if (glitchWin) {
         const labels = ['404', 'UNKNOWN', 'ERROR'];
-        drawVintageAlertBody(targetCtx, x, bodyY, w, bodyH, labels[(winCfg.off + glitchSlot) % labels.length], winCfg.off || 0);
+        drawVintageAlertBody(targetCtx, x, bodyY, w, bodyH, labels[(seedOffset + glitchSlot) % labels.length], seedOffset, glitchBurst);
       } else {
-        drawVintageCodeBody(targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, winCfg.off || 0, winCfg.off || 0);
+        drawVintageCodeBody(targetCtx, x, bodyY, w, bodyH, scrollLines, fontPx, lineH, seedOffset, seedOffset, glitchBurst);
       }
 
       targetCtx.restore();
@@ -1678,6 +1836,10 @@
       const sy = 0.14 + 0.86 * easeOut;
       const cx = win.x + win.w * 0.5;
       const cy = win.y + win.h * 0.5;
+      const seedOffset = (win.off || 0) + Math.floor(win.x * 0.1);
+      const glitchBurst = pu < 0.42
+        ? (1 - pu / 0.42) * 0.75
+        : (Math.sin(elapsedSec * 7.5 + seedOffset) > 0.86 ? 0.55 : 0);
 
       targetCtx.save();
       targetCtx.globalAlpha = Math.max(0, Math.min(1, alpha)) * (0.35 + 0.65 * easeOut);
@@ -1687,7 +1849,7 @@
 
       const isAlert = win.kind === 'alert';
       const titleH = Math.max(16, Math.round(win.h * 0.13));
-      drawVintageCrtWindowChrome(targetCtx, win.x, win.y, win.w, win.h, titleH, false, isAlert ? 'alert' : 'code');
+      drawVintageCrtWindowChrome(targetCtx, win.x, win.y, win.w, win.h, titleH, false, isAlert ? 'alert' : 'code', seedOffset);
 
       targetCtx.beginPath();
       targetCtx.rect(win.x + 2, win.y + titleH + 2, Math.max(2, win.w - 4), Math.max(2, win.h - titleH - 4));
@@ -1695,14 +1857,13 @@
 
       const bodyY = win.y + titleH;
       const bodyH = Math.max(4, win.h - titleH);
-      const seedOffset = (win.off || 0) + Math.floor(win.x * 0.1);
       if (isAlert) {
-        drawVintageAlertBody(targetCtx, win.x, bodyY, win.w, bodyH, win.bigText, seedOffset);
+        drawVintageAlertBody(targetCtx, win.x, bodyY, win.w, bodyH, win.bigText, seedOffset, glitchBurst);
       } else {
         const fontPx = Math.max(9, Math.round(bodyH * 0.082));
         const lineH = Math.round(fontPx * 1.36);
         const scrollLines = elapsedSec * (win.spd || 7.2);
-        drawVintageCodeBody(targetCtx, win.x, bodyY, win.w, bodyH, scrollLines, fontPx, lineH, win.off || 0, seedOffset);
+        drawVintageCodeBody(targetCtx, win.x, bodyY, win.w, bodyH, scrollLines, fontPx, lineH, win.off || 0, seedOffset, glitchBurst);
       }
 
       targetCtx.restore();
@@ -1823,6 +1984,7 @@
 
           sctx.fillStyle = 'rgba(148, 8, 72, 0.28)';
           sctx.fillRect(0, sh * 0.32, sw, sh * 0.36);
+          drawVhsGranularStaticOverlay(sctx, 0, sh * 0.32, sw, sh * 0.36, 0.34, frameBucket);
 
           sctx.fillStyle = 'rgba(5, 0, 3, 0.62)';
           for (let b = 0; b < 4; b += 1) {
