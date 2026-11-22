@@ -124,28 +124,58 @@ function mergeTalkerEntries(entries) {
   const mergedItems = [];
   let accText = '';
   let accTs = '';
+  let accFirstMs = 0;
+  let accLastMs = 0;
 
   for (const item of chrono) {
     const t = String(item?.text || '').trim();
     if (!t) continue;
+    const curMs = item.ts ? Date.parse(item.ts) || 0 : 0;
+    if (accText && curMs > 0 && accLastMs > 0 && Math.abs(curMs - accLastMs) > 12_000) {
+      mergedItems.push({
+        ts: accTs,
+        tsMs: accLastMs || accFirstMs,
+        text: accText.replace(/-\s*$/, '').trim(),
+        complete: true,
+      });
+      accText = '';
+      accTs = '';
+      accFirstMs = 0;
+      accLastMs = 0;
+    }
     if (!accText) {
       accText = t;
       accTs = item.ts || '';
+      accFirstMs = curMs;
+      accLastMs = curMs;
     } else {
       const noSpace = accText.trimEnd().endsWith('-');
       const cleanPrev = accText.replace(/-\s*$/, '').trim();
       accText = `${cleanPrev}${noSpace ? '' : ' '}${t}`.trim();
+      if (curMs > 0) accLastMs = curMs;
     }
     if (END_RE.test(accText) || item.endedByUser) {
       const cleanDone = accText.replace(/-\s*$/, '').trim();
-      mergedItems.push({ ts: accTs || item.ts || '', text: cleanDone, complete: true });
+      mergedItems.push({
+        ts: accTs || item.ts || '',
+        tsMs: accLastMs || accFirstMs || curMs,
+        text: cleanDone,
+        complete: true,
+      });
       accText = '';
       accTs = '';
+      accFirstMs = 0;
+      accLastMs = 0;
     }
   }
 
   if (accText) {
-    mergedItems.push({ ts: accTs, text: accText.replace(/-\s*$/, '').trim(), complete: false });
+    mergedItems.push({
+      ts: accTs,
+      tsMs: accLastMs || accFirstMs,
+      text: accText.replace(/-\s*$/, '').trim(),
+      complete: false,
+    });
   }
   if (!mergedItems.length) {
     return { liveTalkerTime: '', liveTalkerText: '', liveTalkerComplete: false };
@@ -154,12 +184,15 @@ function mergeTalkerEntries(entries) {
   if (mergedItems.length >= 2 && !mergedItems[mergedItems.length - 1].complete && mergedItems[mergedItems.length - 2].complete) {
     const prev = mergedItems[mergedItems.length - 2];
     const last = mergedItems[mergedItems.length - 1];
-    const combined = `${prev.text} ${last.text}`.trim();
-    return {
-      liveTalkerTime: last.ts || prev.ts,
-      liveTalkerText: combined.slice(0, 680),
-      liveTalkerComplete: false,
-    };
+    const closeInTime = prev.tsMs > 0 && last.tsMs > 0 && Math.abs(last.tsMs - prev.tsMs) <= 15_000;
+    if (closeInTime) {
+      const combined = `${prev.text} ${last.text}`.trim();
+      return {
+        liveTalkerTime: last.ts || prev.ts,
+        liveTalkerText: combined.slice(0, 680),
+        liveTalkerComplete: false,
+      };
+    }
   }
   const chosen = mergedItems[mergedItems.length - 1];
   return {
@@ -293,8 +326,13 @@ function updateState(payload) {
       }
       next.recentUserTexts = mergedUsers.slice(-10);
     }
+    const hasTalkerBlock = /<talker_agent_context>/i.test(payload.lastUserInput);
     const incomingTalker = extractTalkerContextEntries(payload.lastUserInput);
-    if (incomingTalker.length > 0) {
+    if (!hasTalkerBlock) {
+      next.liveTalkerText = '';
+      next.liveTalkerTime = '';
+      next.liveTalkerComplete = false;
+    } else if (incomingTalker.length > 0) {
       const mergedList = Array.isArray(prev.recentTalkerEntries) ? [...prev.recentTalkerEntries] : [];
       const seen = new Map();
       mergedList.forEach((it, idx) => {
@@ -310,7 +348,18 @@ function updateState(payload) {
           mergedList.push(item);
         }
       }
-      next.recentTalkerEntries = mergedList.slice(-MAX_RECENT_TALKER);
+      let newestMs = 0;
+      for (const it of mergedList) {
+        const ms = it?.ts ? Date.parse(it.ts) || 0 : 0;
+        if (ms > newestMs) newestMs = ms;
+      }
+      const freshList = newestMs > 0
+        ? mergedList.filter((it) => {
+            const ms = it?.ts ? Date.parse(it.ts) || 0 : 0;
+            return !ms || newestMs - ms <= 90_000;
+          })
+        : mergedList;
+      next.recentTalkerEntries = freshList.slice(-MAX_RECENT_TALKER);
       const talkerSummary = mergeTalkerEntries(next.recentTalkerEntries);
       if (talkerSummary.liveTalkerText) {
         const isNewStamp = talkerSummary.liveTalkerTime && talkerSummary.liveTalkerTime !== prev.liveTalkerTime;

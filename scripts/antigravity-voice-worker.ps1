@@ -1028,11 +1028,45 @@ public static class AntigravityVoiceBridge {
         }
       }
 
+      // Tách từng khối đoạn thoại theo khoảng cách dọc > 26px hoặc xuống dòng lệch lề trái > 28px.
+      var blockJsonParts = new List<string>();
+      var blockItems = new List<string>();
+      var curRowItems = new List<UiaTextItem>();
+      UiaTextItem prevItem = null;
+      double prevRowLeft = 0;
+
+      for (int i = 0; i < keptItems.Count; i++) {
+        var cur = keptItems[i];
+        bool sameRow = prevItem != null && Math.Abs(cur.CenterY - prevItem.CenterY) <= 12.0;
+        if (prevItem != null && !sameRow) {
+          double vGap = cur.Rect.Top - prevItem.Rect.Bottom;
+          double curLeft = cur.Rect.Left;
+          if (vGap > 26.0 || Math.Abs(curLeft - prevRowLeft) > 28.0) {
+            string finishedBlock = Regex.Replace(string.Join(" ", blockItems), @"\s+", " ").Trim();
+            if (!string.IsNullOrEmpty(finishedBlock)) {
+              blockJsonParts.Add("\"" + EscapeJson(finishedBlock) + "\"");
+            }
+            blockItems.Clear();
+          }
+          prevRowLeft = curLeft;
+        } else if (prevItem == null) {
+          prevRowLeft = cur.Rect.Left;
+        }
+        blockItems.Add(cur.Text);
+        prevItem = cur;
+      }
+      if (blockItems.Count > 0) {
+        string lastBlock = Regex.Replace(string.Join(" ", blockItems), @"\s+", " ").Trim();
+        if (!string.IsNullOrEmpty(lastBlock)) {
+          blockJsonParts.Add("\"" + EscapeJson(lastBlock) + "\"");
+        }
+      }
+
       string subtitle = Regex.Replace(string.Join(" ", keptTexts), @"\s+", " ").Trim();
       if (subtitle.Length > 420) subtitle = subtitle.Substring(0, 420);
 
       return "{\"ok\":true,\"voiceOpen\":true,\"timer\":\"" + EscapeJson(timerText) +
-        "\",\"subtitle\":\"" + EscapeJson(subtitle) + "\"}";
+        "\",\"subtitle\":\"" + EscapeJson(subtitle) + "\",\"blocks\":[" + string.Join(",", blockJsonParts) + "]}";
     } catch (Exception ex) {
       return "{\"ok\":false,\"voiceOpen\":false,\"subtitle\":\"\",\"error\":\"" + EscapeJson(ex.Message) + "\"}";
     }
