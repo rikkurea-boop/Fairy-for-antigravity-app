@@ -1082,6 +1082,29 @@
     };
     resizeCanvas();
 
+    // Offscreen 256x256 analog-CRT film grain texture created once to match boot.webm footage texture cleanly at 60fps
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = 256;
+    grainCanvas.height = 256;
+    const grainCtx = grainCanvas.getContext('2d');
+    if (grainCtx) {
+      const img = grainCtx.createImageData(256, 256);
+      const data = img.data;
+      for (let y = 0; y < 256; y += 1) {
+        const scanTint = y % 2 === 0 ? 10 : -8;
+        for (let x = 0; x < 256; x += 1) {
+          const i = (y * 256 + x) * 4;
+          const n = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1);
+          const v = Math.max(0, Math.min(255, Math.round(128 + (n - 0.5) * 90 + scanTint)));
+          data[i] = Math.min(255, v + 18);
+          data[i + 1] = Math.max(0, v - 10);
+          data[i + 2] = Math.min(255, v + 6);
+          data[i + 3] = 255;
+        }
+      }
+      grainCtx.putImageData(img, 0, 0);
+    }
+
     const setHudPct = (pct, titleText) => {
       const clamped = Math.min(100, Math.max(0, pct));
       bootBar.style.width = `${clamped.toFixed(1)}%`;
@@ -1093,75 +1116,75 @@
 
     const SAFE_SEEK_BURST_S = 6.24;
     const T_BAR_CUTOFF_S = 4.34;
-    const HACK_DURATION_MS = 2700;
-    const ORB_DURATION_MS = 4800;
+    const HACK_DURATION_MS = 2450;
+    const ORB_DURATION_MS = 4600;
     const FLARE_DURATION_MS = 260;
 
+    // Code lines visible inside the official ZZZ Youkai hack cutscene & Fairy OS windows
     const HACK_LINES = [
       'struct group_info *groups_alloc(int gidsetsize) {',
+      '  int nblocks;',
+      '  int i;',
       '  nblocks = (gidsetsize + NGROUPS_PER_BLOCK - 1) / NGROUPS_PER_BLOCK;',
+      '  nblocks = nblocks ? : 1;',
       '  group_info = kmalloc(sizeof(*group_info) + nblocks * sizeof(gid_t *), GFP_USER);',
-      '  if (!group_info) return NULL; // ERR_PTR(-ENOMEM)',
-      '  atomic_set(&group_info->usage, 1);',
+      '  if (!group_info)',
+      '    return NULL;',
+      '  group_info->ngroups = gidsetsize;',
       '  group_info->nblocks = nblocks;',
+      '  atomic_set(&group_info->usage, 1);',
       '  for (i = 0; i < nblocks; i++) {',
-      '    gid_t *b = (void *)__get_free_page(GFP_USER);',
-      '    if (!b) goto out_undo_partial_alloc;',
+      '    gid_t *b;',
+      '    b = (void *)__get_free_page(GFP_USER);',
+      '    if (!b)',
+      '      goto out_undo_partial_alloc;',
       '    group_info->blocks[i] = b;',
       '  }',
+      '  return group_info;',
       'out_undo_partial_alloc:',
       '  while (--i >= 0) free_page((unsigned long)group_info->blocks[i]);',
       '  System.out.println("Library(Fairy.library.path)");',
+      '  System.out.println("\\n GetProperty \\n");',
       '  System.loadLibrary("AudioProcessingAgent");',
-      '>> [ERROR] FAULT AT 0x0404 :: UNKNOWN ENTITY OVERRIDE',
-      '>> CRACKING HUB NODE... [NULL_PTR_BYPASS]',
-      '>> INJECTING YOUKAI.OS PAYLOAD -> OVERRIDE_ROOT [0x61F0_A8]',
-      '  static void hijack_hdd_kernel(void *fairy_gate) {',
-      '    *(__u64 *)fairy_gate = YOUKAI_CORE_VECTOR_8;',
+      '  CRACKING HUB NODE... // 0x61F0_A8',
     ];
 
-    const ORB_BG_CODE = [
-      'group_info->nblocks = nblocks;',
-      'indirect_block_pointer = 0x61F0_A8;',
-      'for (i = 0; i < nblocks; i++) {',
-      '  b = (void *)__get_free_page(GFP_USER);',
-      'CRACKING HUB NODE... [OK]',
-      'ACCESS OVERRIDE // 65.8%',
-      'System.err: FAULT AT 0x0404',
-      'free(fairy_firewall);',
-      'System.loadLibrary("AudioProcessingAgent");',
-      'out_undo_partial_alloc:',
+    const CODE_STREAMS = [
+      { xFrac: 0.03, speed: 300, fontMul: 0.022, dir: -1, depth: 0, seed: 2 },
+      { xFrac: 0.19, speed: 440, fontMul: 0.026, dir: -1, depth: 1, seed: 7 },
+      { xFrac: 0.49, speed: 260, fontMul: 0.021, dir: 1, depth: 0, seed: 11 },
+      { xFrac: 0.67, speed: 390, fontMul: 0.025, dir: -1, depth: 1, seed: 19 },
     ];
 
-    const COLUMNS = [
-      { xFrac: 0.025, speed: 340, fontMul: 0.0155, dir: -1, layer: 0, seed: 1 },
-      { xFrac: 0.215, speed: 255, fontMul: 0.0135, dir: 1, layer: 0, seed: 5 },
-      { xFrac: 0.405, speed: 460, fontMul: 0.0185, dir: -1, layer: 1, seed: 9 },
-      { xFrac: 0.625, speed: 300, fontMul: 0.0145, dir: 1, layer: 0, seed: 13 },
-      { xFrac: 0.785, speed: 420, fontMul: 0.0175, dir: -1, layer: 1, seed: 17 },
+    const SMOKE_PUFFS = [
+      { ax: -0.24, ay: -0.1, rx: 0.42, speed: 0.28, dark: true, ph: 0.2 },
+      { ax: 0.26, ay: 0.08, rx: 0.44, speed: -0.22, dark: false, ph: 1.5 },
+      { ax: -0.14, ay: 0.18, rx: 0.36, speed: 0.35, dark: false, ph: 2.9 },
+      { ax: 0.16, ay: -0.18, rx: 0.38, speed: -0.31, dark: true, ph: 4.1 },
+      { ax: 0.0, ay: 0.0, rx: 0.56, speed: 0.16, dark: false, ph: 5.2 },
+      { ax: 0.34, ay: -0.04, rx: 0.32, speed: -0.19, dark: true, ph: 0.8 },
     ];
 
-    const ORB_PARTICLES = Array.from({ length: 36 }, (_, idx) => ({
-      angle: (idx / 36) * Math.PI * 2,
-      speed: 0.65 + (idx % 5) * 0.24,
-      dist: 0.95 + ((idx * 17) % 100) / 100,
-      tilt: (idx % 3 === 0 ? 0.58 : idx % 3 === 1 ? -0.46 : 0.72),
-      size: 1.5 + (idx % 4) * 0.75,
-      phase: idx * 0.73,
+    const BUBBLES = Array.from({ length: 14 }, (_, idx) => ({
+      xSeed: ((idx * 37) % 100) / 100,
+      speed: 0.22 + (idx % 4) * 0.09,
+      size: 0.014 + (idx % 3) * 0.008,
+      ph: idx * 0.9,
     }));
 
     let stage = 'hack-code';
     let stageStartMs = performance.now();
     let prevPctVal = -1;
     let pctChangeMs = stageStartMs;
+    let displayLiquidPct = 0;
+    let waveSplash = 0;
     let lastCodeTick = -1;
     let codeBassPlayed = false;
     let climaxSfxPlayed = false;
     let glitch63Played = false;
-    let glitch88Played = false;
     let videoPreStarted = false;
     let seekIssued = false;
-    const shockwaves = [];
+    const rippleWaves = [];
 
     const startBootVideoWithFallback = (targetTime) => {
       try { videoEl.currentTime = targetTime; } catch {}
@@ -1182,45 +1205,68 @@
       }
     };
 
-    const drawCrtTerminalBackdrop = (vx, vy, vw, vh, t, intensity = 1) => {
-      const topBarH = vh * 0.075;
-      const crtY = vy + topBarH;
-      const crtH = vh - topBarH * 2;
-
-      const bg = ctx.createRadialGradient(vx + vw * 0.5, vy + vh * 0.5, vh * 0.05, vx + vw * 0.5, vy + vh * 0.5, vw * 0.76);
-      bg.addColorStop(0, intensity > 1.1 ? '#4a0826' : '#37071e');
-      bg.addColorStop(0.55, '#19030f');
-      bg.addColorStop(1, '#070105');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, cw, ch);
-
-      // Horizontal CRT frame border glow lines matching ZZZ cutscene framing
-      ctx.fillStyle = 'rgba(255, 198, 232, 0.68)';
-      ctx.fillRect(vx + vw * 0.032, crtY, vw * 0.936, Math.max(1.5, vh * 0.0022));
-      ctx.fillRect(vx + vw * 0.032, crtY + crtH, vw * 0.936, Math.max(1.5, vh * 0.0022));
-
-      // Scrolling red/pink hack code traces on flanking monitors
-      ctx.save();
-      ctx.font = `600 ${Math.max(10, Math.round(vh * 0.017))}px "Cascadia Code", Consolas, monospace`;
-      ctx.textAlign = 'left';
-      const stepY = Math.round(vh * 0.028);
-      for (let i = 0; i < ORB_BG_CODE.length; i += 1) {
-        const yOff = crtY + vh * 0.1 + ((i * stepY + t * 92) % (crtH * 0.78));
-        ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 76, 128, 0.32)' : 'rgba(255, 162, 214, 0.22)';
-        ctx.fillText(ORB_BG_CODE[i], vx + vw * 0.055, yOff);
-        ctx.fillText(ORB_BG_CODE[(i + 4) % ORB_BG_CODE.length], vx + vw * 0.72, yOff);
-      }
-      ctx.restore();
-
-      // Fine CRT horizontal scanlines
-      ctx.fillStyle = 'rgba(255, 120, 196, 0.06)';
-      const step = Math.max(3, Math.round(vh / 210));
-      for (let y = vy; y < vy + vh; y += step) {
-        ctx.fillRect(vx, y, vw, 1);
+    // Draws 2.39:1 cinema letterbox matte matching boot.webm (0..13.2% and 86.8..100%)
+    const drawLetterboxBars = (vx, vy, vw, vh) => {
+      const barH = vh * 0.132;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, cw, vy + barH);
+      ctx.fillRect(0, vy + vh - barH, cw, ch - (vy + vh - barH));
+      if (vx > 0) {
+        ctx.fillRect(0, 0, vx, ch);
+        ctx.fillRect(vx + vw, 0, cw - (vx + vw), ch);
       }
     };
 
-    const drawConcaveStarCrown = (cx, cy, rOuter, rMid, rotRad, isGrey, strokeColor, fillColor) => {
+    // Unifies Canvas artwork with boot.webm film grain, fine CRT scanlines, horizontal halation, & deep plum vignette
+    const applyCrtFilmFinish = (fx, fy, fw, fh, nowMs, overexposure = 0) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(fx, fy, fw, fh);
+      ctx.clip();
+
+      // Deep plum-black CRT corner vignette matching audit_fairy_recolored.jpg
+      const vig = ctx.createRadialGradient(
+        fx + fw * 0.5,
+        fy + fh * 0.5,
+        fh * 0.28,
+        fx + fw * 0.5,
+        fy + fh * 0.5,
+        fw * 0.68
+      );
+      vig.addColorStop(0, 'transparent');
+      vig.addColorStop(0.68, 'rgba(10, 2, 7, 0.28)');
+      vig.addColorStop(1, 'rgba(4, 1, 3, 0.78)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(fx, fy, fw, fh);
+
+      // Tiled 256x256 analog film grain jittered each frame
+      if (grainCanvas) {
+        const jx = Math.floor((Math.sin(nowMs * 0.09) * 0.5 + 0.5) * 64);
+        const jy = Math.floor((Math.cos(nowMs * 0.13) * 0.5 + 0.5) * 64);
+        ctx.globalAlpha = 0.085 + overexposure * 0.12;
+        for (let gy = fy - jy; gy < fy + fh; gy += 256) {
+          for (let gx = fx - jx; gx < fx + fw; gx += 256) {
+            ctx.drawImage(grainCanvas, gx, gy);
+          }
+        }
+      }
+
+      // Fine dense horizontal CRT scanlines (2.5px-3px pitch matching Fairy footage)
+      ctx.globalAlpha = 1;
+      const pitch = Math.max(2, Math.round(fh / 225));
+      ctx.fillStyle = `rgba(10, 2, 7, ${(0.22 - overexposure * 0.08).toFixed(2)})`;
+      for (let y = fy; y < fy + fh; y += pitch) {
+        ctx.fillRect(fx, y, fw, 1);
+      }
+      ctx.fillStyle = `rgba(255, 212, 236, ${(0.025 + overexposure * 0.06).toFixed(3)})`;
+      for (let y = fy + 1; y < fy + fh; y += pitch * 2) {
+        ctx.fillRect(fx, y, fw, 1);
+      }
+
+      ctx.restore();
+    };
+
+    const drawConcaveStarCrown = (cx, cy, rOuter, rMid, rotRad, strokeColor, fillColor) => {
       ctx.save();
       ctx.beginPath();
       for (let k = 0; k < 8; k += 1) {
@@ -1243,14 +1289,14 @@
       }
       if (strokeColor) {
         ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = Math.max(1.8, rOuter * 0.018);
+        ctx.lineWidth = Math.max(2, rOuter * 0.02);
         ctx.lineJoin = 'round';
         ctx.stroke();
       }
       ctx.restore();
     };
 
-    const drawHackCodeStage = (elapsedMs) => {
+    const drawHackCodeStage = (elapsedMs, nowMs, vx, cyTop, vw, cH, vy, vh) => {
       const u = Math.min(1, elapsedMs / HACK_DURATION_MS);
       const tSec = elapsedMs * 0.001;
 
@@ -1258,71 +1304,87 @@
         codeBassPlayed = true;
         playYoukaiBootTone('code', 0);
       }
-      const tickBucket = Math.floor(elapsedMs / 85);
+      const tickBucket = Math.floor(elapsedMs / 95);
       if (tickBucket !== lastCodeTick) {
         lastCodeTick = tickBucket;
         playYoukaiBootTone('code', tickBucket);
       }
 
-      // Full-screen crimson-obsidian CRT terminal void
-      const bg = ctx.createRadialGradient(cw * 0.5, ch * 0.5, ch * 0.06, cw * 0.5, ch * 0.5, cw * 0.78);
-      bg.addColorStop(0, '#360417');
-      bg.addColorStop(0.55, '#19020b');
-      bg.addColorStop(1, '#070003');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, cw, ch);
-
-      // Subtle ZZZ multi-CRT monitor grid framing in the background
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 42, 98, 0.16)';
-      ctx.lineWidth = Math.max(1, ch * 0.002);
-      const cols = 4;
-      const rows = 3;
-      const pad = cw * 0.025;
-      const cellW = (cw - pad * (cols + 1)) / cols;
-      const cellH = (ch - pad * (rows + 1)) / rows;
-      for (let r = 0; r < rows; r += 1) {
-        for (let c = 0; c < cols; c += 1) {
-          const rx = pad + c * (cellW + pad);
-          const ry = pad + r * (cellH + pad);
-          ctx.strokeRect(rx, ry, cellW, cellH);
-        }
-      }
-      ctx.restore();
+      ctx.beginPath();
+      ctx.rect(vx, cyTop, vw, cH);
+      ctx.clip();
 
-      // Dense scrolling vertical crimson/pink kernel + Java hack streams (2 depth layers)
+      // Identical smoky plum CRT background palette as recolored Fairy boot frames (#14060f -> #290c1e)
+      const bg = ctx.createRadialGradient(
+        vx + vw * 0.5,
+        cyTop + cH * 0.5,
+        cH * 0.08,
+        vx + vw * 0.5,
+        cyTop + cH * 0.5,
+        vw * 0.65
+      );
+      bg.addColorStop(0, '#2b0d20');
+      bg.addColorStop(0.55, '#190713');
+      bg.addColorStop(1, '#0d030a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(vx, cyTop, vw, cH);
+
+      // Soft warm pink-magenta center CRT glow mirroring boot.webm center radial spot
+      const centerGlow = ctx.createRadialGradient(
+        vx + vw * 0.48,
+        cyTop + cH * 0.48,
+        cH * 0.02,
+        vx + vw * 0.48,
+        cyTop + cH * 0.48,
+        vw * 0.28
+      );
+      centerGlow.addColorStop(0, 'rgba(184, 58, 126, 0.22)');
+      centerGlow.addColorStop(1, 'transparent');
+      ctx.fillStyle = centerGlow;
+      ctx.fillRect(vx, cyTop, vw, cH);
+
+      // Dense crimson-pink Linux kernel & Fairy hijacking code blocks matching Frame 11.45s
       for (let pass = 0; pass < 2; pass += 1) {
-        for (let ci = 0; ci < COLUMNS.length; ci += 1) {
-          const col = COLUMNS[ci];
-          if (col.layer !== pass) continue;
-          const fontPx = Math.max(11, Math.round(ch * col.fontMul));
-          const lineH = Math.round(fontPx * 1.44);
+        for (let ci = 0; ci < CODE_STREAMS.length; ci += 1) {
+          const st = CODE_STREAMS[ci];
+          if (st.depth !== pass) continue;
+          const fontPx = Math.max(11, Math.round(cH * st.fontMul));
+          const lineH = Math.round(fontPx * 1.46);
+          const xBase = vx + st.xFrac * vw + (u > 0.88 ? (Math.random() - 0.5) * 10 : 0);
+          const scrollPx = tSec * st.speed * (0.95 + u * 0.45);
+          const count = Math.ceil(cH / lineH) + 3;
+          const startIdx = Math.floor(scrollPx / lineH);
+          const offsetPx = scrollPx % lineH;
+
           ctx.save();
           ctx.font = `${pass === 1 ? 700 : 600} ${fontPx}px "Cascadia Code", Consolas, monospace`;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
-          const xBase = col.xFrac * cw + (u > 0.85 ? (Math.random() - 0.5) * 14 : 0);
-          const scrollPx = tSec * col.speed * (1 + u * 0.55);
-          const count = Math.ceil(ch / lineH) + 3;
-          const startIdx = Math.floor(scrollPx / lineH);
-          const offsetPx = scrollPx % lineH;
 
           for (let j = -1; j < count; j += 1) {
-            const lineIdx = ((startIdx + j) * (col.dir < 0 ? 1 : -1) + col.seed * 7 + 10000) % HACK_LINES.length;
+            const lineIdx = ((startIdx + j) * (st.dir < 0 ? 1 : -1) + st.seed * 7 + 10000) % HACK_LINES.length;
             const txt = HACK_LINES[lineIdx];
-            const y = col.dir < 0 ? j * lineH - offsetPx : ch - (j * lineH - offsetPx) - lineH;
-            if (y < -lineH || y > ch) continue;
+            const y = cyTop + (st.dir < 0 ? j * lineH - offsetPx : cH - (j * lineH - offsetPx) - lineH);
+            if (y < cyTop - lineH || y > cyTop + cH) continue;
 
-            const isHot = ((startIdx + j + col.seed) % 9) === 0;
-            const isAlert = txt.includes('ERROR') || txt.includes('NULL') || txt.includes('CRACKING') || txt.includes('OVERRIDE');
-            if (isHot) {
-              ctx.fillStyle = 'rgba(255, 28, 86, 0.24)';
-              ctx.fillRect(xBase - 6, y - 1, cw * 0.42, lineH);
-              ctx.fillStyle = '#ffe2ee';
-            } else if (isAlert) {
-              ctx.fillStyle = pass === 1 ? 'rgba(255, 72, 134, 0.96)' : 'rgba(255, 42, 98, 0.72)';
+            const isBurntWhite = ((startIdx + j + st.seed) % 7) === 0;
+            const isActiveBlock = txt.includes('kmalloc') || txt.includes('nblocks') || txt.includes('Library') || txt.includes('out_undo');
+
+            if (isBurntWhite && pass === 1) {
+              // White-pink phosphor halation bar + bright burnt line like ZZZ TV screen code
+              ctx.fillStyle = 'rgba(220, 48, 118, 0.16)';
+              ctx.fillRect(xBase - 8, y - 1, vw * 0.44, lineH);
+              ctx.shadowColor = 'rgba(255, 62, 138, 0.85)';
+              ctx.shadowBlur = 10;
+              ctx.fillStyle = '#fce6f1';
+            } else if (isActiveBlock) {
+              ctx.shadowBlur = pass === 1 ? 6 : 0;
+              ctx.shadowColor = 'rgba(232, 42, 108, 0.6)';
+              ctx.fillStyle = pass === 1 ? 'rgba(255, 110, 166, 0.92)' : 'rgba(218, 42, 104, 0.48)';
             } else {
-              ctx.fillStyle = pass === 1 ? 'rgba(255, 44, 102, 0.88)' : 'rgba(218, 22, 74, 0.46)';
+              ctx.shadowBlur = 0;
+              ctx.fillStyle = pass === 1 ? 'rgba(235, 58, 128, 0.72)' : 'rgba(184, 34, 92, 0.36)';
             }
             ctx.fillText(txt, xBase, y);
           }
@@ -1330,556 +1392,567 @@
         }
       }
 
-      // Flashing crimson alert boxes matching ZZZ monitor alerts ("404", "UNKNOWN", "BREACH")
-      const boxCycle = Math.floor(elapsedMs / 210);
-      const alertLabels = ['404', 'UNKNOWN', 'OVERRIDE // 0x61F0', 'KERNEL BREACH', 'ERROR :: H.D.D'];
-      for (let b = 0; b < 3; b += 1) {
-        const seed = (boxCycle + b * 37) % 100;
-        if (seed < 72) {
-          const bw = cw * (0.14 + ((seed % 7) * 0.02));
-          const bh = ch * (0.08 + ((seed % 5) * 0.015));
-          const bx = ((seed * 73 + b * 290) % 72) * 0.01 * cw + cw * 0.05;
-          const by = ((seed * 41 + b * 170) % 68) * 0.01 * ch + ch * 0.1;
-          const label = alertLabels[(boxCycle + b) % alertLabels.length];
+      // Visual bridge (1550ms..2200ms): subtle translucent OS-style windows scrolling red code, echoing Fairy's windows at 2.2s
+      if (elapsedMs >= 1550 && elapsedMs < 2280) {
+        const wu = Math.min(1, (elapsedMs - 1550) / 360);
+        const winConfigs = [
+          { x: 0.11, y: 0.18, w: 0.36, h: 0.34, delay: 0.0 },
+          { x: 0.48, y: 0.24, w: 0.4, h: 0.38, delay: 0.22 },
+          { x: 0.27, y: 0.46, w: 0.42, h: 0.34, delay: 0.45 },
+        ];
+        for (let wi = 0; wi < winConfigs.length; wi += 1) {
+          const wc = winConfigs[wi];
+          const localA = Math.max(0, Math.min(1, (wu - wc.delay) * 2.4)) * (elapsedMs > 2100 ? (2280 - elapsedMs) / 180 : 1);
+          if (localA <= 0.02) continue;
+          const wx = vx + vw * wc.x;
+          const wy = cyTop + cH * wc.y;
+          const ww = vw * wc.w;
+          const wh = cH * wc.h;
+          const titleH = Math.max(14, cH * 0.045);
+
           ctx.save();
-          ctx.fillStyle = 'rgba(54, 4, 22, 0.86)';
-          ctx.fillRect(bx, by, bw, bh);
-          ctx.strokeStyle = 'rgba(255, 48, 106, 0.92)';
-          ctx.lineWidth = Math.max(1.8, ch * 0.0028);
-          ctx.strokeRect(bx, by, bw, bh);
-          ctx.fillStyle = '#ff6a98';
-          ctx.shadowColor = '#ff1754';
-          ctx.shadowBlur = 12;
-          ctx.font = `900 ${Math.round(bh * 0.42)}px "Cascadia Code", "Bahnschrift", monospace`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, bx + bw * 0.5, by + bh * 0.52);
+          ctx.globalAlpha = localA * 0.88;
+          ctx.fillStyle = 'rgba(24, 6, 16, 0.84)';
+          ctx.fillRect(wx, wy, ww, wh);
+          ctx.fillStyle = 'rgba(248, 224, 238, 0.24)';
+          ctx.fillRect(wx, wy, ww, titleH);
+          ctx.strokeStyle = 'rgba(245, 206, 228, 0.65)';
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(wx, wy, ww, wh);
+          // 3 tiny classic OS window dots matching boot.webm error windows
+          for (let d = 0; d < 3; d += 1) {
+            ctx.fillStyle = 'rgba(255, 226, 242, 0.85)';
+            ctx.beginPath();
+            ctx.arc(wx + ww - (12 + d * 10), wy + titleH * 0.5, 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.beginPath();
+          ctx.rect(wx + 8, wy + titleH + 4, ww - 16, wh - titleH - 8);
+          ctx.clip();
+          ctx.font = `600 ${Math.max(10, Math.round(cH * 0.021))}px "Cascadia Code", Consolas, monospace`;
+          ctx.fillStyle = 'rgba(255, 134, 186, 0.88)';
+          for (let li = 0; li < 6; li += 1) {
+            ctx.fillText(HACK_LINES[(li + wi * 5 + Math.floor(tSec * 14)) % HACK_LINES.length], wx + 10, wy + titleH + 8 + li * Math.round(cH * 0.036));
+          }
           ctx.restore();
         }
       }
 
-      // Central terminal intrusion header box pulsing in the center
-      const pulse = 0.82 + 0.18 * Math.sin(elapsedMs * 0.018);
-      const boxW = Math.min(cw * 0.52, ch * 0.88);
-      const boxH = ch * 0.145;
-      const boxX = (cw - boxW) * 0.5;
-      const boxY = (ch - boxH) * 0.49;
-      ctx.save();
-      ctx.fillStyle = 'rgba(18, 2, 10, 0.88)';
-      ctx.fillRect(boxX, boxY, boxW, boxH);
-      ctx.strokeStyle = `rgba(255, 58, 122, ${(0.88 * pulse).toFixed(2)})`;
-      ctx.lineWidth = Math.max(2, ch * 0.0035);
-      ctx.strokeRect(boxX, boxY, boxW, boxH);
-      ctx.fillStyle = '#ff467e';
-      ctx.fillRect(boxX, boxY, boxW, Math.max(3, ch * 0.006));
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.shadowColor = '#ff1a5c';
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = '#fff0f6';
-      ctx.font = `900 ${Math.round(boxH * 0.34)}px "Cascadia Code", Consolas, monospace`;
-      ctx.fillText('>> YOUKAI.OS // INTRUSION PROTOCOL', cw * 0.5, boxY + boxH * 0.4);
-      ctx.fillStyle = '#ff72a6';
-      ctx.font = `700 ${Math.round(boxH * 0.2)}px "Cascadia Code", Consolas, monospace`;
-      ctx.fillText(`INJECTING OVERRIDE PAYLOAD  ${Math.min(99, Math.round(u * 100)).toString().padStart(2, '0')}%`, cw * 0.5, boxY + boxH * 0.74);
-      ctx.restore();
-
-      // Sweeping vertical CRT scan beam + scanlines
-      const scanY = (tSec * ch * 0.95) % ch;
-      const beam = ctx.createLinearGradient(0, scanY - 36, 0, scanY + 36);
-      beam.addColorStop(0, 'transparent');
-      beam.addColorStop(0.5, 'rgba(255, 62, 128, 0.22)');
-      beam.addColorStop(1, 'transparent');
-      ctx.fillStyle = beam;
-      ctx.fillRect(0, scanY - 36, cw, 72);
-
-      ctx.fillStyle = 'rgba(255, 48, 108, 0.065)';
-      const step = Math.max(3, Math.round(ch / 220));
-      for (let y = 0; y < ch; y += step) ctx.fillRect(0, y, cw, 1);
-
-      // End-of-stage crimson-white glitch slice tear leading smoothly into video frame 0.0s
-      if (elapsedMs >= HACK_DURATION_MS - 260) {
-        const gu = (elapsedMs - (HACK_DURATION_MS - 260)) / 260;
-        for (let s = 0; s < 10; s += 1) {
-          const sy = ((s * 97 + tickBucket * 53) % 100) * 0.01 * ch;
-          const sh = ch * (0.018 + (s % 3) * 0.014);
-          ctx.fillStyle = s % 2 === 0 ? `rgba(255, 58, 126, ${(0.55 + gu * 0.4).toFixed(2)})` : `rgba(255, 224, 240, ${(0.35 + gu * 0.45).toFixed(2)})`;
-          ctx.fillRect(0, sy, cw, sh);
+      // Transition dissolve (2200ms..2450ms): horizontal CRT static tear fading into video frame 0.00s smoky plum void
+      if (elapsedMs >= HACK_DURATION_MS - 250) {
+        const tu = (elapsedMs - (HACK_DURATION_MS - 250)) / 250;
+        for (let s = 0; s < 8; s += 1) {
+          const sy = cyTop + ((s * 89 + tickBucket * 43) % 100) * 0.01 * cH;
+          ctx.fillStyle = s % 2 === 0
+            ? `rgba(248, 210, 232, ${(0.22 * (1 - tu)).toFixed(2)})`
+            : `rgba(184, 58, 126, ${(0.32 * (1 - tu)).toFixed(2)})`;
+          ctx.fillRect(vx, sy, vw, cH * 0.022);
         }
-        ctx.fillStyle = `rgba(14, 2, 10, ${(gu * 0.75).toFixed(2)})`;
-        ctx.fillRect(0, 0, cw, ch);
+        ctx.fillStyle = `rgba(14, 4, 10, ${Math.min(1, tu * 0.94).toFixed(2)})`;
+        ctx.fillRect(vx, cyTop, vw, cH);
       }
 
+      ctx.restore();
+      applyCrtFilmFinish(vx, cyTop, vw, cH, nowMs, 0);
+      drawLetterboxBars(vx, vy, vw, vh);
       setHudPct(u * 16, 'YOUKAI.OS // XÂM NHẬP LÕI H.D.D');
     };
 
-    const drawComplexYoukaiSphere = (cx, cy, radius, pctVal, modeFlags) => {
+    // Draws ZZZ in-game 10-spike hollow rotating double ring bezel (Frame 13.65s & 14.15s)
+    const drawInGameSpikedBezel = (cx, cy, r, rotRad, isGreyGlitch) => {
+      const spikeCount = 10;
+      const outerRingR = r * 1.075;
+      const innerRingR = r * 0.945;
+
+      ctx.save();
+      ctx.shadowColor = isGreyGlitch ? 'rgba(232, 240, 255, 0.8)' : 'rgba(222, 46, 134, 0.88)';
+      ctx.shadowBlur = 18;
+
+      // Dark translucent double-bezel trench separating center sphere and outer edge
+      ctx.strokeStyle = isGreyGlitch ? 'rgba(84, 94, 110, 0.72)' : 'rgba(90, 18, 59, 0.78)';
+      ctx.lineWidth = (outerRingR - innerRingR) * 0.9;
+      ctx.beginPath();
+      ctx.arc(cx, cy, (outerRingR + innerRingR) * 0.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner bright bevel hairline
+      ctx.strokeStyle = isGreyGlitch ? 'rgba(245, 250, 255, 0.85)' : 'rgba(255, 140, 207, 0.86)';
+      ctx.lineWidth = Math.max(1.5, r * 0.015);
+      ctx.beginPath();
+      ctx.arc(cx, cy, innerRingR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Outer 10-spike slender rotating rim
+      ctx.beginPath();
+      for (let i = 0; i < spikeCount; i += 1) {
+        const aBase = rotRad + (i * Math.PI * 2) / spikeCount;
+        const aMid = rotRad + ((i + 0.5) * Math.PI * 2) / spikeCount;
+        const aNext = rotRad + ((i + 1) * Math.PI * 2) / spikeCount;
+        const tipR = outerRingR * (i % 2 === 0 ? 1.19 : 1.14);
+        const hw = 0.052;
+        if (i === 0) {
+          ctx.moveTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
+        } else {
+          ctx.lineTo(cx + Math.cos(aBase - hw) * outerRingR, cy + Math.sin(aBase - hw) * outerRingR);
+        }
+        ctx.lineTo(cx + Math.cos(aBase) * tipR, cy + Math.sin(aBase) * tipR);
+        ctx.lineTo(cx + Math.cos(aBase + hw) * outerRingR, cy + Math.sin(aBase + hw) * outerRingR);
+        ctx.arc(cx, cy, outerRingR, aBase + hw, aNext - hw);
+        void aMid;
+      }
+      ctx.closePath();
+      ctx.fillStyle = isGreyGlitch ? 'rgba(182, 194, 212, 0.22)' : 'rgba(255, 76, 168, 0.18)';
+      ctx.fill();
+      ctx.strokeStyle = isGreyGlitch ? 'rgba(240, 246, 255, 0.92)' : 'rgba(255, 132, 202, 0.92)';
+      ctx.lineWidth = Math.max(1.8, r * 0.018);
+      ctx.lineJoin = 'miter';
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // Authentic ZZZ glass-and-rising-liquid-wave percentage orb (Frames 13.65s, 14.15s, 14.78s)
+    const drawLiquidWaveOrb = (cx, cy, radius, pctVal, liquidPct, flags) => {
       const {
         isGreyGlitch = false,
-        isRedGlitch = false,
         rotSec = 0,
-        subLabel = '',
         punch = 0,
+        splash = 0,
         opacity = 1,
-        drawHUDRings = true,
-      } = modeFlags || {};
+        overexposure = 0,
+        subLabel = '',
+        simpleMini = false,
+      } = flags || {};
 
-      const displayR = radius * (1 + punch * 0.045);
-      const jitterX = (isGreyGlitch || isRedGlitch) ? (Math.random() - 0.5) * displayR * 0.09 : 0;
-      const jitterY = (isGreyGlitch || isRedGlitch) ? (Math.random() - 0.5) * displayR * 0.05 : 0;
+      const r = radius * (1 + punch * 0.025);
+      const jx = isGreyGlitch ? (Math.random() - 0.5) * r * 0.07 : 0;
+      const jy = isGreyGlitch ? (Math.random() - 0.5) * r * 0.04 : 0;
 
       ctx.save();
       ctx.globalAlpha = opacity;
-      ctx.translate(jitterX, jitterY);
+      ctx.translate(jx, jy);
 
-      // Layer 1: Volumetric god-ray beams rotating behind the sphere
-      if (drawHUDRings) {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(rotSec * 0.32);
-        const rayCount = 12;
-        for (let i = 0; i < rayCount; i += 1) {
-          const a = (i / rayCount) * Math.PI * 2;
-          const spread = 0.08 + (i % 2) * 0.05;
-          const rayGrad = ctx.createRadialGradient(0, 0, displayR * 0.65, 0, 0, displayR * 2.5);
-          rayGrad.addColorStop(0, isGreyGlitch ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 58, 152, 0.26)');
-          rayGrad.addColorStop(1, 'transparent');
-          ctx.fillStyle = rayGrad;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a - spread) * displayR * 2.5, Math.sin(a - spread) * displayR * 2.5);
-          ctx.lineTo(Math.cos(a + spread) * displayR * 2.5, Math.sin(a + spread) * displayR * 2.5);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Layer 2: Multi-stop magenta/crimson radial bloom
-      const bloom = ctx.createRadialGradient(cx, cy, displayR * 0.18, cx, cy, displayR * 2.4);
+      // 1. Soft atmospheric magenta-plum outer bloom (no sharp sci-fi spokes)
+      const bloomR = r * (2.35 + overexposure * 0.7);
+      const bloom = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, bloomR);
       if (isGreyGlitch) {
-        bloom.addColorStop(0, 'rgba(250, 252, 255, 0.94)');
-        bloom.addColorStop(0.45, 'rgba(182, 198, 224, 0.48)');
+        bloom.addColorStop(0, 'rgba(246, 250, 255, 0.88)');
+        bloom.addColorStop(0.45, 'rgba(176, 192, 216, 0.4)');
         bloom.addColorStop(1, 'transparent');
       } else {
-        bloom.addColorStop(0, 'rgba(255, 132, 204, 0.96)');
-        bloom.addColorStop(0.36, 'rgba(255, 38, 138, 0.72)');
-        bloom.addColorStop(0.72, 'rgba(148, 12, 82, 0.28)');
+        bloom.addColorStop(0, `rgba(255, 96, 178, ${(0.88 + overexposure * 0.12).toFixed(2)})`);
+        bloom.addColorStop(0.38, 'rgba(208, 34, 122, 0.58)');
+        bloom.addColorStop(0.74, 'rgba(116, 14, 68, 0.22)');
         bloom.addColorStop(1, 'transparent');
       }
       ctx.fillStyle = bloom;
       ctx.beginPath();
-      ctx.arc(cx, cy, displayR * 2.4, 0, Math.PI * 2);
+      ctx.arc(cx, cy, bloomR, 0, Math.PI * 2);
       ctx.fill();
 
-      // Layer 3: Expanding shockwave rings triggered when percentage advances
-      if (drawHUDRings) {
-        for (let si = shockwaves.length - 1; si >= 0; si -= 1) {
-          const sw = shockwaves[si];
-          const age = (performance.now() - sw.bornMs) / 680;
+      // Horizontal anamorphic phosphor flare behind the orb matching Boot video style
+      if (!simpleMini) {
+        const flareW = r * (3.2 + overexposure * 1.4);
+        const flareH = r * (0.28 + overexposure * 0.25);
+        const hFlare = ctx.createRadialGradient(cx, cy, 1, cx, cy, flareW * 0.5);
+        hFlare.addColorStop(0, isGreyGlitch ? 'rgba(255,255,255,0.42)' : `rgba(255, 134, 204, ${(0.3 + overexposure * 0.35).toFixed(2)})`);
+        hFlare.addColorStop(1, 'transparent');
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, flareH / flareW);
+        ctx.fillStyle = hFlare;
+        ctx.beginPath();
+        ctx.arc(0, 0, flareW * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 2. Soft expanding shockwave ripples emitted on number ticks
+      if (!simpleMini) {
+        for (let si = rippleWaves.length - 1; si >= 0; si -= 1) {
+          const rw = rippleWaves[si];
+          const age = (performance.now() - rw.bornMs) / 760;
           if (age >= 1) {
-            shockwaves.splice(si, 1);
+            rippleWaves.splice(si, 1);
             continue;
           }
-          const swR = displayR * (1.02 + age * 1.15);
           ctx.save();
-          ctx.strokeStyle = sw.glitch
-            ? `rgba(255, 255, 255, ${((1 - age) * 0.75).toFixed(2)})`
-            : `rgba(255, 118, 194, ${((1 - age) * 0.65).toFixed(2)})`;
-          ctx.lineWidth = Math.max(1.5, displayR * 0.025 * (1 - age));
+          ctx.strokeStyle = isGreyGlitch
+            ? `rgba(255, 255, 255, ${((1 - age) * 0.45).toFixed(2)})`
+            : `rgba(255, 126, 198, ${((1 - age) * 0.38).toFixed(2)})`;
+          ctx.lineWidth = Math.max(1.5, r * 0.03 * (1 - age));
           ctx.beginPath();
-          ctx.arc(cx, cy, swR, 0, Math.PI * 2);
+          ctx.arc(cx, cy, r * (1.06 + age * 0.95), 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
       }
 
-      // Layer 4: Outer segmented 48-tick HUD ring + counter-rotating progress arc & brackets
-      if (drawHUDRings) {
-        ctx.save();
-        const tickRingR = displayR * 1.48;
-        const activeTicks = Math.round((pctVal / 100) * 48);
-        for (let k = 0; k < 48; k += 1) {
-          const a = -Math.PI / 2 + (k / 48) * Math.PI * 2 + rotSec * 0.14;
-          const isLit = k <= activeTicks;
-          const rIn = tickRingR * (k % 6 === 0 ? 0.93 : 0.96);
-          const rOut = tickRingR * (k % 6 === 0 ? 1.04 : 1.01);
-          ctx.strokeStyle = isLit
-            ? (isGreyGlitch ? 'rgba(240, 248, 255, 0.92)' : 'rgba(255, 138, 206, 0.92)')
-            : 'rgba(255, 84, 166, 0.22)';
-          ctx.lineWidth = k % 6 === 0 ? Math.max(2, displayR * 0.018) : Math.max(1, displayR * 0.01);
-          ctx.beginPath();
-          ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
-          ctx.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
-          ctx.stroke();
-        }
+      // 3. Rotating 10-spike slender hollow bezel around the glass sphere
+      drawInGameSpikedBezel(cx, cy, r, rotSec * 0.35, isGreyGlitch);
 
-        // Smooth neon progress arc (-90 deg -> full circle by 100%)
-        const arcR = displayR * 1.33;
-        ctx.strokeStyle = 'rgba(255, 86, 174, 0.22)';
-        ctx.lineWidth = Math.max(2, displayR * 0.024);
-        ctx.beginPath();
-        ctx.arc(cx, cy, arcR, 0, Math.PI * 2);
-        ctx.stroke();
-
-        ctx.strokeStyle = isGreyGlitch ? '#ffffff' : '#ff7ac4';
-        ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff2a92';
-        ctx.shadowBlur = 16;
-        ctx.beginPath();
-        ctx.arc(cx, cy, arcR, -Math.PI / 2, -Math.PI / 2 + (Math.max(2, pctVal) / 100) * Math.PI * 2);
-        ctx.stroke();
-
-        // Counter-rotating dashed orbital arcs
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = 'rgba(255, 186, 228, 0.55)';
-        ctx.lineWidth = Math.max(1.2, displayR * 0.012);
-        for (let b = 0; b < 4; b += 1) {
-          const baseA = -rotSec * 0.55 + (b * Math.PI) / 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, displayR * 1.6, baseA - 0.16, baseA + 0.16);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-
-      // Layer 5: 3D orbital plasma particles drawn into the core
-      if (drawHUDRings) {
-        const pull = 0.72 + 0.28 * Math.sin(rotSec * 2.2);
-        for (let i = 0; i < ORB_PARTICLES.length; i += 1) {
-          const p = ORB_PARTICLES[i];
-          const a = p.angle + rotSec * p.speed;
-          const orbR = displayR * (1.05 + p.dist * 0.68) * pull;
-          const px = cx + Math.cos(a) * orbR;
-          const py = cy + Math.sin(a) * orbR * Math.cos(p.tilt) + Math.sin(a * 2 + p.phase) * displayR * 0.12;
-          const alpha = 0.35 + 0.5 * (0.5 + 0.5 * Math.sin(rotSec * 4 + p.phase));
-          ctx.fillStyle = i % 4 === 0
-            ? `rgba(255, 240, 250, ${alpha.toFixed(2)})`
-            : `rgba(255, 92, 176, ${alpha.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(px, py, Math.max(1.2, p.size * (displayR / 150)), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // Layer 6: ZZZ Concave 8-cusped Youkai Crown (replaces simple triangles!)
-      const crownPulse = 1 + Math.sin(rotSec * 6.5) * 0.032 + punch * 0.04;
+      // 4. Inner glass vessel + two-layer rising liquid energy wave driven by percentage
+      const innerR = r * 0.91;
       ctx.save();
-      ctx.shadowColor = isGreyGlitch ? '#e8f1ff' : '#ff2e94';
-      ctx.shadowBlur = 22;
-      drawConcaveStarCrown(
-        cx,
-        cy,
-        displayR * 1.28 * crownPulse,
-        displayR * 0.94,
-        rotSec * 0.22 + (Math.PI / 8),
-        isGreyGlitch,
-        isGreyGlitch ? 'rgba(240, 246, 255, 0.95)' : '#ff9fd3',
-        isGreyGlitch ? 'rgba(130, 146, 172, 0.58)' : 'rgba(255, 58, 152, 0.54)'
-      );
-      drawConcaveStarCrown(
-        cx,
-        cy,
-        displayR * 1.15,
-        displayR * 0.9,
-        -rotSec * 0.16,
-        isGreyGlitch,
-        isGreyGlitch ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 198, 232, 0.65)',
-        null
-      );
-      ctx.restore();
-
-      // Layer 7: 3D glossy core sphere + internal spinning plasma ribbons
-      const sg = ctx.createRadialGradient(
-        cx - displayR * 0.16,
-        cy - displayR * 0.18,
-        displayR * 0.1,
-        cx,
-        cy,
-        displayR
-      );
-      if (isGreyGlitch) {
-        sg.addColorStop(0, '#ffffff');
-        sg.addColorStop(0.55, '#c2ccd9');
-        sg.addColorStop(0.88, '#637186');
-        sg.addColorStop(1, '#2b3442');
-      } else {
-        sg.addColorStop(0, '#ffe3f3');
-        sg.addColorStop(0.42, '#ff64b4');
-        sg.addColorStop(0.82, '#c81972');
-        sg.addColorStop(1, '#680a39');
-      }
-      ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.arc(cx, cy, displayR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Dark translucent plum glass interior in upper void (matching upper half of '62' & '64' in ZZZ video!)
+      const glassBg = ctx.createRadialGradient(cx, cy - innerR * 0.2, innerR * 0.1, cx, cy, innerR);
+      if (isGreyGlitch) {
+        glassBg.addColorStop(0, '#727f96');
+        glassBg.addColorStop(1, '#262d3a');
+      } else {
+        glassBg.addColorStop(0, '#5a163d');
+        glassBg.addColorStop(0.58, '#2d081d');
+        glassBg.addColorStop(1, '#180410');
+      }
+      ctx.fillStyle = glassBg;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR * 2);
+
+      // Rising 2-layer undulating liquid energy filled according to liquidPct (0..100)
+      const normFill = Math.max(0.04, Math.min(1.06, liquidPct / 100));
+      const waterY = cy + innerR - normFill * (innerR * 2);
+      const ampBase = innerR * (0.048 + splash * 0.065) * (normFill >= 1 ? 0.2 : 1);
+
+      // Back liquid wave (darker crimson-magenta)
+      ctx.beginPath();
+      ctx.moveTo(cx - innerR - 4, cy + innerR + 4);
+      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(4, innerR * 0.08)) {
+        const dx = (x - cx) / innerR;
+        const wy = waterY + Math.sin(dx * 3.1 - rotSec * 3.2) * ampBase * 0.85;
+        ctx.lineTo(x, wy);
+      }
+      ctx.lineTo(cx + innerR + 4, cy + innerR + 4);
+      ctx.closePath();
+      ctx.fillStyle = isGreyGlitch ? 'rgba(130, 145, 168, 0.72)' : 'rgba(164, 18, 92, 0.86)';
       ctx.fill();
 
-      // Clipped spinning plasma arcs & fine CRT scanlines inside the sphere core
-      ctx.save();
+      // Front liquid wave (bright glowing pink-magenta gradient)
       ctx.beginPath();
-      ctx.arc(cx, cy, displayR * 0.97, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.strokeStyle = isGreyGlitch ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 214, 240, 0.28)';
-      ctx.lineWidth = Math.max(2, displayR * 0.065);
-      for (let w = 0; w < 2; w += 1) {
-        const wa = rotSec * (w === 0 ? 1.5 : -1.1) + w * Math.PI;
-        ctx.beginPath();
-        ctx.arc(cx, cy, displayR * (0.64 + w * 0.18), wa, wa + 1.45);
-        ctx.stroke();
+      const crestPts = [];
+      ctx.moveTo(cx - innerR - 4, cy + innerR + 4);
+      for (let x = cx - innerR - 4; x <= cx + innerR + 4; x += Math.max(3, innerR * 0.06)) {
+        const dx = (x - cx) / innerR;
+        const wy = waterY + Math.sin(dx * 3.6 + rotSec * 4.4) * ampBase + Math.cos(dx * 2.1 - rotSec * 2.1) * ampBase * 0.35;
+        crestPts.push([x, wy]);
+        ctx.lineTo(x, wy);
       }
-      ctx.fillStyle = 'rgba(32, 4, 20, 0.16)';
-      const lineStep = Math.max(3, Math.round(displayR * 0.045));
-      for (let sy = cy - displayR; sy <= cy + displayR; sy += lineStep) {
-        ctx.fillRect(cx - displayR, sy, displayR * 2, 1);
+      ctx.lineTo(cx + innerR + 4, cy + innerR + 4);
+      ctx.closePath();
+      const liqGrad = ctx.createLinearGradient(0, waterY - ampBase, 0, cy + innerR);
+      if (isGreyGlitch) {
+        liqGrad.addColorStop(0, '#dfe8f5');
+        liqGrad.addColorStop(1, '#79879e');
+      } else {
+        liqGrad.addColorStop(0, '#ff48ab');
+        liqGrad.addColorStop(0.5, '#d61c7e');
+        liqGrad.addColorStop(1, '#750a42');
       }
-      ctx.restore();
+      ctx.fillStyle = liqGrad;
+      ctx.fill();
 
-      // Specular glass highlight arc along rim
-      ctx.strokeStyle = isGreyGlitch ? 'rgba(255, 255, 255, 0.88)' : 'rgba(255, 212, 238, 0.86)';
-      ctx.lineWidth = Math.max(2, displayR * 0.026);
+      // Luminous bright meniscus ridge at the surface of the pink liquid
+      if (crestPts.length > 1 && normFill < 0.99) {
+        ctx.beginPath();
+        ctx.moveTo(crestPts[0][0], crestPts[0][1]);
+        for (let i = 1; i < crestPts.length; i += 1) {
+          ctx.lineTo(crestPts[i][0], crestPts[i][1]);
+        }
+        ctx.strokeStyle = isGreyGlitch ? '#ffffff' : '#ffbae2';
+        ctx.lineWidth = Math.max(1.5, r * 0.022);
+        ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff52b2';
+        ctx.shadowBlur = 10;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // Delicate rising energy bubbles inside the liquid body
+      if (!simpleMini) {
+        for (let bi = 0; bi < BUBBLES.length; bi += 1) {
+          const b = BUBBLES[bi];
+          const byProg = ((rotSec * b.speed + b.ph) % 1);
+          const bx = cx + (b.xSeed * 2 - 1) * innerR * 0.78 + Math.sin(rotSec * 3 + b.ph) * innerR * 0.05;
+          const by = cy + innerR - byProg * Math.max(8, cy + innerR - waterY);
+          if (by > waterY + 4) {
+            ctx.fillStyle = `rgba(255, 224, 242, ${(0.42 * (1 - byProg)).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(bx, by, Math.max(1.2, innerR * b.size), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Soft curved top glass dome reflection + inner rim shadow
+      const dome = ctx.createLinearGradient(0, cy - innerR, 0, cy);
+      dome.addColorStop(0, 'rgba(255, 212, 238, 0.24)');
+      dome.addColorStop(0.55, 'transparent');
+      ctx.fillStyle = dome;
+      ctx.fillRect(cx - innerR, cy - innerR, innerR * 2, innerR);
+
+      ctx.strokeStyle = 'rgba(255, 198, 232, 0.34)';
+      ctx.lineWidth = Math.max(1.5, r * 0.02);
       ctx.beginPath();
-      ctx.arc(cx, cy, displayR * 0.92, -0.45, 1.35);
+      ctx.arc(cx, cy, innerR * 0.96, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Layer 8: Giant chromatic glowing digits inside the sphere center
+      // 5. Giant burnt-white CRT digits filling the sphere (clipped neatly inside bezel, Frame 13.65s scale!)
       const numText = String(pctVal).padStart(2, '0');
-      const digitScale = 1 + punch * 0.12;
+      const digitScale = 1 + punch * 0.055;
       ctx.save();
-      ctx.translate(cx, cy + displayR * 0.04);
+      ctx.translate(cx, cy + r * 0.05);
       ctx.scale(digitScale, digitScale);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `900 ${Math.round(displayR * 0.96)}px "Bahnschrift", "Arial Black", "Segoe UI", sans-serif`;
+      ctx.font = `900 ${Math.round(r * (pctVal >= 100 ? 0.98 : 1.24))}px "Bahnschrift", "Arial Black", "Segoe UI", sans-serif`;
 
-      const chromaShift = (isGreyGlitch || isRedGlitch) ? displayR * 0.055 : displayR * 0.02;
-      ctx.fillStyle = isGreyGlitch ? 'rgba(130, 205, 255, 0.65)' : 'rgba(255, 18, 92, 0.68)';
-      ctx.fillText(numText, -chromaShift, 0);
-      ctx.fillStyle = 'rgba(255, 235, 250, 0.55)';
-      ctx.fillText(numText, chromaShift, 0);
+      if (isGreyGlitch) {
+        ctx.fillStyle = 'rgba(130, 198, 255, 0.55)';
+        ctx.fillText(numText, -r * 0.04, 0);
+      } else {
+        ctx.fillStyle = 'rgba(255, 36, 132, 0.58)';
+        ctx.fillText(numText, -r * 0.022, 0);
+      }
 
-      ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff2a92';
-      ctx.shadowBlur = 28;
-      ctx.fillStyle = isGreyGlitch ? '#f8fbff' : '#fff6fb';
+      ctx.shadowColor = isGreyGlitch ? '#ffffff' : '#ff329a';
+      ctx.shadowBlur = Math.round(r * (0.28 + overexposure * 0.25));
+      ctx.fillStyle = isGreyGlitch ? '#f4f8ff' : '#fff2fa';
       ctx.fillText(numText, 0, 0);
-      ctx.shadowBlur = 8;
+      ctx.shadowBlur = Math.round(r * 0.08);
       ctx.fillText(numText, 0, 0);
 
-      // Subtle CRT scanbar cut across numbers (matches frame 14.8s in cutscene video)
-      ctx.fillStyle = 'rgba(255, 62, 148, 0.14)';
-      for (let sy = -displayR * 0.45; sy <= displayR * 0.45; sy += Math.max(4, Math.round(displayR * 0.07))) {
-        ctx.fillRect(-displayR * 0.65, sy, displayR * 1.3, 1.2);
+      // Subtle CRT phosphor scanlines textured into the burnt-white digits (matches Frame 14.78s!)
+      ctx.fillStyle = isGreyGlitch ? 'rgba(90, 104, 128, 0.18)' : 'rgba(218, 36, 128, 0.16)';
+      const step = Math.max(3, Math.round(r * 0.042));
+      for (let sy = -r; sy <= r; sy += step) {
+        ctx.fillRect(-r, sy, r * 2, 1.2);
       }
       ctx.restore();
 
-      // Layer 9: Telemetry subtitle mirroring ZZZ cutscene captions
-      if (subLabel) {
-        ctx.fillStyle = isGreyGlitch ? '#e8f1ff' : '#ffd8ed';
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-        ctx.shadowBlur = 6;
-        ctx.font = `700 ${Math.max(12, Math.round(displayR * 0.135))}px "Cascadia Code", Consolas, monospace`;
+      ctx.restore(); // end inner sphere clip
+
+      // Subtle cutscene-style caption below orb when needed (clean bottom-aligned film text)
+      if (subLabel && !simpleMini) {
+        ctx.save();
+        ctx.font = `700 ${Math.max(11, Math.round(r * 0.11))}px "Segoe UI", "Cascadia Code", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(subLabel, cx, cy + displayR * 1.72);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.88)';
+        ctx.strokeText(subLabel, cx, cy + r * 1.38);
+        ctx.fillStyle = isGreyGlitch ? '#e8f1ff' : '#f7e4ef';
+        ctx.fillText(subLabel, cx, cy + r * 1.38);
+        ctx.restore();
       }
 
       ctx.restore();
     };
 
-    const drawCrtMonitorFrame = (x, y, w, h, pctVal, rotSec, alpha = 1) => {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = '#12030c';
-      ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(255, 118, 194, 0.72)';
-      ctx.lineWidth = Math.max(2, h * 0.014);
-      ctx.strokeRect(x, y, w, h);
-
-      ctx.beginPath();
-      ctx.rect(x + 2, y + 2, w - 4, h - 4);
-      ctx.clip();
-      const grad = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, h * 0.05, x + w * 0.5, y + h * 0.5, w * 0.65);
-      grad.addColorStop(0, '#5a0e36');
-      grad.addColorStop(1, '#18030e');
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y, w, h);
-
-      drawComplexYoukaiSphere(x + w * 0.5, y + h * 0.52, Math.min(w, h) * 0.25, pctVal, {
-        rotSec,
-        drawHUDRings: false,
-      });
-      ctx.restore();
-    };
-
-    const drawOrbStage = (nowMs, vx, vy, vw, vh) => {
+    const drawOrbStage = (nowMs, vx, vy, vw, vh, cyTop, cH) => {
       const orbElapsed = nowMs - stageStartMs;
       const rotSec = orbElapsed * 0.001;
       const cx = vx + vw * 0.5;
-      const cy = vy + vh * 0.5;
+      const cy = cyTop + cH * 0.5;
 
-      // Multi-phase ZZZ cutscene timing across 4800ms
+      // Smooth 4600ms progression matching ZZZ cuts: 00->58..61 | 62->63[glitch]->64..94 | 95..100 [macro] | Climax Burst
       let pctVal = 0;
       let progressU = 0;
-      if (orbElapsed < 1050) {
-        const u1 = orbElapsed / 1050;
-        if (u1 < 0.32) {
-          pctVal = Math.round((u1 / 0.32) * 58);
-        } else {
-          pctVal = Math.min(61, 58 + Math.floor(((u1 - 0.32) / 0.68) * 4));
-        }
-        progressU = 0.28 * u1;
-      } else if (orbElapsed < 3450) {
-        const u2 = (orbElapsed - 1050) / 2400;
-        if (u2 < 0.36) {
-          pctVal = Math.min(67, 62 + Math.floor((u2 / 0.36) * 6));
-        } else {
-          pctVal = Math.min(96, 68 + Math.floor(((u2 - 0.36) / 0.64) * 29));
-        }
-        progressU = 0.28 + 0.52 * u2;
-      } else if (orbElapsed < 4250) {
-        const u3 = (orbElapsed - 3450) / 800;
-        pctVal = Math.min(100, 97 + Math.floor(u3 * 4));
-        progressU = 0.8 + 0.2 * u3;
+      if (orbElapsed < 850) {
+        const u1 = orbElapsed / 850;
+        if (u1 < 0.34) pctVal = Math.round((u1 / 0.34) * 58);
+        else pctVal = Math.min(61, 58 + Math.floor(((u1 - 0.34) / 0.66) * 4));
+        progressU = 0.26 * u1;
+      } else if (orbElapsed < 3150) {
+        const u2 = (orbElapsed - 850) / 2300;
+        if (u2 < 0.35) pctVal = Math.min(67, 62 + Math.floor((u2 / 0.35) * 6));
+        else pctVal = Math.min(94, 68 + Math.floor(((u2 - 0.35) / 0.65) * 27));
+        progressU = 0.26 + 0.52 * u2;
+      } else if (orbElapsed < 4050) {
+        const u3 = (orbElapsed - 3150) / 900;
+        pctVal = Math.min(100, 95 + Math.floor(u3 * 6));
+        progressU = 0.78 + 0.22 * u3;
       } else {
         pctVal = 100;
         progressU = 1;
       }
 
       if (pctVal !== prevPctVal) {
-        const isGlitchTick = pctVal === 63 || pctVal === 88;
         prevPctVal = pctVal;
         pctChangeMs = nowMs;
-        shockwaves.push({ bornMs: nowMs, glitch: isGlitchTick });
+        waveSplash = Math.min(1.4, waveSplash + 0.75);
+        rippleWaves.push({ bornMs: nowMs });
         if (pctVal === 63 && !glitch63Played) {
           glitch63Played = true;
           playYoukaiBootTone('glitch', 63);
-        } else if (pctVal === 88 && !glitch88Played) {
-          glitch88Played = true;
-          playYoukaiBootTone('glitch', 88);
         } else if (pctVal === 100 && !climaxSfxPlayed) {
           climaxSfxPlayed = true;
           playYoukaiBootTone('climax', 100);
-        } else if (orbElapsed < 4250) {
+        } else if (orbElapsed < 4050) {
           playYoukaiBootTone('tick', pctVal);
         }
       }
 
+      displayLiquidPct += (pctVal - displayLiquidPct) * 0.18;
+      waveSplash *= 0.92;
+
       const punch = Math.max(0, 1 - (nowMs - pctChangeMs) / 145);
       const isGreyGlitch = pctVal === 63;
-      const isRedGlitch = pctVal === 88;
       const hudPct = 36 + progressU * 40;
-      const stageTitle = orbElapsed < 1050
+      const stageTitle = orbElapsed < 850
         ? 'CRACKING HUB NODE... [0x61F0_A8]'
         : pctVal < 100
           ? `YOUKAI.OS // ACCESS OVERRIDE ${pctVal}%`
           : 'YOUKAI.OS // INSTALLATION COMPLETE';
       setHudPct(hudPct, stageTitle);
 
-      drawCrtTerminalBackdrop(vx, vy, vw, vh, rotSec, pctVal >= 97 ? 1.2 : 1);
+      const inClimaxBurst = orbElapsed >= 4050;
+      const macroU = orbElapsed >= 3150 && orbElapsed < 4050 ? (orbElapsed - 3150) / 900 : 0;
+      const overexposure = inClimaxBurst ? 1 : macroU * 0.75;
 
-      if (orbElapsed < 1050) {
-        // Sub-stage 2A: ZZZ Triple CRT Monitor Array (58 -> 59 -> 60 -> 61) zooming cleanly into center screen
-        const zoomU = orbElapsed < 680 ? 0 : (orbElapsed - 680) / 370;
-        const zoomEase = zoomU * zoomU * (3 - 2 * zoomU);
-        const sideAlpha = Math.max(0, 1 - zoomEase * 1.25);
-
-        if (sideAlpha > 0.02) {
-          const sideW = vw * 0.24;
-          const sideH = vh * 0.29;
-          drawCrtMonitorFrame(vx + vw * 0.075 - zoomEase * vw * 0.14, cy - sideH * 0.35, sideW, sideH, pctVal, rotSec, sideAlpha * 0.84);
-          drawCrtMonitorFrame(vx + vw * 0.685 + zoomEase * vw * 0.14, cy - sideH * 0.56, sideW, sideH, pctVal, rotSec, sideAlpha * 0.84);
-        }
-
-        const monW = vw * (0.31 + zoomEase * 0.69);
-        const monH = vh * (0.38 + zoomEase * 0.62);
+      if (!inClimaxBurst) {
         ctx.save();
-        if (zoomEase < 0.92) {
-          ctx.fillStyle = `rgba(18, 3, 12, ${(0.92 * (1 - zoomEase)).toFixed(2)})`;
-          ctx.fillRect(cx - monW * 0.5, cy - monH * 0.5, monW, monH);
-          ctx.strokeStyle = `rgba(255, 118, 194, ${(0.82 * (1 - zoomEase)).toFixed(2)})`;
-          ctx.lineWidth = Math.max(2, vh * 0.004);
-          ctx.strokeRect(cx - monW * 0.5, cy - monH * 0.5, monW, monH);
+        ctx.beginPath();
+        ctx.rect(vx, cyTop, vw, cH);
+        ctx.clip();
+
+        // Atmosphere: identical deep plum base + swirling smoky nebula clouds around the orb
+        const bg = ctx.createRadialGradient(cx, cy, cH * 0.08, cx, cy, vw * 0.65);
+        bg.addColorStop(0, isGreyGlitch ? '#343b48' : macroU > 0 ? '#5c0e38' : '#3a0a24');
+        bg.addColorStop(0.58, '#190510');
+        bg.addColorStop(1, '#090206');
+        ctx.fillStyle = bg;
+        ctx.fillRect(vx, cyTop, vw, cH);
+
+        for (let si = 0; si < SMOKE_PUFFS.length; si += 1) {
+          const sp = SMOKE_PUFFS[si];
+          const sx = cx + sp.ax * vw + Math.sin(rotSec * sp.speed + sp.ph) * vw * 0.06;
+          const sy = cy + sp.ay * cH + Math.cos(rotSec * sp.speed * 0.8 + sp.ph) * cH * 0.08;
+          const sr = vw * sp.rx;
+          const sg = ctx.createRadialGradient(sx, sy, sr * 0.08, sx, sy, sr);
+          if (sp.dark) {
+            sg.addColorStop(0, 'rgba(10, 2, 7, 0.55)');
+            sg.addColorStop(1, 'transparent');
+          } else {
+            sg.addColorStop(0, isGreyGlitch ? 'rgba(165, 180, 205, 0.16)' : `rgba(218, 38, 126, ${(0.18 + macroU * 0.18).toFixed(2)})`);
+            sg.addColorStop(1, 'transparent');
+          }
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
         }
-        const rStart = Math.min(monW, monH) * 0.27;
-        const rTarget = vh * 0.218;
-        const curR = rStart + (rTarget - rStart) * zoomEase;
-        drawComplexYoukaiSphere(cx, cy, curR, pctVal, {
-          rotSec,
-          punch,
-          subLabel: 'Cracking hub node...',
-          drawHUDRings: zoomEase > 0.25,
-        });
+
+        // Faint receding kernel code whisper blurred far in shadows so Stage 0 and Stage 2 feel continuous
+        ctx.save();
+        ctx.font = `600 ${Math.max(10, Math.round(cH * 0.02))}px "Cascadia Code", Consolas, monospace`;
+        ctx.fillStyle = isGreyGlitch ? 'rgba(205, 220, 240, 0.1)' : 'rgba(240, 74, 152, 0.14)';
+        for (let i = 0; i < 6; i += 1) {
+          const ly = cyTop + ((i * cH * 0.15 + rotSec * 42) % (cH * 0.9));
+          ctx.fillText(HACK_LINES[i + 5], vx + vw * 0.03, ly);
+          ctx.fillText(HACK_LINES[(i + 12) % HACK_LINES.length], vx + vw * 0.68, ly);
+        }
         ctx.restore();
-      } else if (orbElapsed < 4250) {
-        // Sub-stage 2B & 2C: Full multi-ring animated Youkai sphere + 63% & 88% glitches + 100% twin ghost climax
-        const climaxGrowth = orbElapsed >= 3450 ? ((orbElapsed - 3450) / 800) * 0.15 : 0;
-        const sphereR = vh * 0.22 * (1 + climaxGrowth);
-        const subTxt = pctVal === 63
-          ? 'KERNEL FAULT // FORCING ROOT OVERRIDE...'
-          : pctVal < 100
-            ? 'Access override progress: 65.8%...'
-            : 'Installation complete!';
 
-        if (pctVal >= 98) {
-          const ghostAlpha = pctVal === 100 ? 0.38 : 0.24;
-          drawComplexYoukaiSphere(cx - vw * 0.28, cy + vh * 0.02, sphereR * 0.66, 100, {
-            rotSec: -rotSec,
-            opacity: ghostAlpha,
-            drawHUDRings: false,
+        if (orbElapsed < 850) {
+          // Beat 1 (0..850ms): 00->58..61 Soft multi-monitor ghost array zooming smoothly into center sphere
+          const zoomU = orbElapsed < 360 ? 0 : (orbElapsed - 360) / 490;
+          const zoomEase = zoomU * zoomU * (3 - 2 * zoomU);
+          const sideFade = Math.max(0, 1 - zoomEase * 1.35);
+
+          if (sideFade > 0.02) {
+            drawLiquidWaveOrb(cx - vw * 0.33 - zoomEase * vw * 0.15, cy + cH * 0.14, cH * 0.18, pctVal, displayLiquidPct, {
+              rotSec,
+              opacity: sideFade * 0.42,
+              simpleMini: true,
+            });
+            drawLiquidWaveOrb(cx + vw * 0.34 + zoomEase * vw * 0.15, cy - cH * 0.08, cH * 0.21, pctVal, displayLiquidPct, {
+              rotSec,
+              opacity: sideFade * 0.42,
+              simpleMini: true,
+            });
+          }
+
+          const rCur = cH * (0.24 + (0.37 - 0.24) * zoomEase);
+          drawLiquidWaveOrb(cx, cy, rCur, pctVal, displayLiquidPct, {
+            rotSec,
+            punch,
+            splash: waveSplash,
+            subLabel: 'Cracking hub node...',
           });
-          drawComplexYoukaiSphere(cx + vw * 0.28, cy + vh * 0.02, sphereR * 0.66, 100, {
-            rotSec: -rotSec,
-            opacity: ghostAlpha,
-            drawHUDRings: false,
+        } else {
+          // Beat 2 & 3: Close-up ZZZ liquid sphere + dark vignette bokeh spots + Macro Overdrive (Frame 14.78s!)
+          const rCur = cH * (0.37 + macroU * 0.18);
+
+          // Signature dark circular bokeh dot on the right from ZZZ Frame 14.50s
+          if (!isGreyGlitch) {
+            ctx.fillStyle = 'rgba(18, 2, 10, 0.36)';
+            ctx.beginPath();
+            ctx.arc(cx + vw * 0.18, cy + cH * 0.15, cH * 0.065, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255, 118, 194, 0.16)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(cx + vw * 0.12, cy + cH * 0.15);
+            ctx.lineTo(vx + vw, cy + cH * 0.15);
+            ctx.stroke();
+          }
+
+          drawLiquidWaveOrb(cx, cy, rCur, pctVal, displayLiquidPct, {
+            isGreyGlitch,
+            rotSec,
+            punch,
+            splash: waveSplash,
+            overexposure,
+            subLabel: pctVal >= 100
+              ? 'Installation complete!'
+              : pctVal === 63
+                ? 'Access override progress: 63.0% [GLITCH]'
+                : 'Access override progress: 65.8%...',
           });
-        }
 
-        drawComplexYoukaiSphere(cx, cy, sphereR, pctVal, {
-          isGreyGlitch,
-          isRedGlitch,
-          rotSec,
-          subLabel: subTxt,
-          punch,
-          drawHUDRings: true,
-        });
-
-        if (isGreyGlitch || isRedGlitch) {
-          for (let s = 0; s < 6; s += 1) {
-            ctx.fillStyle = isGreyGlitch
-              ? 'rgba(255, 255, 255, 0.26)'
-              : 'rgba(255, 24, 96, 0.28)';
-            ctx.fillRect(0, Math.random() * ch, cw, Math.max(4, ch * (0.015 + Math.random() * 0.028)));
+          if (isGreyGlitch) {
+            for (let s = 0; s < 5; s += 1) {
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+              ctx.fillRect(vx, cyTop + Math.random() * cH, vw, Math.max(3, cH * 0.025));
+            }
           }
         }
+
+        ctx.restore();
+        applyCrtFilmFinish(vx, cyTop, vw, cH, nowMs, overexposure);
+        drawLetterboxBars(vx, vy, vw, vh);
       } else {
-        // Sub-stage 2D (4250ms..4800ms): Blinding vertical pink-white light column eruption + 8-spike Youkai eye flash
-        const burstU = Math.min(1, (orbElapsed - 4250) / 550);
-        const colW = vw * (0.3 + burstU * 0.95);
+        // Beat 4 (4050ms..4600ms): Breaks out of 2.39:1 letterbox into FULL 16:9 matching boot.webm 6.20s cross-burst!
+        const burstU = Math.min(1, (orbElapsed - 4050) / 550);
+        const colW = vw * (0.28 + burstU * 0.96);
         const colGrad = ctx.createLinearGradient(cx - colW * 0.5, 0, cx + colW * 0.5, 0);
-        colGrad.addColorStop(0, 'transparent');
-        colGrad.addColorStop(0.2, `rgba(255, 48, 146, ${(0.82 + burstU * 0.18).toFixed(2)})`);
-        colGrad.addColorStop(0.5, '#ffffff');
-        colGrad.addColorStop(0.8, `rgba(255, 48, 146, ${(0.82 + burstU * 0.18).toFixed(2)})`);
-        colGrad.addColorStop(1, 'transparent');
+        colGrad.addColorStop(0, '#1a0410');
+        colGrad.addColorStop(0.24, `rgba(218, 42, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
+        colGrad.addColorStop(0.5, '#fff6fb');
+        colGrad.addColorStop(0.76, `rgba(218, 42, 134, ${(0.82 + burstU * 0.18).toFixed(2)})`);
+        colGrad.addColorStop(1, '#1a0410');
         ctx.fillStyle = colGrad;
         ctx.fillRect(0, 0, cw, ch);
 
-        if (burstU >= 0.35 && burstU <= 0.88) {
-          const eyeU = (burstU - 0.35) / 0.53;
-          const eyeAlpha = Math.sin(eyeU * Math.PI) * 0.9;
-          const eyeR = vh * (0.23 + eyeU * 0.11);
+        // Quick 8-cusped Youkai Eye flash inside the blinding column (Frame 15.0s / 28.6s)
+        if (burstU >= 0.3 && burstU <= 0.85) {
+          const eyeU = (burstU - 0.3) / 0.55;
+          const eyeAlpha = Math.sin(eyeU * Math.PI) * 0.92;
+          const eyeR = vh * (0.21 + eyeU * 0.1);
           ctx.save();
           ctx.globalAlpha = Math.max(0, eyeAlpha);
-          drawConcaveStarCrown(cx, cy, eyeR * 1.42, eyeR * 0.96, 0.18, false, '#ff52a8', 'rgba(255, 42, 138, 0.55)');
+          drawConcaveStarCrown(cx, vy + vh * 0.5, eyeR * 1.44, eyeR * 0.95, 0.2, false, '#ff7ec4', 'rgba(214, 34, 126, 0.58)');
           ctx.fillStyle = '#fff5fb';
           ctx.beginPath();
-          ctx.arc(cx, cy, eyeR, 0, Math.PI * 2);
+          ctx.arc(cx, vy + vh * 0.5, eyeR, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#a82268';
+          ctx.fillStyle = '#9e1c62';
           ctx.beginPath();
-          ctx.arc(cx, cy, eyeR * 0.44, 0, Math.PI * 2);
+          ctx.arc(cx, vy + vh * 0.5, eyeR * 0.43, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
 
-        const whiteOut = Math.max(0, (burstU - 0.68) / 0.32);
+        const whiteOut = Math.max(0, (burstU - 0.65) / 0.35);
         if (whiteOut > 0) {
           ctx.fillStyle = `rgba(255, 224, 242, ${Math.min(1, whiteOut).toFixed(2)})`;
           ctx.fillRect(0, 0, cw, ch);
@@ -1915,8 +1988,8 @@
       const t = Number(videoEl.currentTime) || 0;
       const baseVol = Math.min(1, Math.max(0, prefs.volume / 100));
       try {
-        // Silence Fairy's voice narration between orb approach and seek jump so Youkai stays autonomous
-        const muteVideoAudio = stage === 'hack-code' || stage === 'orb-loading' || stage === 'seeking-burst' || t < 6.45;
+        // Keep Fairy's original retro CRT audio during 0.00s..4.34s (Stages 1 & 4), silence only during custom Canvas stages & seek
+        const muteVideoAudio = stage === 'hack-code' || stage === 'orb-loading' || stage === 'seeking-burst';
         videoEl.volume = muteVideoAudio ? 0 : baseVol;
       } catch {}
 
@@ -1930,9 +2003,11 @@
         const vh = 900 * fit;
         const vx = (cw - vw) * 0.5;
         const vy = (ch - vh) * 0.5;
+        const cyTop = vy + vh * 0.132;
+        const cH = vh - vh * 0.264;
 
         if (stage === 'hack-code') {
-          drawHackCodeStage(nowMs - stageStartMs);
+          drawHackCodeStage(nowMs - stageStartMs, nowMs, vx, cyTop, vw, cH, vy, vh);
           if (nowMs - stageStartMs >= HACK_DURATION_MS) {
             stage = 'video-pre';
             stageStartMs = nowMs;
@@ -1942,55 +2017,44 @@
             }
           }
         } else if (stage === 'video-pre') {
-          if (t < 1.75) {
-            // Subtle fading side code ribbons bridging Stage 0 cleanly into Fairy's counter scene
-            const edgeAlpha = 0.38 * (1 - t / 1.75);
+          if (t < 0.95) {
+            // Subtle fading phosphor edge trace dissolving cleanly into boot.webm frame 0.00s..0.95s
+            const edgeAlpha = 0.24 * (1 - t / 0.95);
             ctx.save();
+            ctx.beginPath();
+            ctx.rect(vx, cyTop, vw, cH);
+            ctx.clip();
             ctx.globalAlpha = Math.max(0, edgeAlpha);
-            ctx.fillStyle = '#ff3878';
-            ctx.font = `600 ${Math.max(10, Math.round(vh * 0.017))}px "Cascadia Code", Consolas, monospace`;
-            for (let i = 0; i < 6; i += 1) {
-              ctx.fillText(HACK_LINES[(i * 2) % HACK_LINES.length], vx + vw * 0.03, vy + vh * (0.18 + i * 0.1));
+            ctx.fillStyle = '#eb4c96';
+            ctx.font = `600 ${Math.max(10, Math.round(cH * 0.022))}px "Cascadia Code", Consolas, monospace`;
+            for (let i = 0; i < 4; i += 1) {
+              ctx.fillText(HACK_LINES[(i * 2) % HACK_LINES.length], vx + vw * 0.03, cyTop + cH * (0.14 + i * 0.12));
             }
             ctx.restore();
           }
 
-          if (t >= 3.08 && t < 3.92) {
-            // Bold Youkai ERROR box inside Fairy's OS error dialog
-            const fade = t < 3.18 ? (t - 3.08) / 0.1 : t > 3.8 ? (3.92 - t) / 0.12 : 1;
-            const ew = vw * 0.28;
-            const eh = vh * 0.18;
-            const ex = vx + (vw - ew) * 0.5;
-            const ey = vy + (vh - eh) * 0.53;
+          if (t >= 3.12 && t < 3.22) {
+            // Brief 100ms horizontal phosphor flicker echoing Fairy's window appearance (no opaque box hiding LOADING ERROR!)
             ctx.save();
-            ctx.globalAlpha = Math.max(0, Math.min(1, fade));
-            ctx.fillStyle = 'rgba(32, 6, 20, 0.94)';
-            ctx.fillRect(ex, ey, ew, eh);
-            ctx.strokeStyle = 'rgba(255, 118, 194, 0.85)';
-            ctx.lineWidth = Math.max(2, vh * 0.004);
-            ctx.strokeRect(ex, ey, ew, eh);
-            ctx.fillStyle = '#ffeaf6';
-            ctx.shadowColor = '#ff3488';
-            ctx.shadowBlur = 18;
-            ctx.font = `900 ${Math.round(eh * 0.62)}px "Impact", "Arial Black", sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('ERROR', ex + ew * 0.5, ey + eh * 0.53);
+            ctx.fillStyle = 'rgba(255, 198, 232, 0.12)';
+            ctx.fillRect(vx, cyTop + Math.random() * cH, vw, cH * 0.03);
             ctx.restore();
           }
 
           setHudPct(16 + (Math.min(T_BAR_CUTOFF_S, t) / T_BAR_CUTOFF_S) * 20, 'YOUKAI.OS // CHIẾM QUYỀN CỬA SỔ H.D.D');
 
-          // Hard cutoff strictly BEFORE Fairy's H.D.D. SYSTEM bar appears (4.50s..6.18s)
+          // Hard pause strictly BEFORE Fairy's H.D.D. SYSTEM bar appears (4.50s..6.18s)
           if (t >= T_BAR_CUTOFF_S) {
             try { videoEl.pause(); } catch {}
             stage = 'orb-loading';
             stageStartMs = nowMs;
             prevPctVal = -1;
-            shockwaves.length = 0;
+            displayLiquidPct = 0;
+            waveSplash = 0;
+            rippleWaves.length = 0;
           }
         } else if (stage === 'orb-loading') {
-          drawOrbStage(nowMs, vx, vy, vw, vh);
+          drawOrbStage(nowMs, vx, vy, vw, vh, cyTop, cH);
         } else if (stage === 'seeking-burst') {
           drawFullFlare(1);
           setHudPct(76, 'YOUKAI.OS // ĐỘT PHÁ ĐƯỜNG HẦM 3D');
