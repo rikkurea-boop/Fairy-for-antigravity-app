@@ -47,7 +47,7 @@
 
   /* SPDX-License-Identifier: Apache-2.0 Adapted from Fairy-DSH, Copyright 2026 Chengzhibense. */
   function buildMainEyeSvg(uid) {
-    return `<!-- SPDX-License-Identifier: Apache-2.0 Adapted from Fairy-DSH, Copyright 2026 Chengzhibense. --><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#4053f0"/><stop offset=".54" stop-color="#3045dc"/><stop offset="1" stop-color="#3d50c8"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".82" stop-color="#ffffff" stop-opacity="0"/><stop offset=".864" stop-color="#ffffff" stop-opacity=".22"/><stop offset=".875" stop-color="#ffffff" stop-opacity=".28"/><stop offset=".89" stop-color="#ffffff" stop-opacity=".19"/><stop offset=".91" stop-color="#ffffff" stop-opacity=".11"/><stop offset=".94" stop-color="#ffffff" stop-opacity=".07"/><stop offset=".96" stop-color="#ffffff" stop-opacity=".035"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".80" stop-color="#c9f8ff" stop-opacity="0"/><stop offset=".84" stop-color="#c9f8ff" stop-opacity=".10"/><stop offset=".868" stop-color="#c9f8ff" stop-opacity=".28"/><stop offset=".90" stop-color="#c9f8ff" stop-opacity=".18"/><stop offset=".95" stop-color="#c9f8ff" stop-opacity=".06"/><stop offset=".99" stop-color="#c9f8ff" stop-opacity=".02"/><stop offset="1" stop-color="#c9f8ff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".53" stop-color="#f5f8fd" stop-opacity="0"/><stop offset=".56" stop-color="#f5f8fd" stop-opacity=".16"/><stop offset=".611" stop-color="#f5f8fd" stop-opacity=".43"/><stop offset=".72" stop-color="#f5f8fd" stop-opacity=".19"/><stop offset=".77" stop-color="#f5f8fd" stop-opacity=".12"/><stop offset=".83" stop-color="#f5f8fd" stop-opacity=".055"/><stop offset=".89" stop-color="#f5f8fd" stop-opacity=".02"/><stop offset=".96" stop-color="#f5f8fd" stop-opacity=".004"/><stop offset="1" stop-color="#f5f8fd" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#c9f8ff" opacity=".055"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 0 0 .5  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#dceaff" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#f2fbff" stroke-width="1.2"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)" fill="#1f2573"><circle cx="80" cy="80" r="51.75"/><rect x="37" y="37" width="86" height="86" rx="2" transform="rotate(3 80 80)"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="48" fill="#eef0f5"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffffff" stroke-width=".8" stroke-opacity=".16"/></g><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="33" fill="#9daee0"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24.15" fill="#eef0f5"/><circle cx="80" cy="80" r="23.5" fill="#2f74c9"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.6" fill="none" stroke="#f5f8fd" stroke-width=".1"/><circle cx="80" cy="80" r="16" fill="#2e2f78"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#f5f8fd"/></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#1f2573" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#1f2573" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffffff" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".42"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
+    return `<!-- SPDX-License-Identifier: Apache-2.0 Adapted from Fairy-DSH, Copyright 2026 Chengzhibense. --><svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#4053f0"/><stop offset=".54" stop-color="#3045dc"/><stop offset="1" stop-color="#3d50c8"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".82" stop-color="#ffffff" stop-opacity="0"/><stop offset=".864" stop-color="#ffffff" stop-opacity=".22"/><stop offset=".875" stop-color="#ffffff" stop-opacity=".28"/><stop offset=".89" stop-color="#ffffff" stop-opacity=".19"/><stop offset=".91" stop-color="#ffffff" stop-opacity=".11"/><stop offset=".94" stop-color="#ffffff" stop-opacity=".07"/><stop offset=".96" stop-color="#ffffff" stop-opacity=".035"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".80" stop-color="#c9f8ff" stop-opacity="0"/><stop offset=".84" stop-color="#c9f8ff" stop-opacity=".10"/><stop offset=".868" stop-color="#c9f8ff" stop-opacity=".28"/><stop offset=".90" stop-color="#c9f8ff" stop-opacity=".18"/><stop offset=".95" stop-color="#c9f8ff" stop-opacity=".06"/><stop offset=".99" stop-color="#c9f8ff" stop-opacity=".02"/><stop offset="1" stop-color="#c9f8ff" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".53" stop-color="#f5f8fd" stop-opacity="0"/><stop offset=".56" stop-color="#f5f8fd" stop-opacity=".16"/><stop offset=".611" stop-color="#f5f8fd" stop-opacity=".43"/><stop offset=".72" stop-color="#f5f8fd" stop-opacity=".19"/><stop offset=".77" stop-color="#f5f8fd" stop-opacity=".12"/><stop offset=".83" stop-color="#f5f8fd" stop-opacity=".055"/><stop offset=".89" stop-color="#f5f8fd" stop-opacity=".02"/><stop offset=".96" stop-color="#f5f8fd" stop-opacity=".004"/><stop offset="1" stop-color="#f5f8fd" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#c9f8ff" opacity=".055"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 0 0 .5  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-sclera-clip"><circle cx="80" cy="80" r="47.8"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#dceaff" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#f2fbff" stroke-width="1.2"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)" fill="#1f2573"><circle cx="80" cy="80" r="51.75"/><rect x="37" y="37" width="86" height="86" rx="2" transform="rotate(3 80 80)"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="48" fill="#eef0f5"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="48" fill="none" stroke="#ffffff" stroke-width=".8" stroke-opacity=".16"/></g><g class="fz3-p-eyeball-clip" clip-path="url(#${uid}-sclera-clip)"><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="33" fill="#9daee0"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24.15" fill="#eef0f5"/><circle cx="80" cy="80" r="23.5" fill="#2f74c9"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.6" fill="none" stroke="#f5f8fd" stroke-width=".1"/><circle cx="80" cy="80" r="16" fill="#2e2f78"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#f5f8fd"/></g></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#1f2573" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#1f2573" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffffff" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".42"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
   }
 
   function buildYoukaiStarPath(cx = 80, cy = 80, rTip = 65.5, rMid = 45.8, rotOffsetDeg = 12) {
@@ -71,7 +71,7 @@
 
   function buildYoukaiMainEyeSvg(uid) {
     const starPath = buildYoukaiStarPath(80, 80, 65.5, 45.8, 11);
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#9e205e"/><stop offset=".54" stop-color="#7c1547"/><stop offset="1" stop-color="#570b31"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".80" stop-color="#ffb8dc" stop-opacity="0"/><stop offset=".865" stop-color="#ff9cd0" stop-opacity=".30"/><stop offset=".91" stop-color="#ff80c4" stop-opacity=".16"/><stop offset="1" stop-color="#ff80c4" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".78" stop-color="#ff80c4" stop-opacity="0"/><stop offset=".868" stop-color="#ff9ed2" stop-opacity=".34"/><stop offset=".94" stop-color="#ff5ca8" stop-opacity=".10"/><stop offset="1" stop-color="#ff5ca8" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".52" stop-color="#fff4fa" stop-opacity="0"/><stop offset=".61" stop-color="#fff4fa" stop-opacity=".46"/><stop offset=".78" stop-color="#ffcce7" stop-opacity=".16"/><stop offset="1" stop-color="#fff4fa" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#ffc4e2" opacity=".07"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 0 0 0 .25  0 0 1 0 .6  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#ff9cd0" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#ffc7e6" stroke-width="1.4"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)"><circle cx="80" cy="80" r="51" fill="#3d0b22"/><path d="${starPath}" fill="#3d0b22" stroke="#ff74ba" stroke-width="1.15" stroke-linejoin="round"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="47.5" fill="#fdf4f9"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="47.5" fill="none" stroke="#ffffff" stroke-width=".9" stroke-opacity=".28"/></g><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="32" fill="#cf7aa7"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24" fill="#fdf4f9"/><circle cx="80" cy="80" r="23" fill="#a8336e"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.4" fill="none" stroke="#ffd2ea" stroke-width=".25"/><circle cx="80" cy="80" r="15.8" fill="#61133c"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#fff7fb"/></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#3b0a22" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#3b0a22" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffd8ec" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".46"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-1 -1 162 162"><defs><linearGradient id="${uid}-outer-grad" x1=".2" y1="0" x2=".8" y2="1"><stop stop-color="#9e205e"/><stop offset=".54" stop-color="#7c1547"/><stop offset="1" stop-color="#570b31"/></linearGradient><radialGradient id="${uid}-sclera-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="56" color-interpolation="linearRGB"><stop offset=".80" stop-color="#ffb8dc" stop-opacity="0"/><stop offset=".865" stop-color="#ff9cd0" stop-opacity=".30"/><stop offset=".91" stop-color="#ff80c4" stop-opacity=".16"/><stop offset="1" stop-color="#ff80c4" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-outer-halo" gradientUnits="userSpaceOnUse" cx="80" cy="80" r="79" color-interpolation="linearRGB"><stop offset=".78" stop-color="#ff80c4" stop-opacity="0"/><stop offset=".868" stop-color="#ff9ed2" stop-opacity=".34"/><stop offset=".94" stop-color="#ff5ca8" stop-opacity=".10"/><stop offset="1" stop-color="#ff5ca8" stop-opacity="0"/></radialGradient><radialGradient id="${uid}-hl-halo" gradientUnits="userSpaceOnUse" cx="98" cy="100.5" r="18" color-interpolation="linearRGB"><stop offset=".52" stop-color="#fff4fa" stop-opacity="0"/><stop offset=".61" stop-color="#fff4fa" stop-opacity=".46"/><stop offset=".78" stop-color="#ffcce7" stop-opacity=".16"/><stop offset="1" stop-color="#fff4fa" stop-opacity="0"/></radialGradient><pattern id="${uid}-lines" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="1" fill="#ffc4e2" opacity=".07"/></pattern><filter id="${uid}-interference" x="-30%" y="0%" width="160%" height="100%" filterRes="96 72" color-interpolation-filters="sRGB"><feTurbulence class="fz3-noise-el" type="fractalNoise" baseFrequency=".012 .72" numOctaves="1" seed="1" result="noise"/><feColorMatrix in="noise" type="matrix" values="1 0 0 0 0  0 0 0 0 .25  0 0 1 0 .6  0 0 0 1 0" result="horizontal-noise"/><feDisplacementMap class="fz3-displace-el" in="SourceGraphic" in2="horizontal-noise" scale="5" xChannelSelector="R" yChannelSelector="B"/></filter><clipPath id="${uid}-disc-clip"><circle cx="80" cy="80" r="67"/></clipPath><clipPath id="${uid}-lid-clip"><circle cx="80" cy="80" r="56"/></clipPath><clipPath id="${uid}-sclera-clip"><circle cx="80" cy="80" r="47.3"/></clipPath><clipPath id="${uid}-slice-1"><rect x="2" y="12" width="156" height="25"/></clipPath><clipPath id="${uid}-slice-2"><rect x="2" y="37" width="156" height="28"/></clipPath><clipPath id="${uid}-slice-3"><rect x="2" y="65" width="156" height="26"/></clipPath><clipPath id="${uid}-slice-4"><rect x="2" y="91" width="156" height="30"/></clipPath><clipPath id="${uid}-slice-5"><rect x="2" y="121" width="156" height="27"/></clipPath></defs><g class="fz3-p-body"><circle cx="80" cy="80" r="79" fill="url(#${uid}-outer-halo)"/><g class="fz3-signal" data-uid="${uid}"><g id="${uid}-image" class="fz3-image"><circle cx="80" cy="80" r="68" fill="none" stroke="#ff9cd0" stroke-width="1.8"/><circle class="fz3-outer-disc" cx="80" cy="80" r="68" fill="url(#${uid}-outer-grad)" stroke="#ffc7e6" stroke-width="1.4"/><g class="fz3-p-corners" clip-path="url(#${uid}-disc-clip)"><circle cx="80" cy="80" r="51" fill="#3d0b22"/><path d="${starPath}" fill="#3d0b22" stroke="#ff74ba" stroke-width="1.15" stroke-linejoin="round"/></g><g class="fz3-eye-socket"><g class="fz3-p-sclera"><circle cx="80" cy="80" r="47.5" fill="#fdf4f9"/><circle cx="80" cy="80" r="56" fill="url(#${uid}-sclera-halo)"/><circle cx="80" cy="80" r="47.5" fill="none" stroke="#ffffff" stroke-width=".9" stroke-opacity=".28"/></g><g class="fz3-p-eyeball-clip" clip-path="url(#${uid}-sclera-clip)"><g class="fz3-p-eyeball"><g class="fz3-p-iris-outer"><circle cx="80" cy="80" r="32" fill="#cf7aa7"/></g><g class="fz3-p-iris-blue"><circle cx="80" cy="80" r="24" fill="#fdf4f9"/><circle cx="80" cy="80" r="23" fill="#a8336e"/></g><g class="fz3-p-pupil"><circle cx="80" cy="80" r="16.4" fill="none" stroke="#ffd2ea" stroke-width=".25"/><circle cx="80" cy="80" r="15.8" fill="#61133c"/></g><g class="fz3-p-highlight"><circle cx="98" cy="100.5" r="18" fill="url(#${uid}-hl-halo)"/><circle cx="98" cy="100.5" r="11" fill="#fff7fb"/></g></g></g><g class="fz3-lid-cover" clip-path="url(#${uid}-lid-clip)"><path class="fz3-lid-upper" d="M20 60 Q80 90 140 60 V-40 H20 Z" fill="#3b0a22" style="transform:translateY(-90px)"/><path class="fz3-lid-lower" d="M20 112 Q80 100 140 112 V180 H20 Z" fill="#3b0a22" style="transform:translateY(90px)"/></g></g><circle class="fz3-eye-flicker" cx="80" cy="80" r="68.6" fill="#ffd8ec" pointer-events="none"/><g clip-path="url(#${uid}-disc-clip)" opacity=".46"><rect x="12" y="10" width="136" height="146" fill="url(#${uid}-lines)"/></g></g><g class="fz3-glitch-blocks"><use href="#${uid}-image" class="fz3-glitch-1" clip-path="url(#${uid}-slice-1)"/><use href="#${uid}-image" class="fz3-glitch-2" clip-path="url(#${uid}-slice-2)"/><use href="#${uid}-image" class="fz3-glitch-3" clip-path="url(#${uid}-slice-3)"/><use href="#${uid}-image" class="fz3-glitch-4" clip-path="url(#${uid}-slice-4)"/><use href="#${uid}-image" class="fz3-glitch-5" clip-path="url(#${uid}-slice-5)"/></g></g></g></svg>`;
   }
 
   function buildMiniEyeSvg(uid, persona = 'fairy') {
@@ -192,6 +192,7 @@
   let pupilEl = null;
   let highlightEl = null;
   let eyeballEl = null;
+  let eyeballClipEl = null;
   let upperLidEl = null;
   let lowerLidEl = null;
   let noiseEl = null;
@@ -206,6 +207,7 @@
   let partnerPupilEl = null;
   let partnerHighlightEl = null;
   let partnerEyeballEl = null;
+  let partnerEyeballClipEl = null;
   let partnerUpperLidEl = null;
   let partnerLowerLidEl = null;
   let mountedPartnerPersona = '';
@@ -221,6 +223,7 @@
     pupilEl = mainEyeEl.querySelector('.fz3-image .fz3-p-pupil');
     highlightEl = mainEyeEl.querySelector('.fz3-image .fz3-p-highlight');
     eyeballEl = mainEyeEl.querySelector('.fz3-image .fz3-p-eyeball');
+    eyeballClipEl = mainEyeEl.querySelector('.fz3-image .fz3-p-eyeball-clip');
     upperLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-upper');
     lowerLidEl = mainEyeEl.querySelector('.fz3-image .fz3-lid-lower');
     noiseEl = mainEyeEl.querySelector('.fz3-noise-el');
@@ -237,6 +240,7 @@
     partnerPupilEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-pupil');
     partnerHighlightEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-highlight');
     partnerEyeballEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-eyeball');
+    partnerEyeballClipEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-eyeball-clip');
     partnerUpperLidEl = partnerEyeEl.querySelector('.fz3-image .fz3-lid-upper');
     partnerLowerLidEl = partnerEyeEl.querySelector('.fz3-image .fz3-lid-lower');
     partnerLidMood = '';
@@ -339,11 +343,18 @@
     return previewMood || resolveAutoMood();
   }
 
-  // ---------- Master Cubic-Bezier Clock & Gaze Tracking (Fairy-DSH Runtime) ----------
+  // ---------- Master Cubic-Bezier Clock & 3D Spring Gaze Tracking (Youkai ZZZ Saccade Physics) ----------
+  const GAZE_MAX_TRAVEL = 14.0;
+  const GAZE_RANGE_PX = 210;
+
+  function createEyeMotionState() {
+    return { gx: 0, gy: 0, vx: 0, vy: 0, prevTx: 0, prevTy: 0, focusPulse: 0, lastNow: 0 };
+  }
+
+  const mainEyeMotion = createEyeMotionState();
+  const partnerEyeMotion = createEyeMotionState();
   let gazeTargetX = 0;
   let gazeTargetY = 0;
-  let gazeCurX = 0;
-  let gazeCurY = 0;
   let glanceOffsetX = 0;
   let lastGlobalCursorAt = performance.now();
   let dizzyUntil = 0;
@@ -351,8 +362,6 @@
   let blinkDuration = 300;
   let partnerGazeTargetX = 0;
   let partnerGazeTargetY = 0;
-  let partnerGazeCurX = 0;
-  let partnerGazeCurY = 0;
   let partnerBlinkUntil = 0;
   let partnerBlinkDuration = 300;
   let rafId = 0;
@@ -406,6 +415,7 @@
       mood,
       phaseOffset = 0,
       sEl,
+      clipEl,
       ioEl,
       ibEl,
       pEl,
@@ -418,30 +428,68 @@
       bDuration,
       tx,
       ty,
-      gazeX,
-      gazeY,
+      motion,
     } = cfg;
-    if (!sEl || !ebEl || !pEl) return { lidMood: prevLidMood, gx: gazeX, gy: gazeY };
+    if (!sEl || !ebEl || !pEl || !motion) return { lidMood: prevLidMood };
 
     const rate = effectiveRateFor(mood);
     const basePhase = (now * rate) / 1440 + phaseOffset;
 
-    sEl.style.transform = `scale(${(0.985 + (0.91 - 0.985) * readEyeProgress(basePhase)).toFixed(5)})`;
-    ioEl.style.transform = `scale(${(1 + (0.90 - 1) * readEyeProgress(basePhase + 45 / 1440)).toFixed(5)})`;
-    ibEl.style.transform = `scale(${(1 + (0.87 - 1) * readEyeProgress(basePhase + 90 / 1440)).toFixed(5)})`;
+    const scleraScale = 0.985 + (0.93 - 0.985) * readEyeProgress(basePhase);
+    const scleraT = `scale(${scleraScale.toFixed(5)})`;
+    sEl.style.transform = scleraT;
+    if (clipEl) clipEl.style.transform = scleraT;
 
+    const ioScale = 1 + (0.90 - 1) * readEyeProgress(basePhase + 45 / 1440);
+    const ibScale = 1 + (0.87 - 1) * readEyeProgress(basePhase + 90 / 1440);
     let pupilScale = 1 + (0.85 - 1) * readEyeProgress(basePhase + 180 / 1440);
     if (mood === 'alert') {
       pupilScale = 0.8 + 0.05 * Math.sin(now / 70);
     } else if (mood === 'working') {
       pupilScale *= 0.92;
     }
-    pEl.style.transform = `scale(${pupilScale.toFixed(5)})`;
 
-    const nextGx = gazeX + (tx - gazeX) * 0.14;
-    const nextGy = gazeY + (ty - gazeY) * 0.14;
-    ebEl.style.transform = `translate(${nextGx.toFixed(2)}px, ${nextGy.toFixed(2)}px)`;
-    hlEl.style.transform = `translate(${(nextGx * 0.35).toFixed(2)}px, ${(nextGy * 0.35).toFixed(2)}px)`;
+    const dt = motion.lastNow ? Math.min(0.05, Math.max(0.004, (now - motion.lastNow) / 1000)) : 0.016;
+    motion.lastNow = now;
+
+    // Mechanical saccade spring-damper + optical focus pulse inspired by Youkai ZZZ clip
+    const stiffness = 195;
+    const damping = 20.5;
+    const ax = (tx - motion.gx) * stiffness - motion.vx * damping;
+    const ay = (ty - motion.gy) * stiffness - motion.vy * damping;
+    motion.vx += ax * dt;
+    motion.vy += ay * dt;
+    motion.gx += motion.vx * dt;
+    motion.gy += motion.vy * dt;
+    const curR = Math.hypot(motion.gx, motion.gy);
+    if (curR > 16.2) {
+      const clampScale = 16.2 / curR;
+      motion.gx *= clampScale;
+      motion.gy *= clampScale;
+    }
+
+    const jump = Math.hypot(tx - motion.prevTx, ty - motion.prevTy);
+    motion.prevTx = tx;
+    motion.prevTy = ty;
+    const speed = Math.hypot(motion.vx, motion.vy);
+    if (jump > 1.3 || speed > 52) {
+      motion.focusPulse = Math.min(1, motion.focusPulse + Math.min(0.85, jump * 0.14 + speed * 0.0018));
+    }
+    motion.focusPulse *= Math.exp(-dt * 7.2);
+    pupilScale *= (1 - 0.16 * motion.focusPulse);
+
+    const gx = motion.gx;
+    const gy = motion.gy;
+    const mag = Math.hypot(gx, gy);
+    const norm = Math.min(1, mag / GAZE_MAX_TRAVEL);
+    const norm2 = norm * norm;
+    const angleDeg = mag > 0.08 ? (Math.atan2(gy, gx) * 180) / Math.PI : 0;
+
+    ebEl.style.transform = `translate(${gx.toFixed(2)}px, ${gy.toFixed(2)}px)`;
+    ioEl.style.transform = `rotate(${angleDeg.toFixed(1)}deg) scale(${(ioScale * (1 - 0.08 * norm2)).toFixed(4)}, ${(ioScale * (1 + 0.02 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    ibEl.style.transform = `translate(${(gx * 0.26).toFixed(2)}px, ${(gy * 0.26).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(ibScale * (1 - 0.14 * norm2)).toFixed(4)}, ${(ibScale * (1 + 0.03 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    pEl.style.transform = `translate(${(gx * 0.48).toFixed(2)}px, ${(gy * 0.48).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(pupilScale * (1 - 0.22 * norm2)).toFixed(4)}, ${(pupilScale * (1 + 0.04 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    hlEl.style.transform = `translate(${(-gx * 0.26).toFixed(2)}px, ${(-gy * 0.26).toFixed(2)}px)`;
 
     const nextLidMood = applyLidPathsTo(ulEl, llEl, prevLidMood, mood);
     const clipProg = readEyeProgress(basePhase);
@@ -474,27 +522,32 @@
       ulEl.style.transform = 'translateY(-90px)';
       llEl.style.transform = 'translateY(90px)';
     }
-    return { lidMood: nextLidMood, gx: nextGx, gy: nextGy };
+    return { lidMood: nextLidMood };
   }
 
   function computeMoodGazeTarget(mood, now, tgx, tgy, withGlance = false) {
     let tx = tgx;
     let ty = tgy;
     if (now < dizzyUntil) {
-      return { tx: Math.cos(now / 52) * 5.2, ty: Math.sin(now / 52) * 5.2 };
+      return { tx: Math.cos(now / 52) * 12.5, ty: Math.sin(now / 52) * 12.5 };
     }
-    if (mood === 'working') {
-      tx = 0;
-      ty = 0;
-    } else if (mood === 'thinking') {
-      tx = Math.sin(now / 620) * 3.4;
-      ty = -0.7;
+    const cursorRecent = (now - lastGlobalCursorAt) < 6000;
+    if (cursorRecent) {
+      if (mood === 'sleepy') {
+        tx = tgx * 0.65;
+        ty = tgy * 0.45 + 5.5;
+      }
+      return { tx, ty };
+    }
+    if (mood === 'thinking') {
+      tx = Math.sin(now / 520) * 10.5;
+      ty = -2.2;
     } else if (mood === 'sleepy') {
       tx = 0;
-      ty = 2.2;
-    } else if (mood === 'smug' && Math.abs(tgx) < 0.2) {
-      tx = 2.8;
-      ty = -0.5;
+      ty = 6.5;
+    } else if (mood === 'smug' && Math.abs(tgx) < 0.6) {
+      tx = 8.0;
+      ty = -1.8;
     } else if (withGlance) {
       tx += glanceOffsetX;
     }
@@ -504,18 +557,18 @@
   function renderEyeFrame(now) {
     if (!scleraEl || !eyeballEl || !pupilEl) return;
     if (now >= dizzyUntil && layerEl.dataset.dizzy === '1') layerEl.dataset.dizzy = '0';
-    if (now - lastGlobalCursorAt > 3600) {
-      gazeTargetX *= 0.94;
-      gazeTargetY *= 0.94;
-      partnerGazeTargetX *= 0.94;
-      partnerGazeTargetY *= 0.94;
+    if (now - lastGlobalCursorAt > 8000) {
+      gazeTargetX *= 0.96;
+      gazeTargetY *= 0.96;
+      partnerGazeTargetX *= 0.96;
+      partnerGazeTargetY *= 0.96;
     }
 
     const baseMood = currentMood();
     const isMainListening = duoMode && phase === 'dock' && activeSpeakerPersona && activeSpeakerPersona !== activePersona;
     const mainMood = isMainListening ? (activePersona === 'youkai' ? 'smug' : 'thinking') : baseMood;
     const g = computeMoodGazeTarget(mainMood, now, gazeTargetX, gazeTargetY, true);
-    const tx = isMainListening ? partnerSide * 4.0 : g.tx;
+    const tx = isMainListening ? partnerSide * 11.5 : g.tx;
     const ty = isMainListening ? 0 : g.ty;
 
     const res = renderEyeMotionTarget({
@@ -523,6 +576,7 @@
       mood: mainMood,
       phaseOffset: 0,
       sEl: scleraEl,
+      clipEl: eyeballClipEl,
       ioEl: irisOuterEl,
       ibEl: irisBlueEl,
       pEl: pupilEl,
@@ -535,12 +589,9 @@
       bDuration: blinkDuration,
       tx,
       ty,
-      gazeX: gazeCurX,
-      gazeY: gazeCurY,
+      motion: mainEyeMotion,
     });
     currentLidMood = res.lidMood;
-    gazeCurX = res.gx;
-    gazeCurY = res.gy;
   }
 
   function renderPartnerEyeFrame(now) {
@@ -554,7 +605,7 @@
         ? (partnerPersona === 'youkai' ? 'smug' : 'thinking')
         : (partnerPersona === 'youkai' ? 'smug' : currentMood());
     const g = computeMoodGazeTarget(pMood, now, partnerGazeTargetX, partnerGazeTargetY, false);
-    const tx = isPartnerListening ? -partnerSide * 4.0 : g.tx;
+    const tx = isPartnerListening ? -partnerSide * 11.5 : g.tx;
     const ty = isPartnerListening ? 0 : g.ty;
 
     const res = renderEyeMotionTarget({
@@ -562,6 +613,7 @@
       mood: pMood,
       phaseOffset: 0.34,
       sEl: partnerScleraEl,
+      clipEl: partnerEyeballClipEl,
       ioEl: partnerIrisOuterEl,
       ibEl: partnerIrisBlueEl,
       pEl: partnerPupilEl,
@@ -574,12 +626,9 @@
       bDuration: partnerBlinkDuration,
       tx,
       ty,
-      gazeX: partnerGazeCurX,
-      gazeY: partnerGazeCurY,
+      motion: partnerEyeMotion,
     });
     partnerLidMood = res.lidMood;
-    partnerGazeCurX = res.gx;
-    partnerGazeCurY = res.gy;
   }
 
   function startMotionLoop() {
@@ -858,7 +907,7 @@
         setTimeout(() => triggerBlink(260), 470);
       }
       if (!isSleepy && Math.random() < 0.45) {
-        const dir = Math.random() < 0.5 ? -3.4 : 3.4;
+        const dir = Math.random() < 0.5 ? -9.5 : 9.5;
         setTimeout(() => { glanceOffsetX = dir; }, 480);
         setTimeout(() => { glanceOffsetX = 0; }, 1220);
       }
@@ -894,19 +943,31 @@
     window.fairyDesktop.setIgnoreMouse(next);
   }
 
+  function computePolarGaze(dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-3) return { tx: 0, ty: 0 };
+    const mag = Math.tanh(dist / GAZE_RANGE_PX) * GAZE_MAX_TRAVEL;
+    return {
+      tx: (dx / dist) * mag,
+      ty: (dy / dist) * mag,
+    };
+  }
+
   function updateGaze(clientX, clientY) {
     const rect = coreEl.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    gazeTargetX = Math.tanh((clientX - cx) / 260) * 4.2;
-    gazeTargetY = Math.tanh((clientY - cy) / 260) * 4.2;
+    const mg = computePolarGaze(clientX - cx, clientY - cy);
+    gazeTargetX = mg.tx;
+    gazeTargetY = mg.ty;
     if (duoMode && partnerCoreEl && !partnerCoreEl.classList.contains('hidden')) {
       const pr = partnerCoreEl.getBoundingClientRect();
       if (pr.width > 0) {
         const pcx = pr.left + pr.width / 2;
         const pcy = pr.top + pr.height / 2;
-        partnerGazeTargetX = Math.tanh((clientX - pcx) / 260) * 4.2;
-        partnerGazeTargetY = Math.tanh((clientY - pcy) / 260) * 4.2;
+        const pg = computePolarGaze(clientX - pcx, clientY - pcy);
+        partnerGazeTargetX = pg.tx;
+        partnerGazeTargetY = pg.ty;
       }
     }
   }

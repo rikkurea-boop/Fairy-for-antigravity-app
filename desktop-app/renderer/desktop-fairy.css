@@ -899,6 +899,8 @@ html, body {
   animation-delay: var(--fz3-lash-delay, 0s);
 }
 
+.fz3-p-eyeball-clip,
+.fz3-p-eyeball,
 .fz3-p-sclera,
 .fz3-p-iris-outer,
 .fz3-p-iris-blue,
