@@ -992,6 +992,94 @@
   let youkaiAudioCtx = null;
   let youkaiBootRunId = 0;
   let youkaiBootVoiceAudio = null;
+  let youkaiHackCascadeRawBuf = null;
+  let youkaiHackCascadeBuffer = null;
+  let youkaiHackCascadeNode = null;
+  let youkaiHackCascadeGain = null;
+  let youkaiHackCascadeEl = null;
+
+  function preloadYoukaiHackCascadeRaw() {
+    if (youkaiHackCascadeRawBuf) return Promise.resolve(youkaiHackCascadeRawBuf);
+    return fetch('/audio/youkai-hack-cascade.wav')
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buf) => {
+        if (buf) youkaiHackCascadeRawBuf = buf;
+        return youkaiHackCascadeRawBuf;
+      })
+      .catch(() => null);
+  }
+  preloadYoukaiHackCascadeRaw();
+
+  function prepareYoukaiHackCascadeBuffer() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!youkaiAudioCtx) {
+      try { youkaiAudioCtx = new AC(); } catch {}
+    }
+    const ac = youkaiAudioCtx;
+    if (!ac) return;
+    preloadYoukaiHackCascadeRaw().then((raw) => {
+      if (!raw || ac !== youkaiAudioCtx) return;
+      try {
+        ac.decodeAudioData(raw.slice(0))
+          .then((decoded) => {
+            if (ac === youkaiAudioCtx) youkaiHackCascadeBuffer = decoded;
+          })
+          .catch(() => {});
+      } catch {}
+    });
+  }
+
+  function stopYoukaiHackCascadeAudio() {
+    if (youkaiHackCascadeNode) {
+      try { youkaiHackCascadeNode.stop(); } catch {}
+      try { youkaiHackCascadeNode.disconnect(); } catch {}
+      youkaiHackCascadeNode = null;
+    }
+    if (youkaiHackCascadeGain) {
+      try { youkaiHackCascadeGain.disconnect(); } catch {}
+      youkaiHackCascadeGain = null;
+    }
+    if (youkaiHackCascadeEl) {
+      try {
+        youkaiHackCascadeEl.pause();
+        youkaiHackCascadeEl.currentTime = 0;
+      } catch {}
+      youkaiHackCascadeEl = null;
+    }
+  }
+
+  function startYoukaiHackCascadeAudio() {
+    const vol = Math.min(1, Math.max(0, prefs.volume / 100));
+    stopYoukaiHackCascadeAudio();
+    if (vol <= 0) return true;
+    if (youkaiAudioCtx && youkaiHackCascadeBuffer) {
+      try {
+        if (youkaiAudioCtx.state === 'suspended') {
+          try { youkaiAudioCtx.resume(); } catch {}
+        }
+        const src = youkaiAudioCtx.createBufferSource();
+        const g = youkaiAudioCtx.createGain();
+        src.buffer = youkaiHackCascadeBuffer;
+        g.gain.setValueAtTime(vol, youkaiAudioCtx.currentTime);
+        src.connect(g).connect(youkaiAudioCtx.destination);
+        src.start(0);
+        youkaiHackCascadeNode = src;
+        youkaiHackCascadeGain = g;
+        return true;
+      } catch {}
+    }
+    try {
+      const el = new Audio('/audio/youkai-hack-cascade.wav');
+      el.volume = vol;
+      el.play().catch(() => {});
+      youkaiHackCascadeEl = el;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function stopYoukaiBoot() {
     youkaiBootRunId += 1;
     if (youkaiBootRaf) {
@@ -1005,6 +1093,8 @@
       } catch {}
       youkaiBootVoiceAudio = null;
     }
+    stopYoukaiHackCascadeAudio();
+    youkaiHackCascadeBuffer = null;
     if (youkaiAudioCtx) {
       try { youkaiAudioCtx.close(); } catch {}
       youkaiAudioCtx = null;
@@ -1145,6 +1235,7 @@
   function startYoukaiBootOverlay(videoEl = bootVideo) {
     ensureYoukaiWinSprites();
     stopYoukaiBoot();
+    prepareYoukaiHackCascadeBuffer();
     const runId = youkaiBootRunId;
     const yStage = $('youkai-boot-stage');
     const yCanvas = $('youkai-boot-canvas');
@@ -1393,6 +1484,7 @@
     let lastCodeTick = -1;
     let lastStaticGlitchIdx = -1;
     let codeBassPlayed = false;
+    let hackCascadeStarted = false;
     let climaxSfxPlayed = false;
     let glitch63Played = false;
     let syncBlink1Played = false;
@@ -1947,12 +2039,15 @@
 
       if (!codeBassPlayed) {
         codeBassPlayed = true;
-        playYoukaiBootTone('hack-enter', 0);
+        hackCascadeStarted = startYoukaiHackCascadeAudio();
+        if (!hackCascadeStarted) {
+          playYoukaiBootTone('hack-enter', 0);
+        }
       }
       const tickBucket = Math.floor(elapsedMs / 65);
       if (tickBucket !== lastCodeTick) {
         lastCodeTick = tickBucket;
-        playYoukaiBootTone('code', tickBucket);
+        if (!hackCascadeStarted) playYoukaiBootTone('code', tickBucket);
       }
 
       let activeGlitchIdx = -1;
@@ -1965,7 +2060,7 @@
       }
       if (activeGlitchIdx !== -1 && activeGlitchIdx !== lastStaticGlitchIdx) {
         lastStaticGlitchIdx = activeGlitchIdx;
-        playYoukaiBootTone('static-hit', activeGlitchIdx);
+        if (!hackCascadeStarted) playYoukaiBootTone('static-hit', activeGlitchIdx);
       }
 
       const inGlitch = activeGlitchIdx !== -1;
@@ -2032,7 +2127,7 @@
           const popKey = 'hack_' + wi;
           if (!hddPopPlayed.has(popKey)) {
             hddPopPlayed.add(popKey);
-            playYoukaiBootTone('pop', wi);
+            if (!hackCascadeStarted) playYoukaiBootTone('pop', wi);
           }
           const winAge = elapsedMs - spawnMs;
           const pu = Math.min(1, winAge / 135);
@@ -3263,7 +3358,7 @@
       let videoVolFactor = 0;
       if (stage === 'video-counter') {
         if (t >= T_COUNTER_END_S) videoVolFactor = 0;
-        else if (t >= T_COUNTER_END_S - 0.12) videoVolFactor = Math.max(0, (T_COUNTER_END_S - t) / 0.12);
+        else if (t >= T_COUNTER_END_S - 0.035) videoVolFactor = Math.max(0, (T_COUNTER_END_S - t) / 0.035);
         else videoVolFactor = 1;
       } else if (stage === 'video-pre') {
         if (t >= 4.10) videoVolFactor = 0;
@@ -3281,6 +3376,12 @@
       } catch {}
       if (youkaiBootVoiceAudio) {
         try { youkaiBootVoiceAudio.volume = baseVol; } catch {}
+      }
+      if (youkaiHackCascadeGain && youkaiAudioCtx) {
+        try { youkaiHackCascadeGain.gain.setValueAtTime(baseVol, youkaiAudioCtx.currentTime); } catch {}
+      }
+      if (youkaiHackCascadeEl) {
+        try { youkaiHackCascadeEl.volume = baseVol; } catch {}
       }
 
       if (ctx) {
