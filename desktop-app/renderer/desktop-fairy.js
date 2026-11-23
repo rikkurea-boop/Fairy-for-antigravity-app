@@ -1067,14 +1067,32 @@
         src.stop(now + delay + durSec + 0.01);
       };
 
-      if (kind === 'code') {
-        if (value === 0) {
-          fireTone('sawtooth', 62, 40, 2.45, 0.13);
-          fireTone('sine', 124, 52, 2.2, 0.08);
-        }
-        const f = 460 + ((value * 211) % 1040);
-        fireTone('sawtooth', f, f * 0.85, 0.036, 0.044);
-        fireTone('square', f * 1.48, f * 1.2, 0.025, 0.022, 0.008);
+      if (kind === 'hack-enter') {
+        // Punchy cyber-hijack impact + rising filtered tension bed bridging video-counter -> hack-code seamlessly
+        fireTone('sine', 165, 52, 0.13, 0.22, 0);
+        fireNoiseBurst(0.08, 2800, 0.16, 0);
+        fireTone('triangle', 880, 1560, 0.075, 0.065, 0.015);
+        const bedOsc = ac.createOscillator();
+        const bedFilt = ac.createBiquadFilter();
+        const bedGain = ac.createGain();
+        bedOsc.type = 'sawtooth';
+        bedOsc.frequency.setValueAtTime(58, now + 0.04);
+        bedOsc.frequency.exponentialRampToValueAtTime(69, now + 2.35);
+        bedFilt.type = 'lowpass';
+        bedFilt.frequency.setValueAtTime(240, now + 0.04);
+        bedFilt.frequency.exponentialRampToValueAtTime(680, now + 2.35);
+        bedFilt.Q.setValueAtTime(2.2, now + 0.04);
+        bedGain.gain.setValueAtTime(0.0001, now + 0.04);
+        bedGain.gain.linearRampToValueAtTime(vol * 0.048, now + 0.18);
+        bedGain.gain.setValueAtTime(vol * 0.045, now + 2.05);
+        bedGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.40);
+        bedOsc.connect(bedFilt).connect(bedGain).connect(ac.destination);
+        bedOsc.start(now + 0.04);
+        bedOsc.stop(now + 2.42);
+      } else if (kind === 'code') {
+        const f = 520 + ((value * 211) % 980);
+        fireTone('triangle', f, f * 1.06, 0.028, 0.028);
+        fireTone('square', f * 1.48, f * 1.32, 0.018, 0.014, 0.006);
       } else if (kind === 'static-hit') {
         fireNoiseBurst(0.09, 1250 + (value % 5) * 280, 0.22);
         fireTone('sawtooth', 165, 58, 0.095, 0.14);
@@ -1594,16 +1612,9 @@
         return { usedSprite: true, usedOrigCodeSprite: false };
       }
       if (variant === 'code') {
-        if (isDimBg && isSpriteReady(YOUKAI_WIN_SPRITES.origCode)) {
-          targetCtx.save();
-          targetCtx.globalAlpha *= 0.92;
-          targetCtx.drawImage(YOUKAI_WIN_SPRITES.origCode, x, y, w, h);
-          targetCtx.restore();
-          return { usedSprite: true, usedOrigCodeSprite: true };
-        }
         if (isSpriteReady(YOUKAI_WIN_SPRITES.codeShell)) {
           targetCtx.save();
-          if (isDimBg) targetCtx.globalAlpha *= 0.90;
+          if (isDimBg) targetCtx.globalAlpha *= 0.96;
           targetCtx.drawImage(YOUKAI_WIN_SPRITES.codeShell, x, y, w, h);
           targetCtx.restore();
           return { usedSprite: true, usedOrigCodeSprite: false };
@@ -1841,8 +1852,8 @@
         const ly = codeTop + r * lineH - fracPx;
         if (ly < codeTop - lineH || ly > bodyY + bodyH) continue;
         const txt = FAIRY_OS_WINDOW_CODE[idx];
-        const inDarkPlumBottom = (ly - bodyY) > bodyH * 0.52;
-        targetCtx.fillStyle = inDarkPlumBottom ? 'rgba(222, 206, 216, 0.56)' : 'rgba(42, 12, 30, 0.88)';
+        const inDarkPlumBottom = (ly - bodyY) > bodyH * 0.62;
+        targetCtx.fillStyle = inDarkPlumBottom ? 'rgba(244, 232, 240, 0.82)' : 'rgba(42, 12, 30, 0.88)';
         targetCtx.fillText(txt, x + indentLeft, ly, w - indentLeft - padLeft);
       }
       targetCtx.restore();
@@ -1863,7 +1874,7 @@
 
       targetCtx.save();
       const glitchSlot = Math.floor(elapsedMs / 360) + seedOffset;
-      const glitchWin = (dangerMode || isDimBg) && (glitchSlot % (dangerMode ? 17 : 19) === 0);
+      const glitchWin = !dangerMode && isDimBg && (glitchSlot % 19 === 0);
       const chrome = drawVintageCrtWindowChrome(targetCtx, x, y, w, h, titleH, isDimBg, glitchWin ? 'alert' : 'code', seedOffset);
       if (chrome.usedOrigCodeSprite) {
         targetCtx.restore();
@@ -1936,7 +1947,7 @@
 
       if (!codeBassPlayed) {
         codeBassPlayed = true;
-        playYoukaiBootTone('code', 0);
+        playYoukaiBootTone('hack-enter', 0);
       }
       const tickBucket = Math.floor(elapsedMs / 65);
       if (tickBucket !== lastCodeTick) {
@@ -3250,7 +3261,11 @@
       const t = Number(videoEl.currentTime) || 0;
       const baseVol = Math.min(1, Math.max(0, prefs.volume / 100));
       let videoVolFactor = 0;
-      if (stage === 'video-counter' || stage === 'video-pre') {
+      if (stage === 'video-counter') {
+        if (t >= T_COUNTER_END_S) videoVolFactor = 0;
+        else if (t >= T_COUNTER_END_S - 0.12) videoVolFactor = Math.max(0, (T_COUNTER_END_S - t) / 0.12);
+        else videoVolFactor = 1;
+      } else if (stage === 'video-pre') {
         if (t >= 4.10) videoVolFactor = 0;
         else if (t >= 3.92) videoVolFactor = Math.max(0, (4.10 - t) / 0.18);
         else videoVolFactor = 1;
