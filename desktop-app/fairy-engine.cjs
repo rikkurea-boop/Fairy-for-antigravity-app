@@ -761,7 +761,7 @@ function analyzeDialogueContext({ entry = {}, userText = '', modelText = '', voi
     dialogueQuip = '— Tôi đã ghi nhận vấn đề Master vừa nêu. Đang rà soát nguyên nhân và khoanh vùng lỗi ngay.';
   } else if (SMUG_RE.test(promptText)) {
     emotionMood = 'smug';
-    dialogueQuip = '— Ting~ Chuyện nhỏ thôi, Master. Hiệu suất của hệ thống H.D.D thế hệ III vốn luôn vượt kỳ vọng mà.';
+    dialogueQuip = '— Ting~ Chuyện nhỏ thôi, Master. Hiệu suất của hệ thống HDD thế hệ III vốn luôn vượt kỳ vọng mà.';
   } else if (COMFORT_RE.test(promptText)) {
     emotionMood = 'comforting';
     dialogueQuip = 'Đừng căng thẳng quá, Master. Ngài cứ nói chuyện hoặc giao việc tiếp — Fairy vẫn đang đồng hành cùng ngài đây.';
@@ -778,7 +778,7 @@ function analyzeDialogueContext({ entry = {}, userText = '', modelText = '', voi
       dialogueQuip = 'Mọi thứ vẫn trong tầm kiểm soát. Master nhớ giữ nhịp nghỉ hợp lý nhé.';
     } else if (Number(entry.toolCount) >= 3 && (baseMood === 'done' || entry.lastEvent === 'Stop')) {
       emotionMood = 'smug';
-      dialogueQuip = `Hoàn tất gọn gàng ${entry.toolCount} thao tác công cụ — đúng chuẩn hệ thống H.D.D, thưa Master.`;
+      dialogueQuip = `Hoàn tất gọn gàng ${entry.toolCount} thao tác công cụ — đúng chuẩn hệ thống HDD, thưa Master.`;
     } else if (/(hoàn tất|thành công|đã xong|sẵn sàng)/i.test(replyHead)) {
       emotionMood = 'done';
       dialogueQuip = '— Ting~ Kết quả đã sẵn sàng để Master duyệt qua.';
@@ -1230,6 +1230,7 @@ function stripSpeechMarkdown(raw) {
   s = s.replace(/:\s*\r?\n+/g, '. ');
   s = s.replace(/\r?\n+/g, '. ');
   s = s.replace(/[*#_~>|`]/g, ' ');
+  s = s.replace(/\bH\s*\.\s*D\s*\.\s*D\b/gi, 'HDD');
   s = s.replace(/\.{2,}/g, '.');
   s = s.replace(/\s*\.\s*/g, '. ');
   return s.replace(/\s+/g, ' ').trim();
@@ -2518,12 +2519,12 @@ async function executeButlerAction(req = {}) {
       ? usage.topModels.map((m) => `${m.label}: ${formatCompactTokens(m.uncached)}`).join(' · ')
       : 'Chưa có lượt gọi model nào hôm nay';
     const card =
-      `ĐIỆN NĂNG H.D.D (${usage.billLabel})\n` +
+      `ĐIỆN NĂNG HDD (${usage.billLabel})\n` +
       `• Hôm nay: ${formatCompactTokens(usage.todayUncached)} / ${formatCompactTokens(usage.budgetTokens)} (${usage.budgetPct}%)\n` +
       `• Cache đọc: ${formatCompactTokens(usage.todayCacheRead)} · Phiên này: ${formatCompactTokens(usage.sessionUncached)}\n` +
       `• Mô hình: ${modelsLine}\n` +
-      `• Lưu ý: Số liệu token thực tế từ log cục bộ so với Định mức H.D.D tự đặt.`;
-    const speechText = `Ghi nhận dữ liệu: Hôm nay hệ thống đã dùng ${formatCompactTokens(usage.todayUncached)} token mới, đạt ${usage.budgetPct}% định mức Điện năng H.D.D.`;
+      `• Lưu ý: Số liệu token thực tế từ log cục bộ so với Định mức HDD tự đặt.`;
+    const speechText = `Ghi nhận dữ liệu: Hôm nay hệ thống đã dùng ${formatCompactTokens(usage.todayUncached)} token mới, đạt ${usage.budgetPct}% định mức Điện năng HDD.`;
     if (req?.speak && ttsEnabled && !IS_SMOKE_TEST && !snap.voiceActive) {
       enqueueFairySpeech(speechText).catch(() => {});
     }
@@ -2580,7 +2581,7 @@ async function executeButlerAction(req = {}) {
   if (action === 'open-workspace') {
     const targetPath = resolveBestWorkspacePath(snap);
     if (!targetPath) {
-      return { ok: false, mood: 'alert', quip: 'Chưa tìm thấy thư mục dự án nào trong Bộ nhớ H.D.D.' };
+      return { ok: false, mood: 'alert', quip: 'Chưa tìm thấy thư mục dự án nào trong Bộ nhớ HDD.' };
     }
     const err = await openPathNative(targetPath);
     if (err) {
@@ -2592,7 +2593,7 @@ async function executeButlerAction(req = {}) {
   if (action === 'git-status') {
     const repos = butler.collectGitStatus({ cwd: snap.cwd || '', workspaceUris: snap.workspaceUris || [] });
     if (!repos.length) {
-      return { ok: true, kind: 'git', repos: [], mood: 'idle', quip: 'Chưa phát hiện kho Git nào trong danh sách H.D.D.' };
+      return { ok: true, kind: 'git', repos: [], mood: 'idle', quip: 'Chưa phát hiện kho Git nào trong danh sách HDD.' };
     }
     const text = repos
       .map((r) => `🌿 ${r.name} [${r.branch}]: ${r.dirtyCount === 0 ? 'sạch' : `${r.dirtyCount} thay đổi`}${r.ahead ? ` · ↑${r.ahead}` : ''}`)
@@ -2626,7 +2627,7 @@ async function executeButlerAction(req = {}) {
       return { ok: false, mood: 'alert', quip: 'Đường dẫn không hợp lệ.' };
     }
     if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-      return { ok: false, mood: 'alert', quip: 'Hệ thống H.D.D chỉ cho phép mở liên kết HTTP/HTTPS an toàn.' };
+      return { ok: false, mood: 'alert', quip: 'Hệ thống HDD chỉ cho phép mở liên kết HTTP/HTTPS an toàn.' };
     }
     await openExternalNative(parsedUrl.toString());
     return {
@@ -2650,14 +2651,14 @@ async function executeButlerAction(req = {}) {
 
   if (action === 'replay-boot') {
     dispatchControlCommand('replay-boot');
-    return { ok: true, kind: 'boot', mood: 'smug', quip: '— Khởi chạy lại trình tự H.D.D.' };
+    return { ok: true, kind: 'boot', mood: 'smug', quip: '— Khởi chạy lại trình tự HDD.' };
   }
 
   if (action === 'memory-add-note') {
     const note = butler.addPinnedNote(req?.text || '');
     if (!note) return { ok: false, mood: 'alert', quip: 'Nội dung ghi chú trống.' };
     pushStateToRenderer();
-    return { ok: true, kind: 'memory', note, mood: 'done', quip: `📌 Đã lưu vào Bộ nhớ H.D.D: "${note.text}"` };
+    return { ok: true, kind: 'memory', note, mood: 'done', quip: `📌 Đã lưu vào Bộ nhớ HDD: "${note.text}"` };
   }
 
   if (action === 'memory-remove-note') {
@@ -2669,7 +2670,7 @@ async function executeButlerAction(req = {}) {
   if (action === 'memory-clear-notes') {
     butler.clearPinnedNotes();
     pushStateToRenderer();
-    return { ok: true, kind: 'memory', mood: 'done', quip: '📌 Đã dọn sạch toàn bộ ghi chú H.D.D.' };
+    return { ok: true, kind: 'memory', mood: 'done', quip: '📌 Đã dọn sạch toàn bộ ghi chú HDD.' };
   }
 
   if (action === 'memory-list' || action === 'memory-get') {

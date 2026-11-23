@@ -16,12 +16,13 @@ SR = 48000
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tune_fairy_jp import (
-    FAIRY_LOCKED_PRESET,
+    SR as DEFAULT_TTS_SR,
     build_fairy_ref_tts,
-    extract_f0_track,
     load_mono_f32,
-    render_independent_formant_android,
+    render_with_locked_preset,
     synthesize_clauses,
+    trim_silence_taper,
+    warmup_seedvc_worker,
 )
 
 
@@ -77,21 +78,19 @@ def split_band_zero_phase(sig: np.ndarray, f_lo: float, f_hi: float, sr: int = S
 
 
 def generate_boot_vi_voice(src_ref_wav: str, out_wav: str, text: str = "Hệ thống khởi động hoàn tất."):
-    """Synthesize Vietnamese Fairy boot line with the locked Android DSP preset."""
+    """Synthesize Vietnamese Fairy boot line with the locked Seed-VC 44.1kHz + Fairy V3-B preset."""
+    warmup_seedvc_worker()
     y_src = load_mono_f32(src_ref_wav)
     with tempfile.TemporaryDirectory() as tmpd:
         tts, voice_id = build_fairy_ref_tts(y_src, tmpd)
-        y_raw = synthesize_clauses(tts, voice_id, [text])
-        f0s_syn, _, _ = extract_f0_track(y_raw)
-        syn_vals = f0s_syn[f0s_syn > 0]
-        syn_f0 = float(np.median(syn_vals)) if len(syn_vals) else 245.0
-        auto_pitch = round(float(np.clip(228.0 / max(150.0, syn_f0), 0.89, 0.96)), 4)
-
-        render_independent_formant_android(
-            y_raw,
+        y_raw = synthesize_clauses(tts, voice_id, [text], persona="fairy")
+        y_seg = trim_silence_taper(y_raw.astype(np.float32), sr=DEFAULT_TTS_SR, pad_ms=45)
+        y_seg = np.concatenate([y_seg, np.zeros(int(0.120 * DEFAULT_TTS_SR), dtype=np.float32)])
+        render_with_locked_preset(
+            y_seg,
             out_wav,
-            base_pitch=auto_pitch,
-            **FAIRY_LOCKED_PRESET,
+            persona="fairy",
+            seedvc_wait_sec=90.0,
         )
 
 
@@ -208,6 +207,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--ref", default=os.path.join(script_dir, "ref_trucly_raw.wav"))
     parser.add_argument("--text", default="Hệ thống khởi động hoàn tất.")
+    parser.add_argument("--save-voice", default="", help="Optional path to save synthesized Fairy boot speech WAV.")
     args = parser.parse_args()
 
     plugin_mp4 = os.path.join(repo_root, "antigravity-plugin", "assets", "boot.mp4")
@@ -218,8 +218,11 @@ def main():
         vi_wav = os.path.join(tmpd, "vi_boot_line.wav")
         mixed_wav = os.path.join(tmpd, "boot_stereo_vi.wav")
 
-        print("1. Synthesizing Vietnamese boot line via Fairy locked preset...")
+        print("1. Synthesizing Vietnamese boot line via Seed-VC 44.1kHz + Fairy V3-B preset...")
         generate_boot_vi_voice(args.ref, vi_wav, text=args.text)
+        if args.save_voice:
+            os.makedirs(os.path.dirname(os.path.abspath(args.save_voice)), exist_ok=True)
+            shutil.copy2(vi_wav, args.save_voice)
 
         print("2. Attenuating ZH Mid vocal (4.26-5.68s) while preserving mechanical boot & Side stereo...")
         replace_speech_in_boot_audio(plugin_mp4, vi_wav, mixed_wav)

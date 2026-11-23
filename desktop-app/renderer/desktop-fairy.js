@@ -956,7 +956,7 @@
 
   // ---------- Phase Switching (Boot -> Greet -> Dock) ----------
   const QUIPS = [
-    '— Ting~ Mọi luồng H.D.D và Antigravity đang đồng bộ chuẩn xác ở 82 mili-giây, thưa Master.',
+    '— Ting~ Mọi luồng HDD và Antigravity đang đồng bộ chuẩn xác ở 82 mili-giây, thưa Master.',
     'Hiệu năng của hệ thống này vẫn ở mức tối đa. Ngài cứ giao việc phức tạp lại đây.',
     'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — công bằng chứ?',
     'Đang chờ chỉ thị tiếp theo của ngài. Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang ghi sổ đấy nhé.',
@@ -975,7 +975,7 @@
   function greetingByTime() {
     const slot = greetSlotByTime();
     if (activePersona === 'youkai') {
-      if (slot === 'morning') return 'Cài đặt hoàn tất! Tôi là Youkai — rất hân hạnh được tiếp quản H.D.D sáng nay~';
+      if (slot === 'morning') return 'Cài đặt hoàn tất! Tôi là Youkai — rất hân hạnh được tiếp quản HDD sáng nay~';
       if (slot === 'noon') return 'Giữa trưa rồi đấy, Master. Dữ liệu của Fairy quá nhàm chán, để Youkai điều phối cho.';
       if (slot === 'afternoon') return 'Buổi chiều thú vị nhé. Cổng xâm nhập Youkai đang chạy ở công suất tối đa~';
       if (slot === 'evening') return 'Màn đêm buông xuống là giờ của Youkai. Cẩn thận kẻo bị tôi hack sạch tab đấy nhé.';
@@ -3911,7 +3911,7 @@
       if (window.fairyDesktop && window.fairyDesktop.butlerAction) {
         window.fairyDesktop.butlerAction({ action: 'set-assistant-mode', mode: 'instant' }).catch(() => {});
       }
-      openBubble('hybrid', '— Trợ lý Tức thì H.D.D sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt", "pomodoro 25") hoặc bấm nút nhanh.');
+      openBubble('hybrid', '— Trợ lý Tức thì HDD sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt", "pomodoro 25") hoặc bấm nút nhanh.');
       setIgnoreMouse(false);
       chatInputActive = true;
       syncWindowFocusability();
@@ -4677,7 +4677,7 @@
         playStateTransition();
         $('b-quip').textContent = res && res.executedDirect
           ? '— Ting~ Đã gửi thẳng vào phiên Antigravity qua Plugin API.'
-          : '— Đã chuyển lệnh qua Plugin Bridge. Nếu khung Fairy H.D.D chưa tải bản mới, ngài đóng/mở lại 1 lần.';
+          : '— Đã chuyển lệnh qua Plugin Bridge. Nếu khung Fairy HDD chưa tải bản mới, ngài đóng/mở lại 1 lần.';
         syncWindowLayout();
       } catch {
         layerEl.dataset.mood = prevMood;
@@ -5045,7 +5045,7 @@
         if (phase !== 'dock') setPhase('dock');
         assistantMode = 'instant';
         runButlerUiAction({ action: 'set-assistant-mode', mode: 'instant' });
-        openBubble('hybrid', '— Trợ lý Tức thì H.D.D sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt") hoặc bấm nút nhanh.');
+        openBubble('hybrid', '— Trợ lý Tức thì HDD sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt") hoặc bấm nút nhanh.');
         setIgnoreMouse(false);
         chatInputActive = true;
         syncWindowFocusability();

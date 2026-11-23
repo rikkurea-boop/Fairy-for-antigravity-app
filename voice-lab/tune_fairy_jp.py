@@ -11,6 +11,7 @@ import json
 import os
 import platform
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -745,6 +746,22 @@ def build_fairy_ref_tts(y_src: np.ndarray, tmpdir: str, sr: int = SR):
     return tts, voice_id
 
 
+_RE_HDD_DOTS = re.compile(r"\bH\s*\.\s*D\s*\.\s*D\b\.?", re.IGNORECASE)
+_RE_HDD_PLAIN = re.compile(r"\bHDD\b")
+_RE_YOUKAI_WORD = re.compile(r"\bYou?kai\b", re.IGNORECASE)
+
+
+def normalize_tts_pronunciation(text: str) -> str:
+    """Normalize dotted H.D.D/HDD and Youkai/Yokai spellings for clear VieNeu-TTS pronunciation."""
+    s = str(text or "")
+    if not s:
+        return ""
+    s = _RE_HDD_DOTS.sub("Hắt đê đê", s)
+    s = _RE_HDD_PLAIN.sub("Hắt đê đê", s)
+    s = _RE_YOUKAI_WORD.sub("Yo kai", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def synthesize_clauses(tts, voice_id: str, clauses, sr: int = SR, persona: str = "fairy") -> np.ndarray:
     """Synthesize conversational clauses via VieNeu-TTS keeping natural Vietnamese prosody."""
     is_youkai = str(persona or "").strip().lower() == "youkai"
@@ -754,12 +771,15 @@ def synthesize_clauses(tts, voice_id: str, clauses, sr: int = SR, persona: str =
     gap = np.zeros(int(0.160 * sr), dtype=np.float32)
     parts = []
     for idx, txt in enumerate(clauses):
-        seg = tts.infer(txt, voice=voice, temperature=temp, top_k=topk, silence_p=0.14).astype(np.float32)
+        norm_txt = normalize_tts_pronunciation(txt)
+        if not norm_txt:
+            continue
+        seg = tts.infer(norm_txt, voice=voice, temperature=temp, top_k=topk, silence_p=0.14).astype(np.float32)
         seg = np.concatenate([seg, np.zeros(int(0.120 * sr), dtype=np.float32)])
         parts.append(trim_silence_taper(seg, sr=sr, pad_ms=40))
         if idx < len(clauses) - 1:
             parts.append(gap)
-    return np.concatenate(parts)
+    return np.concatenate(parts) if parts else np.zeros(int(0.05 * sr), dtype=np.float32)
 
 
 class _SeedVcClient:

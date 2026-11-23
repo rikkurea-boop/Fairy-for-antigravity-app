@@ -48,7 +48,8 @@ def emit_json(payload: dict):
 
 
 def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
-    text = re.sub(r"\s+", " ", str(raw or "")).strip()
+    text = re.sub(r"\bH\s*\.\s*D\s*\.\s*D\b", "HDD", str(raw or ""), flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
     if not text:
         return []
     parts = [p.strip(" -—–~") for p in re.split(r"(?<=[.!?])\s+|\n+", text)]
@@ -62,7 +63,7 @@ def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
             buf = ""
             for sp in subparts:
                 if buf and len(buf) + len(sp) + 1 > 210 and len(buf) >= 95:
-                    clauses.append(buf)
+                    clauses.append(tf.normalize_tts_pronunciation(buf))
                     total_len += len(buf) + 1
                     buf = sp
                     if len(clauses) >= max_clauses or total_len >= max_chars:
@@ -72,7 +73,7 @@ def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
             if buf and len(clauses) < max_clauses and total_len < max_chars:
                 if not re.search(r"[.,!?;:]$", buf):
                     buf += "."
-                clauses.append(buf)
+                clauses.append(tf.normalize_tts_pronunciation(buf))
                 total_len += len(buf) + 1
             if len(clauses) >= max_clauses or total_len >= max_chars:
                 break
@@ -81,7 +82,7 @@ def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
             part += "."
         if clauses and total_len + len(part) + 1 > max_chars:
             break
-        clauses.append(part)
+        clauses.append(tf.normalize_tts_pronunciation(part))
         total_len += len(part) + 1
         if len(clauses) >= max_clauses:
             break

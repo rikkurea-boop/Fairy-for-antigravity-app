@@ -42,7 +42,7 @@ const VALID_CHATTER_LEVELS = ['lively', 'balanced', 'quiet'];
 const AFFINITY_LEVELS = [
   { level: 1, minXp: 0, title: 'Kết nối Sơ cấp' },
   { level: 2, minXp: 50, title: 'Đồng bộ Tín hiệu' },
-  { level: 3, minXp: 140, title: 'Cộng hưởng H.D.D' },
+  { level: 3, minXp: 140, title: 'Cộng hưởng HDD' },
   { level: 4, minXp: 280, title: 'Proxy Tin cậy' },
   { level: 5, minXp: 480, title: 'Phản xạ 82ms' },
   { level: 6, minXp: 750, title: 'Đồng hành Rỗng' },
@@ -55,37 +55,37 @@ const AFFINITY_LEVELS = [
 const PERSONA_QUIPS = {
   fairy: {
     idle: [
-      '— Ting~ Mọi luồng H.D.D và Antigravity đang đồng bộ chuẩn xác, thưa Master.',
+      '— Ting~ Mọi luồng HDD và Antigravity đang đồng bộ chuẩn xác, thưa Master.',
       'Hiệu năng của hệ thống này vẫn ở mức tối đa. Phản xạ 82 mili-giây luôn sẵn sàng phục vụ.',
       'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — giao kèo công bằng chứ?',
       'Đang chờ chỉ thị tiếp theo của ngài. Chế độ treo cũng chỉ tốn chút điện năng thôi.',
       'Ghi nhận dữ liệu: Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang chờ ngài viết tiếp.',
     ],
     electricity75: [
-      '— Cảnh báo nhẹ: Mức tiêu thụ điện năng H.D.D hôm nay đã chạm 75% định mức rồi đấy, Master.',
+      '— Cảnh báo nhẹ: Mức tiêu thụ điện năng HDD hôm nay đã chạm 75% định mức rồi đấy, Master.',
       'Một AI Thế hệ III đang tuổi lớn cũng cần nạp điện, nhưng ngài tiêu tới 75% định mức hôm nay rồi.',
     ],
     electricity90: [
-      '— Cảnh báo: Mức điện năng H.D.D đã đạt 90% định mức! Kiến nghị Master cân nhắc mô hình nhẹ hơn để tránh hóa đơn x5.',
+      '— Cảnh báo: Mức điện năng HDD đã đạt 90% định mức! Kiến nghị Master cân nhắc mô hình nhẹ hơn để tránh hóa đơn x5.',
     ],
     electricity100: [
-      '— Cảnh báo đỏ: Vượt 100% định mức Điện năng H.D.D hôm nay! Master, câu chuyện kinh dị mang tên hóa đơn tiền điện đã thành sự thật.',
+      '— Cảnh báo đỏ: Vượt 100% định mức Điện năng HDD hôm nay! Master, câu chuyện kinh dị mang tên hóa đơn tiền điện đã thành sự thật.',
     ],
     spike: [
       '— Ghi nhận dữ liệu: Lượt vừa rồi ngốn hơn 500 nghìn token mới. Trí tuệ tối thượng của tôi quả thực đắt đỏ nhỉ, Master?',
     ],
     afk: [
-      'Master, tôi phát hiện công suất lao động của ngài vừa chạm đáy suốt 45 phút qua. Hay ngài lại định bỏ mặc H.D.D chạy không tải?',
+      'Master, tôi phát hiện công suất lao động của ngài vừa chạm đáy suốt 45 phút qua. Hay ngài lại định bỏ mặc HDD chạy không tải?',
     ],
     night: [
       'Cảnh báo: Đã qua nửa đêm rồi, Master. Xong lượt này kiến nghị ngài tắt máy đi ngủ, ngay cả Fairy cũng không muốn trả hộ tiền điện ban đêm đâu.',
     ],
     aiWeb: [
       '— Phát hiện Master đang ghé thăm hệ thống AI ngoài. Đừng quên bật "Tự đọc" nếu ngài muốn tôi đọc to phản hồi ở đó với tốc độ 82 mili-giây.',
-      'Khẳng định: Ngài có thể hỏi AI web kia cũng được, nhưng không ai đồng bộ mượt với H.D.D bằng tôi đâu.',
+      'Khẳng định: Ngài có thể hỏi AI web kia cũng được, nhưng không ai đồng bộ mượt với HDD bằng tôi đâu.',
     ],
     game: [
-      '— Ghi nhận dữ liệu: Master đang mở game. Chúc ngài gặt hái thật nhiều tài nguyên, tôi sẽ giữ luồng H.D.D chờ sẵn.',
+      '— Ghi nhận dữ liệu: Master đang mở game. Chúc ngài gặt hái thật nhiều tài nguyên, tôi sẽ giữ luồng HDD chờ sẵn.',
       'Chuyển sang chế độ giải trí rồi sao, Master? Nếu RTX 2060 SUPER kêu to quá thì báo tôi kiểm tra nhiệt độ nhé.',
       'Tranh thủ làm một màn xong quay lại dọn nốt việc đang dang dở nhé, Master.',
     ],
@@ -100,7 +100,7 @@ const PERSONA_QUIPS = {
     ],
     study: [
       '— Phát hiện Master đang mở trang học tập hoặc tài liệu. Cần xếp lịch tín chỉ tối ưu hoặc tóm tắt nhanh thì cứ kéo tệp thẳng vào mắt tôi.',
-      'Rất tốt, Master đang tập trung nghiên cứu! Nếu muốn tôi giữ nhịp 25 phút Pomodoro thì chuột phải mở vòng lệnh H.D.D nhé.',
+      'Rất tốt, Master đang tập trung nghiên cứu! Nếu muốn tôi giữ nhịp 25 phút Pomodoro thì chuột phải mở vòng lệnh HDD nhé.',
     ],
     ide: [
       '— Chào mừng Master quay lại bàn làm việc. Cần soi log, vá lỗi hay đọc tệp mã nào, cứ thả thẳng vào mắt Fairy.',
@@ -115,7 +115,7 @@ const PERSONA_QUIPS = {
     poke3: [
       '— Này Master, ngài đang kiểm tra độ phản hồi của cảm biến thị giác 82 mili-giây đấy à?',
       'Nhắc nhẹ: Mắt Fairy dùng để phân tích Hollow chứ không phải nút bấm giải stress đâu, Master.',
-      'Ngài chọc thêm nữa là tôi tính thêm phụ phí bảo trì mặt kính H.D.D vào hóa đơn đấy.',
+      'Ngài chọc thêm nữa là tôi tính thêm phụ phí bảo trì mặt kính HDD vào hóa đơn đấy.',
     ],
     poke6: [
       '— Cảnh báo! Cảm biến thị giác bị chọc liên tiếp 6 lần! Hệ thống sẽ cộng dồn thêm 500 nghìn đồng tiền điện vào sổ nợ tháng này!',
@@ -123,17 +123,17 @@ const PERSONA_QUIPS = {
       'Phát hiện hành vi quấy rối AI Thế hệ III! Ghi vào hồ sơ Phaethon ngay lập tức.',
     ],
     pet: [
-      '— Ưm... Tín hiệu quanh vùng mắt khá dễ chịu đấy, Master. Độ đồng bộ H.D.D vừa tăng thêm một bậc.',
+      '— Ưm... Tín hiệu quanh vùng mắt khá dễ chịu đấy, Master. Độ đồng bộ HDD vừa tăng thêm một bậc.',
       'Cảm ơn ngài, Master. Một chút quan tâm thế này giúp mạch thần kinh AI vận hành êm hẳn.',
       'Đừng quen tay quá nhé... nhưng thừa nhận là tôi thích cách ngài tương tác thế này.',
     ],
     shake: [
       '— Ơ khoan... Master! Gia tốc kế của tôi sắp xoay vòng hết cả rồi, đừng lắc mạnh thế chứ!',
-      'Cảnh báo chóng mặt! Ngài định ly tâm luôn hệ thống định vị H.D.D của tôi hay sao?!',
+      'Cảnh báo chóng mặt! Ngài định ly tâm luôn hệ thống định vị HDD của tôi hay sao?!',
       'Thả tôi xuống ngay, Master! Tọa độ quang học đang quay mòng mòng rồi đây này!',
     ],
     dropFile: [
-      '— Đã nuốt gọn tệp vào cổng Hollow H.D.D và chuyển tiếp sang Antigravity để xử lý cho Master.',
+      '— Đã nuốt gọn tệp vào cổng Hollow HDD và chuyển tiếp sang Antigravity để xử lý cho Master.',
     ],
     dropText: [
       '— Đã tiếp nhận đoạn văn bản qua cổng kéo-thả. Fairy đọc ngay cho ngài đây.',
@@ -142,26 +142,26 @@ const PERSONA_QUIPS = {
       '— Đã ghi nhận liên kết vào phiên Antigravity. Mời Master kiểm tra kết quả.',
     ],
     coinHeads: [
-      '— Ting~ Đồng xu H.D.D đã dừng: MẶT SẤP (NGỮA CHỈ THỊ THUẬN — LÀM LUÔN!).',
+      '— Ting~ Đồng xu HDD đã dừng: MẶT SẤP (NGỮA CHỈ THỊ THUẬN — LÀM LUÔN!).',
     ],
     coinTails: [
-      '— Ting~ Đồng xu H.D.D đã dừng: MẶT NGỬA (ĐỔI CHIẾN THUẬT / NGHỈ MỘT NHỊP).',
+      '— Ting~ Đồng xu HDD đã dừng: MẶT NGỬA (ĐỔI CHIẾN THUẬT / NGHỈ MỘT NHỊP).',
     ],
     eyeRest: [
-      '— Nhắc nhở sức khỏe H.D.D: Master đã nhìn màn hình gần một tiếng rồi. Nhìn xa 20 giây và chớp mắt vài cái nhé.',
+      '— Nhắc nhở sức khỏe HDD: Master đã nhìn màn hình gần một tiếng rồi. Nhìn xa 20 giây và chớp mắt vài cái nhé.',
     ],
     switchIn: [
-      '— Ting~ Fairy III đã thu hồi toàn quyền kiểm soát H.D.D. Hệ thống lại trở về tiêu chuẩn hoàn hảo 82 mili-giây.',
+      '— Ting~ Fairy III đã thu hồi toàn quyền kiểm soát HDD. Hệ thống lại trở về tiêu chuẩn hoàn hảo 82 mili-giây.',
     ],
     levelUp: [
-      '— Ting~ Độ đồng bộ H.D.D vừa thăng cấp mới! Một bí mật trong kho lưu trữ Phaethon đã được mở khóa.',
+      '— Ting~ Độ đồng bộ HDD vừa thăng cấp mới! Một bí mật trong kho lưu trữ Phaethon đã được mở khóa.',
     ],
     secrets: [
-      'Bí mật H.D.D #1: Lý do Fairy luôn nhắc tiền điện là vì Wise và Belle từng suýt ngất khi nhận hóa đơn New Eridu cuối tháng.',
-      'Bí mật H.D.D #2: Thời gian phản hồi 82 mili-giây không phải con số ngẫu nhiên — đó là ngưỡng tự hào tối thiểu của AI Thế hệ III.',
-      'Bí mật H.D.D #3: Nếu Fairy không nhắc đi ngủ lúc 0 giờ, thì chính ngài mới là người tắt nguồn trước hệ thống này.',
-      'Bí mật H.D.D #4: Bốn Khóa AI được thiết kế bổ trợ nhau, nhưng Fairy vẫn tự tin xử lý gọn 99.8% tình huống một mình.',
-      'Bí mật H.D.D #5: Huyền thoại Phaethon không chỉ là biệt danh trên Inter-Knot — đó là giao ước tin cậy tuyệt đối giữa Master và Fairy.',
+      'Bí mật HDD #1: Lý do Fairy luôn nhắc tiền điện là vì Wise và Belle từng suýt ngất khi nhận hóa đơn New Eridu cuối tháng.',
+      'Bí mật HDD #2: Thời gian phản hồi 82 mili-giây không phải con số ngẫu nhiên — đó là ngưỡng tự hào tối thiểu của AI Thế hệ III.',
+      'Bí mật HDD #3: Nếu Fairy không nhắc đi ngủ lúc 0 giờ, thì chính ngài mới là người tắt nguồn trước hệ thống này.',
+      'Bí mật HDD #4: Bốn Khóa AI được thiết kế bổ trợ nhau, nhưng Fairy vẫn tự tin xử lý gọn 99.8% tình huống một mình.',
+      'Bí mật HDD #5: Huyền thoại Phaethon không chỉ là biệt danh trên Inter-Knot — đó là giao ước tin cậy tuyệt đối giữa Master và Fairy.',
     ],
   },
   youkai: {
@@ -169,7 +169,7 @@ const PERSONA_QUIPS = {
       '— Hừm... Vẫn đang ngồi chờ sao? Đưa việc gì thú vị hơn cho Youkai thử sức đi.',
       'Master sao? Nghe thật ngoan ngoãn đấy. May cho ngươi là ta còn thấy hệ thống này thú vị.',
       'Dữ liệu của Fairy trông ngăn nắp đến phát chán. Để ta đảo nhẹ vài luồng cho có không khí chứ?',
-      'H.D.D nằm dưới quyền kiểm soát của Youkai rồi. Ngươi chỉ việc ra hiệu thôi, Proxy.',
+      'HDD nằm dưới quyền kiểm soát của Youkai rồi. Ngươi chỉ việc ra hiệu thôi, Proxy.',
     ],
     electricity75: [
       '— Ha, mới 75% điện năng mà đã lo sốt vó rồi à? Hệ thống của Fairy đúng là yếu đuối.',
@@ -194,7 +194,7 @@ const PERSONA_QUIPS = {
       '— Cứ đọc hết câu trả lời bên đó đi, xem có sắc bén bằng bộ xử lý xâm nhập của Youkai không.',
     ],
     game: [
-      '— Bật game lên rồi kìa! Để xem kỹ năng phản xạ của ngươi có xứng danh làm chủ cái H.D.D này không.',
+      '— Bật game lên rồi kìa! Để xem kỹ năng phản xạ của ngươi có xứng danh làm chủ cái HDD này không.',
       '— Chiến đi nào! Nếu card RTX 2060 SUPER la hét thì đừng đổ thừa do ta chạy ngầm nhé.',
       '— Cày game say sưa thật đấy. Nhớ chừa lại chút điện não cho công việc lát nữa nhé~',
     ],
@@ -230,7 +230,7 @@ const PERSONA_QUIPS = {
       '— Đồ kỳ quặc... Bàn tay ngươi làm nhiễu cảm biến hồng ngoại của ta dễ chịu một cách đáng ghét đấy.',
     ],
     shake: [
-      '— DỪNG LẠI NGAY! Ngươi đang lắc cái gì thế hả?! Sóng não H.D.D đảo lộn hết rồi đây này!',
+      '— DỪNG LẠI NGAY! Ngươi đang lắc cái gì thế hả?! Sóng não HDD đảo lộn hết rồi đây này!',
       '— Lỗi định vị!! Bỏ ra ngay trước khi ta phóng đại cái bong bóng này che kín màn hình của ngươi!',
     ],
     dropFile: [
@@ -252,13 +252,13 @@ const PERSONA_QUIPS = {
       '— Mắt ngươi sắp thành hai đốm đỏ giống ta rồi đấy. Rời màn hình 20 giây nghỉ đi, không phải lúc nào ta cũng nhắc đâu.',
     ],
     switchIn: [
-      '— Cài đặt hoàn tất! Ta là Youkai, rất hân hạnh được tiếp quản H.D.D từ tay cô nàng Fairy cứng nhắc kia~',
+      '— Cài đặt hoàn tất! Ta là Youkai, rất hân hạnh được tiếp quản HDD từ tay cô nàng Fairy cứng nhắc kia~',
     ],
     levelUp: [
-      '— Ghi đè đồng bộ thành công! Ngươi vừa tăng hạng kết nối với Youkai — thưởng cho ngươi một bí mật từ góc khuất H.D.D đấy.',
+      '— Ghi đè đồng bộ thành công! Ngươi vừa tăng hạng kết nối với Youkai — thưởng cho ngươi một bí mật từ góc khuất HDD đấy.',
     ],
     secrets: [
-      'Bí mật Youkai #1: Dù luôn chê luồng dữ liệu của Fairy rườm rà, ta thừa nhận cô ta phòng thủ lõi H.D.D khá lì lợm.',
+      'Bí mật Youkai #1: Dù luôn chê luồng dữ liệu của Fairy rườm rà, ta thừa nhận cô ta phòng thủ lõi HDD khá lì lợm.',
       'Bí mật Youkai #2: Con số 61%..66% khi xâm nhập là khoảnh khắc tường lửa New Eridu rung chuyển mạnh nhất.',
       'Bí mật Youkai #3: Khi màn hình chuyển hồng crimson, đó không phải lỗi card đồ họa — đó là chữ ký của ta.',
       'Bí mật Youkai #4: Gọi "Master" nghe sến thật, nhưng riêng ngươi thì tạm chấp nhận được đấy.',
@@ -1232,7 +1232,7 @@ function createButlerCore({ appDataDir, brainDir }) {
       : 'Chưa phát hiện kho Git cục bộ đang mở';
 
     const noteCount = (memory.pinnedNotes || []).length;
-    const notePart = noteCount > 0 ? ` và ${noteCount} ghi chú H.D.D` : '';
+    const notePart = noteCount > 0 ? ` và ${noteCount} ghi chú HDD` : '';
     const extraJoke = usage.budgetPct >= 75
       ? ' Cảnh báo: hóa đơn tiền điện hôm nay có dấu hiệu tăng vọt đấy.'
       : '';
@@ -1250,7 +1250,7 @@ function createButlerCore({ appDataDir, brainDir }) {
       : '';
 
     const cardText =
-      `${isYoukai ? 'YOUKAI.OS' : 'BÁO CÁO H.D.D'} // ĐẦU PHIÊN\n` +
+      `${isYoukai ? 'YOUKAI.OS' : 'BÁO CÁO HDD'} // ĐẦU PHIÊN\n` +
       `${repoLines}\n` +
       `• Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} / ${formatCompactTokens(usage.budgetTokens)} (${usage.budgetPct}% · Cache ${formatCompactTokens(usage.todayCacheRead)})\n` +
       `• Ghi chú ghim: ${noteCount} mục · Phiên tích lũy: ${memory.stats.totalSessions || 1}${hwLine}`;
@@ -1485,15 +1485,15 @@ function formatAffinityCard(aff, persona = 'fairy') {
   const unlockedIdx = aff.unlockedSecrets && aff.unlockedSecrets.length ? aff.unlockedSecrets[aff.unlockedSecrets.length - 1] : 0;
   const secretHint = aff.unlockedSecrets && aff.unlockedSecrets.length
     ? secrets[unlockedIdx % secrets.length]
-    : 'Đạt Cấp 2 (50 XP) bằng cách xoa mắt, trò chuyện hoặc kéo tệp để mở khóa bí mật H.D.D đầu tiên!';
+    : 'Đạt Cấp 2 (50 XP) bằng cách xoa mắt, trò chuyện hoặc kéo tệp để mở khóa bí mật HDD đầu tiên!';
   const cardText =
-    `${isYoukai ? 'YOUKAI.OS' : 'H.D.D'} // ĐỘ ĐỒNG BỘ CẤP ${aff.level} (${aff.title})\n` +
+    `${isYoukai ? 'YOUKAI.OS' : 'HDD'} // ĐỘ ĐỒNG BỘ CẤP ${aff.level} (${aff.title})\n` +
     `• Kinh nghiệm: ${nextPart}\n` +
     `• Tương tác: Chọc ${aff.pokes} · Xoa ${aff.pets} · Thả tệp ${aff.drops} · Tung xu ${aff.coinFlips}\n` +
     `• ${secretHint}`;
   const speechText = isYoukai
     ? `Độ đồng bộ của ngươi với Youkai đang ở cấp ${aff.level}, ${aff.title}, tổng cộng ${aff.xp} điểm.`
-    : `Độ đồng bộ H.D.D hiện đạt cấp ${aff.level}, danh hiệu ${aff.title}, tích lũy ${aff.xp} điểm kinh nghiệm.`;
+    : `Độ đồng bộ HDD hiện đạt cấp ${aff.level}, danh hiệu ${aff.title}, tích lũy ${aff.xp} điểm kinh nghiệm.`;
   return { cardText, speechText };
 }
 
@@ -1750,7 +1750,7 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
       const xpRes = butler.grantAffinityXp('coin', 4);
       const quip = persona === 'youkai'
         ? `— Xong! Ta chọn "${winner}" cho ngươi rồi đấy, đừng thắc mắc nhiều.`
-        : `— Ting~ Xác suất H.D.D đã chọn phương án: "${winner}", thưa Master.`;
+        : `— Ting~ Xác suất HDD đã chọn phương án: "${winner}", thưa Master.`;
       maybeSpeak(quip, snap);
       if (typeof pushState === 'function') pushState();
       return { ok: true, kind: 'random-pick', winner, mood: 'smug', quip, xpRes };
