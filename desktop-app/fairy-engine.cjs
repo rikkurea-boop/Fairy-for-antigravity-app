@@ -1437,14 +1437,14 @@ function startVoiceWorker() {
 }
 
 let autoMuteAntigravity = true;
-let lastMuteSyncAt = 0;
+let agVoiceModeOpen = false;
+let lastAppliedAgMute = null;
 
 function syncAntigravityMuteState(force = false) {
   if (!IS_WIN || IS_SMOKE_TEST || IS_SELF_TEST || !voiceWorkerReady) return;
-  const now = Date.now();
-  if (!force && now - lastMuteSyncAt < 3800) return;
-  lastMuteSyncAt = now;
-  const shouldMute = Boolean(ttsEnabled && autoMuteAntigravity);
+  const shouldMute = Boolean(ttsEnabled && autoMuteAntigravity && agVoiceModeOpen);
+  if (!force && lastAppliedAgMute === shouldMute) return;
+  lastAppliedAgMute = shouldMute;
   sendVoiceWorkerCommand(shouldMute ? 'MUTE_ANTIGRAVITY' : 'UNMUTE_ANTIGRAVITY', {}, 1500).catch(() => {});
 }
 
@@ -1520,9 +1520,14 @@ async function triggerAntigravityVoice(payload = {}) {
       : mode === 'focus-chat'
         ? 'FOCUS_CHAT'
         : 'VOICE_MODE';
+  const shouldMuteNow = cmd === 'VOICE_MODE' && Boolean(ttsEnabled && autoMuteAntigravity);
+  if (shouldMuteNow) {
+    agVoiceModeOpen = true;
+    lastAppliedAgMute = true;
+  }
   return sendVoiceWorkerCommand(
     cmd,
-    { muteAg: Boolean(ttsEnabled && autoMuteAntigravity) },
+    { muteAg: shouldMuteNow },
     voiceWorkerReady ? 4500 : 8000
   );
 }
@@ -2137,13 +2142,17 @@ async function pollLiveVoiceSubtitle() {
       ? await readMacVoiceSubtitle()
       : await sendVoiceWorkerCommand(
           'READ_VOICE_SUBTITLE',
-          { muteAg: Boolean(ttsEnabled && autoMuteAntigravity) },
+          { muteAg: false },
           900
         );
     const now = Date.now();
     if (!res || !res.ok) {
       nextDelay = res?.error === 'mac_accessibility_or_timeout' ? 3000 : res?.error === 'window_not_found' ? 2000 : 1000;
     } else if (!res.voiceOpen) {
+      if (agVoiceModeOpen || lastAppliedAgMute === true) {
+        agVoiceModeOpen = false;
+        syncAntigravityMuteState(false);
+      }
       const wasOpen = Boolean(liveUiaSubtitle?.voiceOpen);
       if (wasOpen) {
         liveUiaSubtitle = null;
@@ -2151,6 +2160,10 @@ async function pollLiveVoiceSubtitle() {
       }
       nextDelay = IS_MAC ? 1200 : 700;
     } else {
+      if (!agVoiceModeOpen) {
+        agVoiceModeOpen = true;
+        syncAntigravityMuteState(false);
+      }
       nextDelay = IS_MAC ? 500 : 350;
       const rawSub = String(res.subtitle || '').replace(/\s+/g, ' ').trim();
       if (liveUiaSubtitle) {

@@ -5,6 +5,7 @@ diag/
 live-*.wav
 *.tmp.wav
 voice-lab/VieNeu-TTS/
+voice-lab/seed-vc/
 .venv/
 voice-home.txt
 *.log

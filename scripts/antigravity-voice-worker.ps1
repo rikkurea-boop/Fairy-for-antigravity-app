@@ -1099,10 +1099,6 @@ public static class AntigravityVoiceBridge {
       return "{\"ok\":true,\"process\":\"" + EscapeJson(procName) + "\",\"title\":\"" + EscapeJson(titleSb.ToString()) + "\"}";
     }
 
-    if (muteAg) {
-      SetProcessMute("Antigravity", true);
-    }
-
     IntPtr hwnd = FindAntigravityWindow();
     if (hwnd == IntPtr.Zero) return "{\"ok\":false,\"error\":\"window_not_found\"}";
 
