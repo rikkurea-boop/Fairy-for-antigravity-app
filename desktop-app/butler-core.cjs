@@ -573,6 +573,7 @@ function createEmptyMemory(now = Date.now()) {
       hardwareAlerts: true,
       eyeRestReminder: true,
       duoMode: false,
+      dropAutoSend: false,
     },
     affinity: {
       xp: 0,
@@ -610,6 +611,7 @@ function normalizeMemoryShape(raw) {
     hardwareAlerts: prefsRaw.hardwareAlerts !== undefined ? Boolean(prefsRaw.hardwareAlerts) : true,
     eyeRestReminder: prefsRaw.eyeRestReminder !== undefined ? Boolean(prefsRaw.eyeRestReminder) : true,
     duoMode: Boolean(prefsRaw.duoMode),
+    dropAutoSend: Boolean(prefsRaw.dropAutoSend),
   };
 
   const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
@@ -1001,6 +1003,7 @@ function createButlerCore({ appDataDir, brainDir }) {
     if (patch.hardwareAlerts !== undefined) memory.preferences.hardwareAlerts = Boolean(patch.hardwareAlerts);
     if (patch.eyeRestReminder !== undefined) memory.preferences.eyeRestReminder = Boolean(patch.eyeRestReminder);
     if (patch.duoMode !== undefined) memory.preferences.duoMode = Boolean(patch.duoMode);
+    if (patch.dropAutoSend !== undefined) memory.preferences.dropAutoSend = Boolean(patch.dropAutoSend);
     if (patch.assistantMode === 'instant' || patch.assistantMode === 'antigravity') {
       memory.preferences.assistantMode = patch.assistantMode;
     }
@@ -1572,51 +1575,64 @@ const TEXT_CODE_EXTS = new Set([
   '.html', '.css', '.scss', '.json', '.yaml', '.yml', '.toml', '.md', '.txt', '.csv', '.log', '.sql', '.ps1', '.sh',
 ]);
 
-function prepareDroppedPayload({ paths = [], text = '', url = '' } = {}) {
+function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '', imageDataUrl = '', fromClipboard = false } = {}) {
+  if (fromClipboard) {
+    return { kind: 'clipboard' };
+  }
+
   const cleanPaths = Array.isArray(paths)
     ? paths.map((p) => String(p || '').trim()).filter((p) => p && existsSync(p))
     : [];
   const cleanUrl = String(url || '').trim() || extractFirstUrl(text);
   const cleanText = String(text || '').trim();
+  const cleanImgUrl = String(imageUrl || '').trim();
+  const cleanImgData = String(imageDataUrl || '').trim();
 
   if (cleanPaths.length > 0) {
-    const fileNotes = [];
-    for (const filePath of cleanPaths.slice(0, 4)) {
+    const imgPaths = [];
+    const otherPaths = [];
+    for (const filePath of cleanPaths.slice(0, 6)) {
       const ext = extname(filePath).toLowerCase();
-      const name = basename(filePath);
-      let sizeKb = 0;
-      try {
-        sizeKb = Math.max(1, Math.round(statSync(filePath).size / 1024));
-      } catch {}
-      if (IMAGE_EXTS.has(ext)) {
-        fileNotes.push(`[Hình ảnh: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`);
-      } else if (TEXT_CODE_EXTS.has(ext)) {
-        let excerpt = '';
-        try {
-          excerpt = readFileSync(filePath, 'utf-8').slice(0, 1400).trim();
-        } catch {}
-        fileNotes.push(
-          excerpt
-            ? `[Tệp mã/văn bản: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}\n\`\`\`\n${excerpt}\n\`\`\``
-            : `[Tệp: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`
-        );
-      } else {
-        fileNotes.push(`[Tệp: ${name} (${sizeKb} KB)] Đường dẫn: ${filePath}`);
-      }
+      if (IMAGE_EXTS.has(ext)) imgPaths.push(filePath);
+      else otherPaths.push(filePath);
+    }
+    if (imgPaths.length > 0) {
+      const extraText = [cleanText, ...otherPaths].filter(Boolean).join('\n');
+      return {
+        kind: 'image',
+        count: cleanPaths.length,
+        paths: imgPaths,
+        otherPaths,
+        names: cleanPaths.map((p) => basename(p)),
+        text: extraText,
+      };
     }
     return {
       kind: 'file',
       count: cleanPaths.length,
+      paths: cleanPaths.slice(0, 6),
       names: cleanPaths.map((p) => basename(p)),
-      bridgeMessage: `Master vừa thả ${cleanPaths.length} tệp vào H.D.D để nhờ phân tích/xử lý:\n${fileNotes.join('\n\n')}`,
+      text: cleanText,
+    };
+  }
+
+  if ((cleanImgData && /^data:image\//i.test(cleanImgData)) || (cleanImgUrl && /^https?:\/\//i.test(cleanImgUrl))) {
+    const note = cleanText && cleanText !== cleanImgUrl && cleanText !== cleanUrl ? cleanText : '';
+    return {
+      kind: 'web-image',
+      imageDataUrl: /^data:image\//i.test(cleanImgData) ? cleanImgData : '',
+      imageUrl: /^https?:\/\//i.test(cleanImgUrl) ? cleanImgUrl : '',
+      url: cleanUrl,
+      text: note,
     };
   }
 
   if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
+    const note = cleanText && cleanText !== cleanUrl ? `\n${cleanText.slice(0, 600)}` : '';
     return {
       kind: 'url',
       url: cleanUrl,
-      bridgeMessage: `Master vừa thả liên kết vào H.D.D: ${cleanUrl}${cleanText && cleanText !== cleanUrl ? `\nGhi chú: ${cleanText.slice(0, 500)}` : ''}`,
+      text: `${cleanUrl}${note}`,
     };
   }
 
@@ -1624,7 +1640,6 @@ function prepareDroppedPayload({ paths = [], text = '', url = '' } = {}) {
     return {
       kind: 'text',
       text: cleanText,
-      bridgeMessage: cleanText.length > 420 ? `Master vừa thả đoạn văn bản vào H.D.D:\n${cleanText.slice(0, 1600)}` : '',
     };
   }
   return { kind: 'empty' };
@@ -1678,7 +1693,7 @@ function shouldSpeakForInteraction(chatterLevel = 'lively', kind = 'poke', count
   return kind === 'pet' || kind === 'shake' || (kind === 'poke' && count >= 6);
 }
 
-function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emitButlerEvent, pushState, executeHybridAction }) {
+function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emitButlerEvent, pushState, executeHybridAction, injectToAntigravityChat }) {
   let hwVitals = null;
   let hwTimer = null;
   let lastAppCategory = '';
@@ -1929,52 +1944,75 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
     }
 
     if (action === 'drop-payload') {
-      const prepared = prepareDroppedPayload({ paths: req?.paths, text: req?.text, url: req?.url });
+      const targetPersona = (req?.persona === 'youkai' || req?.persona === 'fairy') ? req.persona : persona;
+      const prepared = prepareDroppedPayload({
+        paths: req?.paths,
+        text: req?.text,
+        url: req?.url,
+        imageUrl: req?.imageUrl,
+        imageDataUrl: req?.imageDataUrl,
+        fromClipboard: Boolean(req?.fromClipboard),
+      });
       if (prepared.kind === 'empty') {
-        return { ok: false, mood: 'idle', quip: 'Không đọc được dữ liệu vừa thả vào mắt, thưa Master.' };
+        return { ok: false, persona: targetPersona, mood: 'idle', quip: 'Không đọc được dữ liệu vừa thả vào mắt, thưa Master.' };
       }
-      const xpRes = butler.grantAffinityXp('drop', 12);
-      const now = Date.now();
-      if (prepared.kind === 'file' || prepared.kind === 'url') {
-        if (typeof executeHybridAction === 'function') {
-          await executeHybridAction({
-            action: 'send-message',
-            conversationId: req?.conversationId || snap?.conversationId || '',
-            message: prepared.bridgeMessage,
-          });
+
+      const prefsNow = butler.loadMemory().preferences || {};
+      const autoSend = typeof req?.autoSend === 'boolean' ? req.autoSend : Boolean(prefsNow.dropAutoSend);
+      const injectRes = (typeof injectToAntigravityChat === 'function')
+        ? await injectToAntigravityChat({
+          ...prepared,
+          autoSend,
+          conversationId: req?.conversationId || snap?.conversationId || '',
+        })
+        : null;
+
+      if (!injectRes || !injectRes.ok) {
+        if (injectRes?.error === 'window_not_found') {
+          return {
+            ok: false,
+            persona: targetPersona,
+            mood: 'alert',
+            quip: 'Không tìm thấy cửa sổ Antigravity đang mở để đưa nội dung vào thanh chat, Master.',
+          };
         }
-        const quipKey = prepared.kind === 'file' ? 'dropFile' : 'dropUrl';
-        const quip = pickQuip(quipKey, now, persona);
-        maybeSpeak(quip, snap);
-        if (typeof pushState === 'function') pushState();
         return {
-          ok: true,
-          kind: 'drop-payload',
-          mood: 'working',
-          quip: prepared.names ? `${quip}\n• Tệp: ${prepared.names.join(', ')}` : `${quip}\n• URL: ${prepared.url}`,
-          chip: `+${xpRes.gain} XP · ĐÃ NUỐT TỆP`,
-          xpRes,
+          ok: false,
+          persona: targetPersona,
+          mood: 'idle',
+          quip: 'Không thể dán nội dung vừa thả sang thanh chat Antigravity.',
         };
       }
 
-      // Dropped text
-      const shortPreview = prepared.text.replace(/\s+/g, ' ').trim().slice(0, 260);
-      if (prepared.bridgeMessage && typeof executeHybridAction === 'function') {
-        await executeHybridAction({
-          action: 'send-message',
-          conversationId: req?.conversationId || snap?.conversationId || '',
-          message: prepared.bridgeMessage,
-        });
-      } else {
-        maybeSpeak(shortPreview, snap, true);
-      }
+      const xpRes = butler.grantAffinityXp('drop', 12);
+      const label = prepared.kind === 'clipboard'
+        ? 'nội dung Clipboard'
+        : (prepared.kind === 'image' || prepared.kind === 'web-image')
+          ? (prepared.names ? prepared.names.join(', ') : 'hình ảnh')
+          : prepared.kind === 'file'
+            ? (prepared.names ? prepared.names.join(', ') : 'tệp')
+            : prepared.kind === 'url'
+              ? (prepared.url || 'liên kết')
+              : `"${String(prepared.text || '').replace(/\s+/g, ' ').trim().slice(0, 120)}"`;
+
+      const quip = targetPersona === 'youkai'
+        ? (autoSend
+          ? `— Xong! Đã tống thẳng ${label} vào Antigravity rồi đấy.`
+          : `— Đã dán ${label} vào thanh chat Antigravity cho ngươi. Kiểm tra lại rồi bấm Enter đi.`)
+        : (autoSend
+          ? `— Ting~ Đã thả và gửi thẳng ${label} vào Antigravity cho Master.`
+          : `— Ting~ Đã dán ${label} vào thanh chat Antigravity, mời ngài xem lại và bấm gửi.`);
+
+      maybeSpeak(quip, snap, { persona: targetPersona, duoHint: 'drop' });
       if (typeof pushState === 'function') pushState();
       return {
         ok: true,
         kind: 'drop-payload',
-        mood: 'comforting',
-        quip: `${pickQuip('dropText', now, persona)}\n"${shortPreview}"`,
-        chip: `+${xpRes.gain} XP · ĐÃ NHẬN CHỮ`,
+        persona: targetPersona,
+        autoSend,
+        mood: autoSend ? 'working' : 'done',
+        quip,
+        chip: autoSend ? '+ĐÃ GỬI THẲNG' : '+ĐÃ DÁN VÀO CHAT',
         xpRes,
       };
     }

@@ -145,6 +145,7 @@
     hardwareAlerts: true,
     eyeRestReminder: true,
     duoMode: false,
+    dropAutoSend: false,
   };
   let liveState = {
     conversationId: '',
@@ -4683,51 +4684,140 @@
     }
   });
 
-  // ---------- Drag & Drop Hollow Portal (HTML5 + Tauri Native Drop) ----------
-  function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D') {
-    layerEl.dataset.dropzone = on ? '1' : '0';
+  // ---------- Drag & Drop Hollow Portal (Links, Web/Local Images, Text & Middle-Click Clipboard -> Antigravity Chat) ----------
+  function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D', targetEl = coreEl, chipFn = showCoreChip) {
     if (on) {
-      showCoreChip(label, 2500);
+      if (targetEl) targetEl.dataset.dropHover = '1';
+      if (chipFn) chipFn(label, 2500);
       setIgnoreMouse(false);
-    } else if (phase === 'dock' && bubbleEl.classList.contains('hidden') && !wheelOpen && settingsModal.classList.contains('hidden')) {
-      setIgnoreMouse(true);
+    } else {
+      if (targetEl) delete targetEl.dataset.dropHover;
+      layerEl.dataset.dropzone = '0';
+      if (phase === 'dock' && bubbleEl.classList.contains('hidden') && !wheelOpen && settingsModal.classList.contains('hidden')) {
+        setIgnoreMouse(true);
+      }
     }
   }
 
-  let htmlDragDepth = 0;
-  ['dragenter', 'dragover'].forEach((evName) => {
-    coreEl.addEventListener(evName, (e) => {
+  function extractDroppedHtmlAssets(htmlStr) {
+    const out = { imageUrl: '', imageDataUrl: '', linkUrl: '' };
+    if (!htmlStr || typeof htmlStr !== 'string') return out;
+    try {
+      const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
+      const img = doc.querySelector('img[src]');
+      if (img) {
+        const src = String(img.getAttribute('src') || '').trim();
+        if (/^data:image\//i.test(src)) out.imageDataUrl = src;
+        else if (/^https?:\/\//i.test(src)) out.imageUrl = src;
+      }
+      const a = doc.querySelector('a[href]');
+      if (a) {
+        const href = String(a.getAttribute('href') || '').trim();
+        if (/^https?:\/\//i.test(href)) out.linkUrl = href;
+      }
+    } catch {}
+    return out;
+  }
+
+  function bindEyeDropZone(targetEl, getPersonaFn, chipFn) {
+    if (!targetEl) return;
+    let dragDepth = 0;
+
+    ['dragenter', 'dragover'].forEach((evName) => {
+      targetEl.addEventListener(evName, (e) => {
+        if (phase !== 'dock') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        if (evName === 'dragenter') dragDepth += 1;
+        setDropZoneVisual(true, butlerPrefs.dropAutoSend ? 'THẢ ĐỂ GỬI AGY' : 'DÁN VÀO CHAT AGY', targetEl, chipFn);
+      });
+    });
+
+    targetEl.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) setDropZoneVisual(false, '', targetEl, chipFn);
+    });
+
+    targetEl.addEventListener('drop', async (e) => {
       if (phase !== 'dock') return;
       e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-      if (evName === 'dragenter') htmlDragDepth += 1;
-      setDropZoneVisual(true);
+      e.stopPropagation();
+      dragDepth = 0;
+      setDropZoneVisual(false, '', targetEl, chipFn);
+
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      const targetPersona = typeof getPersonaFn === 'function' ? getPersonaFn() : activePersona;
+      const droppedFiles = Array.from(dt.files || []).slice(0, 4);
+      const resolvedPaths = [];
+
+      for (const f of droppedFiles) {
+        if (f && typeof f.path === 'string' && f.path.trim()) {
+          resolvedPaths.push(f.path.trim());
+          continue;
+        }
+        if (f && f.size > 0) {
+          try {
+            const up = await fetch(`/api/drop-upload?name=${encodeURIComponent(f.name || 'dropped.bin')}`, {
+              method: 'POST',
+              body: f,
+            });
+            if (up.ok) {
+              const resJson = await up.json();
+              if (resJson && resJson.ok && resJson.path) {
+                resolvedPaths.push(resJson.path);
+              }
+            }
+          } catch {}
+        }
+      }
+
+      const htmlAssets = extractDroppedHtmlAssets(dt.getData('text/html') || '');
+      const uriRaw = dt.getData('text/uri-list') || '';
+      const uriLine = uriRaw
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l && !l.startsWith('#')) || '';
+      const txt = (dt.getData('text/plain') || '').trim();
+      const url = uriLine || htmlAssets.linkUrl || '';
+
+      if (!resolvedPaths.length && !htmlAssets.imageUrl && !htmlAssets.imageDataUrl && !url && !txt) return;
+
+      const res = await runButlerUiAction({
+        action: 'drop-payload',
+        persona: targetPersona,
+        paths: resolvedPaths,
+        url,
+        text: txt,
+        imageUrl: htmlAssets.imageUrl,
+        imageDataUrl: htmlAssets.imageDataUrl,
+        conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+      }, { openToastIfClosed: true, durationMs: 8500 });
+      if (res?.chip && chipFn) chipFn(res.chip, 2400);
     });
-  });
-  coreEl.addEventListener('dragleave', () => {
-    htmlDragDepth = Math.max(0, htmlDragDepth - 1);
-    if (htmlDragDepth === 0) setDropZoneVisual(false);
-  });
-  coreEl.addEventListener('drop', async (e) => {
-    if (phase !== 'dock') return;
-    e.preventDefault();
-    htmlDragDepth = 0;
-    setDropZoneVisual(false);
-    const dt = e.dataTransfer;
-    if (!dt) return;
-    const files = Array.from(dt.files || []).map((f) => f.path).filter(Boolean);
-    const uri = dt.getData('text/uri-list') || '';
-    const txt = dt.getData('text/plain') || '';
-    if (!files.length && !uri.trim() && !txt.trim()) return;
-    const res = await runButlerUiAction({
-      action: 'drop-payload',
-      paths: files,
-      url: uri.trim(),
-      text: txt.trim(),
-      conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
-    }, { openToastIfClosed: true, durationMs: 11000 });
-    if (res?.chip) showCoreChip(res.chip, 2400);
-  });
+
+    targetEl.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+
+    targetEl.addEventListener('auxclick', async (e) => {
+      if (e.button !== 1 || phase !== 'dock') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const targetPersona = typeof getPersonaFn === 'function' ? getPersonaFn() : activePersona;
+      const res = await runButlerUiAction({
+        action: 'drop-payload',
+        fromClipboard: true,
+        persona: targetPersona,
+        conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+      }, { openToastIfClosed: true, durationMs: 8500 });
+      if (res?.chip && chipFn) chipFn(res.chip, 2400);
+    });
+  }
+
+  bindEyeDropZone(coreEl, () => activePersona, showCoreChip);
+  bindEyeDropZone(partnerCoreEl, () => partnerPersona, showPartnerChip);
 
   function formatCompactTokens(num) {
     const n = Math.max(0, Number(num) || 0);
@@ -4981,6 +5071,7 @@
     if ($('sw-briefing')) $('sw-briefing').dataset.on = butlerPrefs.autoBriefing !== false ? '1' : '0';
     if ($('sw-elec-alert')) $('sw-elec-alert').dataset.on = butlerPrefs.electricityAlerts !== false ? '1' : '0';
     if ($('sw-clipwatch')) $('sw-clipwatch').dataset.on = butlerPrefs.clipboardWatch ? '1' : '0';
+    if ($('sw-drop-autosend')) $('sw-drop-autosend').dataset.on = butlerPrefs.dropAutoSend ? '1' : '0';
     if ($('sw-app-banter')) $('sw-app-banter').dataset.on = butlerPrefs.appBanter !== false ? '1' : '0';
     if ($('sw-hw-alert')) $('sw-hw-alert').dataset.on = butlerPrefs.hardwareAlerts !== false ? '1' : '0';
     $('rng-volume').value = String(prefs.volume);
@@ -5385,6 +5476,16 @@
       syncPrefsUI();
       if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
         await window.fairyDesktop.setButlerPrefs({ clipboardWatch: next }).catch(() => {});
+      }
+    });
+  }
+  if ($('sw-drop-autosend')) {
+    $('sw-drop-autosend').addEventListener('click', async () => {
+      const next = !butlerPrefs.dropAutoSend;
+      butlerPrefs.dropAutoSend = next;
+      syncPrefsUI();
+      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
+        await window.fairyDesktop.setButlerPrefs({ dropAutoSend: next }).catch(() => {});
       }
     });
   }

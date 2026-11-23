@@ -18,8 +18,8 @@ const {
   writeFileSync,
 } = require('node:fs');
 const { request: httpRequest } = require('node:http');
-const { homedir } = require('node:os');
-const { dirname, join } = require('node:path');
+const { homedir, tmpdir } = require('node:os');
+const { dirname, extname, join } = require('node:path');
 const readline = require('node:readline');
 const { fileURLToPath } = require('node:url');
 const {
@@ -191,6 +191,7 @@ const companion = createCompanionOrchestrator({
   emitButlerEvent: (evt) => emitEvent('fairy:butler-event', evt),
   pushState: () => pushStateToRenderer(),
   executeHybridAction: (req) => executeHybridAction(req),
+  injectToAntigravityChat: (payload) => injectToAntigravityChat(payload),
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;
@@ -1532,6 +1533,114 @@ async function triggerAntigravityVoice(payload = {}) {
     { muteAg: shouldMuteNow },
     voiceWorkerReady ? 4500 : 8000
   );
+}
+
+function resolveFfmpegExe() {
+  const candidates = ['C:\\ffmpeg\\bin\\ffmpeg.EXE', 'C:\\ffmpeg\\bin\\ffmpeg.exe', 'ffmpeg'];
+  for (const p of candidates) {
+    if (p === 'ffmpeg' || existsSync(p)) return p;
+  }
+  return 'ffmpeg';
+}
+
+async function injectToAntigravityChat(payload = {}) {
+  if (!IS_WIN) {
+    if (payload.autoSend && payload.text) {
+      return executeHybridAction({
+        action: 'send-message',
+        conversationId: payload.conversationId || '',
+        message: payload.text,
+      });
+    }
+    return { ok: false, error: 'not_windows' };
+  }
+
+  let kind = String(payload.kind || 'text');
+  let text = String(payload.text || '');
+  let paths = Array.isArray(payload.paths) ? [...payload.paths] : [];
+  const autoSend = Boolean(payload.autoSend);
+  const dropDir = join(tmpdir(), 'fairy-hdd-drops');
+  try {
+    mkdirSync(dropDir, { recursive: true });
+  } catch {}
+
+  if (kind === 'web-image') {
+    let saved = '';
+    const dataUrl = String(payload.imageDataUrl || '');
+    const imgUrl = String(payload.imageUrl || '');
+    if (dataUrl) {
+      const m = dataUrl.match(/^data:image\/([a-z0-9+.-]+);base64,(.+)$/i);
+      if (m) {
+        try {
+          const buf = Buffer.from(m[2], 'base64');
+          if (buf.length > 0 && buf.length <= 15 * 1024 * 1024) {
+            const rawExt = String(m[1] || 'png').split('+')[0].toLowerCase();
+            const ext = ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'].includes(rawExt) ? `.${rawExt}` : '.png';
+            const outPath = join(dropDir, `web-${Date.now()}${ext}`);
+            writeFileSync(outPath, buf);
+            saved = outPath;
+          }
+        } catch {}
+      }
+    }
+    if (!saved && /^https?:\/\//i.test(imgUrl) && typeof fetch === 'function') {
+      try {
+        const res = await fetch(imgUrl, { signal: AbortSignal.timeout(8000) });
+        if (res.ok) {
+          const ab = await res.arrayBuffer();
+          const buf = Buffer.from(ab);
+          if (buf.length > 0 && buf.length <= 15 * 1024 * 1024) {
+            const ctype = String(res.headers.get('content-type') || '').toLowerCase();
+            let ext = '.png';
+            if (ctype.includes('jpeg') || /\.jpe?g(?:$|\?)/i.test(imgUrl)) ext = '.jpg';
+            else if (ctype.includes('webp') || /\.webp(?:$|\?)/i.test(imgUrl)) ext = '.webp';
+            else if (ctype.includes('gif') || /\.gif(?:$|\?)/i.test(imgUrl)) ext = '.gif';
+            const outPath = join(dropDir, `web-${Date.now()}${ext}`);
+            writeFileSync(outPath, buf);
+            saved = outPath;
+          }
+        }
+      } catch {}
+    }
+    if (saved) {
+      kind = 'image';
+      paths = [saved];
+    } else if (imgUrl || payload.url) {
+      kind = 'url';
+      text = text ? `${imgUrl || payload.url}\n${text}` : (imgUrl || payload.url);
+    } else {
+      return { ok: false, error: 'web_image_download_failed' };
+    }
+  }
+
+  if (kind === 'image' && paths.length > 0) {
+    const ff = resolveFfmpegExe();
+    paths = paths.map((p, idx) => {
+      const ext = extname(p).toLowerCase();
+      if (ext !== '.webp' && ext !== '.svg') return p;
+      const outPng = join(dropDir, `conv-${Date.now()}-${idx}.png`);
+      try {
+        execFileSync(ff, ['-y', '-v', 'error', '-i', p, outPng], { timeout: 8000, windowsHide: true });
+        if (existsSync(outPng)) return outPng;
+      } catch {}
+      return p;
+    });
+  }
+
+  const res = await sendVoiceWorkerCommand(
+    'INJECT_TO_CHAT',
+    { kind, text, paths, autoSend },
+    voiceWorkerReady ? 9000 : 12000
+  );
+
+  if ((!res || !res.ok) && res?.error === 'window_not_found' && autoSend && text) {
+    return executeHybridAction({
+      action: 'send-message',
+      conversationId: payload.conversationId || '',
+      message: text,
+    });
+  }
+  return res || { ok: false, error: 'inject_failed' };
 }
 
 function postToSidecar(port, token, reqPath, bodyObj, timeoutMs = 2500) {

@@ -221,6 +221,9 @@ public static class AntigravityVoiceBridge {
   const uint KEYEVENTF_KEYUP = 0x0002;
   const byte VK_LWIN = 0x5B;
   const byte VK_H = 0x48;
+  const byte VK_CONTROL = 0x11;
+  const byte VK_V = 0x56;
+  const byte VK_RETURN = 0x0D;
 
   static readonly Regex RecordRx = new Regex(
     @"(\b(?:record\w*|dictat\w*|transcrib\w*)\b|ghi âm)",
@@ -1072,6 +1075,147 @@ public static class AntigravityVoiceBridge {
     }
   }
 
+  static bool RunOnSta(Action action) {
+    Exception err = null;
+    var t = new Thread(() => {
+      try { action(); } catch (Exception ex) { err = ex; }
+    });
+    t.SetApartmentState(ApartmentState.STA);
+    t.Start();
+    if (!t.Join(2500)) return false;
+    return err == null;
+  }
+
+  static void SendCtrlV() {
+    keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
+    keybd_event(VK_V, 0, 0, UIntPtr.Zero);
+    Thread.Sleep(30);
+    keybd_event(VK_V, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+  }
+
+  static void SendEnter() {
+    keybd_event(VK_RETURN, 0, 0, UIntPtr.Zero);
+    Thread.Sleep(30);
+    keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+  }
+
+  static void FocusAntigravityComposer(IntPtr hwnd, RECT winRc) {
+    FocusWindow(hwnd);
+    GetWindowRect(hwnd, out winRc);
+    WakeRenderWidgetHosts(hwnd);
+    int winW = winRc.Right - winRc.Left;
+    int winH = winRc.Bottom - winRc.Top;
+    double minTop = winRc.Top + winH * 0.52;
+    System.Windows.Rect bestRect = System.Windows.Rect.Empty;
+    double bestScore = -1.0;
+
+    try {
+      AutomationElement root = AutomationElement.FromHandle(hwnd);
+      if (root != null) {
+        var editCond = new OrCondition(
+          new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+          new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document)
+        );
+        AutomationElementCollection found = root.FindAll(TreeScope.Descendants, editCond);
+        if (found != null) {
+          foreach (AutomationElement el in found) {
+            try {
+              if (!el.Current.IsKeyboardFocusable) continue;
+              var br = el.Current.BoundingRectangle;
+              if (br.IsEmpty || br.Top < minTop || br.Width < 120 || br.Height < 16 || br.Height > 340) continue;
+              double cy = br.Top + br.Height / 2.0;
+              double score = cy * 2.0 + Math.Min(br.Width, 600.0);
+              if (score > bestScore) {
+                bestScore = score;
+                bestRect = br;
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+
+    if (!bestRect.IsEmpty) {
+      ClickAt((int)(bestRect.Left + bestRect.Width * 0.5), (int)(bestRect.Top + bestRect.Height * 0.5));
+    } else {
+      ClickAt(winRc.Left + (int)(winW * 0.54), winRc.Bottom - 68);
+    }
+  }
+
+  public static string InjectToChat(string kind, string text, string[] paths, bool autoSend) {
+    IntPtr hwnd = FindAntigravityWindow();
+    if (hwnd == IntPtr.Zero) return "{\"ok\":false,\"error\":\"window_not_found\"}";
+
+    RECT winRc;
+    GetWindowRect(hwnd, out winRc);
+    FocusAntigravityComposer(hwnd, winRc);
+    Thread.Sleep(70);
+
+    string k = string.IsNullOrEmpty(kind) ? "text" : kind.Trim().ToLowerInvariant();
+    bool pasted = false;
+
+    if (k == "clipboard") {
+      SendCtrlV();
+      Thread.Sleep(240);
+      pasted = true;
+    } else {
+      if (k == "image" && paths != null) {
+        foreach (string p in paths) {
+          if (string.IsNullOrWhiteSpace(p) || !File.Exists(p)) continue;
+          bool okImg = RunOnSta(() => {
+            byte[] bytes = File.ReadAllBytes(p);
+            using (var ms = new MemoryStream(bytes))
+            using (var srcImg = Image.FromStream(ms))
+            using (var bmp = new Bitmap(srcImg)) {
+              System.Windows.Forms.Clipboard.SetImage(bmp);
+            }
+          });
+          if (okImg) {
+            Thread.Sleep(60);
+            SendCtrlV();
+            Thread.Sleep(280);
+            pasted = true;
+          }
+        }
+      } else if (k == "file" && paths != null) {
+        var sc = new System.Collections.Specialized.StringCollection();
+        foreach (string p in paths) {
+          if (!string.IsNullOrWhiteSpace(p) && File.Exists(p)) sc.Add(p);
+        }
+        if (sc.Count > 0) {
+          bool okFiles = RunOnSta(() => System.Windows.Forms.Clipboard.SetFileDropList(sc));
+          if (okFiles) {
+            Thread.Sleep(60);
+            SendCtrlV();
+            Thread.Sleep(260);
+            pasted = true;
+          }
+        }
+      }
+
+      if (!string.IsNullOrWhiteSpace(text)) {
+        string cleanT = text.Trim();
+        bool okTxt = RunOnSta(() => System.Windows.Forms.Clipboard.SetText(cleanT, System.Windows.Forms.TextDataFormat.UnicodeText));
+        if (okTxt) {
+          Thread.Sleep(55);
+          SendCtrlV();
+          Thread.Sleep(150);
+          pasted = true;
+        }
+      }
+    }
+
+    if (!pasted) return "{\"ok\":false,\"error\":\"nothing_to_paste\"}";
+
+    if (autoSend) {
+      Thread.Sleep(240);
+      SendEnter();
+    }
+
+    return "{\"ok\":true,\"injected\":true,\"kind\":\"" + EscapeJson(k) + "\",\"autoSend\":" + (autoSend ? "true" : "false") + "}";
+  }
+
   public static string Execute(string cmd) {
     return Execute(cmd, false);
   }
@@ -1162,7 +1306,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $id = [int]$req.id
     $cmd = [string]$req.cmd
     $muteAg = [bool]($req.PSObject.Properties['muteAg'] -and $req.muteAg)
-    $rawJson = [AntigravityVoiceBridge]::Execute($cmd, $muteAg)
+    if ($cmd -eq 'INJECT_TO_CHAT') {
+      $kind = if ($req.PSObject.Properties['kind']) { [string]$req.kind } else { 'text' }
+      $text = if ($req.PSObject.Properties['text']) { [string]$req.text } else { '' }
+      $autoSend = [bool]($req.PSObject.Properties['autoSend'] -and $req.autoSend)
+      [string[]]$paths = @()
+      if ($req.PSObject.Properties['paths'] -and $null -ne $req.paths) {
+        $paths = @($req.paths | ForEach-Object { [string]$_ })
+      }
+      $rawJson = [AntigravityVoiceBridge]::InjectToChat($kind, $text, $paths, $autoSend)
+    } else {
+      $rawJson = [AntigravityVoiceBridge]::Execute($cmd, $muteAg)
+    }
     $parsed = $rawJson | ConvertFrom-Json
     $parsed | Add-Member -NotePropertyName id -NotePropertyValue $id -Force
     Write-Output ($parsed | ConvertTo-Json -Compress)

@@ -662,10 +662,10 @@ fn start_hover_recovery_loop(app: AppHandle) {
                         .lock()
                         .map(|rects| {
                             rects.iter().any(|r| {
-                                lx >= r.x - 2.0
-                                    && lx <= r.x + r.width + 2.0
-                                    && ly >= r.y - 2.0
-                                    && ly <= r.y + r.height + 2.0
+                                lx >= r.x - 10.0
+                                    && lx <= r.x + r.width + 10.0
+                                    && ly >= r.y - 10.0
+                                    && ly <= r.y + r.height + 10.0
                             })
                         })
                         .unwrap_or(false);
@@ -799,6 +799,7 @@ pub fn run() {
                 .minimizable(false)
                 .visible(false)
                 .focusable(!cfg!(windows))
+                .disable_drag_drop_handler()
                 .additional_browser_args("--autoplay-policy=no-user-gesture-required")
                 .initialization_script(include_str!("tauri-bridge.js"))
                 .build()?;
@@ -808,43 +809,6 @@ pub fn run() {
                 win_set_noactivate_style(&win, true);
                 win_set_topmost_noactivate(&win);
             }
-
-            let win_drag = win.clone();
-            win.on_window_event(move |event| {
-                if let tauri::WindowEvent::DragDrop(ev) = event {
-                    match ev {
-                        tauri::DragDropEvent::Enter { paths, .. } => {
-                            let _ = win_drag.emit(
-                                "fairy:file-drag",
-                                json!({ "state": "over", "count": paths.len() }),
-                            );
-                        }
-                        tauri::DragDropEvent::Leave => {
-                            let _ = win_drag.emit(
-                                "fairy:file-drag",
-                                json!({ "state": "leave" }),
-                            );
-                        }
-                        tauri::DragDropEvent::Drop { paths, .. } => {
-                            let str_paths: Vec<String> = paths
-                                .iter()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .collect();
-                            let _ = win_drag.emit(
-                                "fairy:file-drag",
-                                json!({ "state": "leave" }),
-                            );
-                            if !str_paths.is_empty() {
-                                let _ = win_drag.emit(
-                                    "fairy:file-drop",
-                                    json!({ "paths": str_paths }),
-                                );
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            });
 
             if !smoke_test {
                 let _ = setup_tray(app.handle());

@@ -199,11 +199,13 @@ html, body {
   pointer-events: none;
   z-index: 5;
 }
-.fz3-layer[data-persona="youkai"] .fz3-drop-portal {
+.fz3-layer[data-persona="youkai"] .fz3-drop-portal,
+.fz3-core-partner[data-persona="youkai"] .fz3-drop-portal {
   border-color: rgba(255, 104, 180, 0.92);
   box-shadow: 0 0 28px rgba(255, 76, 158, 0.65), inset 0 0 18px rgba(255, 76, 158, 0.4);
 }
-.fz3-layer[data-dropzone="1"] .fz3-drop-portal {
+.fz3-layer[data-dropzone="1"] .fz3-core:not([data-drop-hover="0"]) .fz3-drop-portal,
+.fz3-core[data-drop-hover="1"] .fz3-drop-portal {
   opacity: 1;
   transform: scale(1.14) rotate(120deg);
   animation: fz3-corners 3.2s linear infinite;

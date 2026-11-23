@@ -1,12 +1,14 @@
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
@@ -442,6 +444,98 @@ pub fn remove_desktop_endpoint_file_if_owned() {
     }
 }
 
+async fn handle_drop_upload(
+    Query(params): Query<HashMap<String, String>>,
+    body: axum::body::Bytes,
+) -> Response {
+    if body.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"ok":false,"error":"empty_file"}"#,
+        )
+            .into_response();
+    }
+    if body.len() > 25 * 1024 * 1024 {
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"ok":false,"error":"file_too_large"}"#,
+        )
+            .into_response();
+    }
+
+    let raw_name = params.get("name").map(|s| s.as_str()).unwrap_or("dropped_file.bin");
+    let base_seg = raw_name.rsplit(['/', '\\']).next().unwrap_or("dropped_file.bin");
+    let mut safe_name: String = base_seg
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+        .collect();
+    while safe_name.contains("..") {
+        safe_name = safe_name.replace("..", "_");
+    }
+    let safe_name = safe_name.trim_matches('.');
+    let safe_name = if safe_name.is_empty() { "dropped_file.bin" } else { safe_name };
+    let safe_name: String = if safe_name.len() > 96 {
+        safe_name.chars().rev().take(96).collect::<String>().chars().rev().collect()
+    } else {
+        safe_name.to_string()
+    };
+
+    let drop_dir = std::env::temp_dir().join("fairy-hdd-drops");
+    if tokio::fs::create_dir_all(&drop_dir).await.is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"ok":false,"error":"mkdir_failed"}"#,
+        )
+            .into_response();
+    }
+
+    let cutoff = SystemTime::now().checked_sub(Duration::from_secs(24 * 3600));
+    if let (Some(cutoff_ts), Ok(mut rd)) = (cutoff, tokio::fs::read_dir(&drop_dir).await) {
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            if let Ok(meta) = entry.metadata().await {
+                if meta.is_file() {
+                    if let Ok(mtime) = meta.modified() {
+                        if mtime < cutoff_ts {
+                            let _ = tokio::fs::remove_file(entry.path()).await;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let stored_name = format!("{now_ms}-{safe_name}");
+    let target_path = drop_dir.join(&stored_name);
+    if tokio::fs::write(&target_path, &body).await.is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"ok":false,"error":"write_failed"}"#,
+        )
+            .into_response();
+    }
+
+    let out = json!({
+        "ok": true,
+        "path": target_path.to_string_lossy(),
+        "name": safe_name
+    })
+    .to_string();
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        out,
+    )
+        .into_response()
+}
+
 pub fn start_local_server(
     app: AppHandle,
     engine: Arc<EngineHandle>,
@@ -471,6 +565,10 @@ pub fn start_local_server(
     let router = Router::new()
         .route("/api/hook-push", post(handle_hook_push))
         .route("/api/cmd", post(handle_local_cmd))
+        .route(
+            "/api/drop-upload",
+            post(handle_drop_upload).layer(DefaultBodyLimit::max(26 * 1024 * 1024)),
+        )
         .route("/assets/voice/{name}", get(handle_voice_asset).head(handle_voice_asset))
         .route("/assets/{name}", get(handle_asset).head(handle_asset))
         .route("/", get(handle_root))
