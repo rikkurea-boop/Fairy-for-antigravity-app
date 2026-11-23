@@ -615,7 +615,7 @@
   let pendingSpeakQueue = [];
   let speakQueue = [];
   let activeSpeakReqId = 0;
-  let lastWindowLayout = { x: 0, y: 0, width: displayBounds.width, height: displayBounds.height, coreX: 130, coreY: 130, flip: false, fullscreen: true };
+  let lastWindowLayout = { x: 0, y: 0, width: displayBounds.width, height: displayBounds.height, coreX: 130, coreY: 130, flip: false, side: 'right', fullscreen: true };
   let lastFocusable = null;
   let chatInputActive = false;
 
@@ -991,34 +991,69 @@
     root.style.setProperty('--fz3-partner-y', `${Math.round(partnerLocalY)}px`);
   }
 
+  function isVerticalBubbleMode() {
+    const m = bubbleEl.dataset.mode || '';
+    return m === 'toast' || m === 'turn';
+  }
+
   function placeBubble(
     localCx = lastWindowLayout.coreX,
     localCy = lastWindowLayout.coreY,
     areaW = lastWindowLayout.width,
     areaH = lastWindowLayout.height,
-    forcedFlip = lastWindowLayout.flip,
+    forcedSideOrFlip = lastWindowLayout.side || lastWindowLayout.flip,
     partnerLocalCx = lastWindowLayout.partnerX
   ) {
     if (bubbleEl.classList.contains('hidden')) return;
-    const W = Math.max(268, bubbleEl.offsetWidth || 336);
-    const H = Math.max(80, bubbleEl.offsetHeight || 190);
     const halfEye = DOCK_SIZE / 2;
-    const gap = 16;
-    const margin = 12;
     const hasPartner = Number.isFinite(partnerLocalCx) && partnerLocalCx !== localCx;
     const leftEdgeCx = hasPartner ? Math.min(localCx, partnerLocalCx) : localCx;
     const rightEdgeCx = hasPartner ? Math.max(localCx, partnerLocalCx) : localCx;
-    const flip = typeof forcedFlip === 'boolean'
-      ? forcedFlip
-      : (rightEdgeCx + halfEye + gap + W > areaW - margin);
-    const rawX = flip ? leftEdgeCx - halfEye - gap - W : rightEdgeCx + halfEye + gap;
-    const x = Math.round(Math.min(Math.max(rawX, margin), Math.max(margin, areaW - W - margin)));
-    const minCy = Math.min(Math.round(H / 2 + 10), Math.round(areaH / 2));
-    const maxCy = Math.max(minCy, areaH - Math.round(H / 2 + 10));
-    const y = Math.round(Math.min(Math.max(localCy, minCy), maxCy));
-    bubbleEl.style.left = `${x}px`;
-    bubbleEl.style.top = `${y}px`;
-    bubbleEl.dataset.side = flip ? 'left' : 'right';
+
+    const side = (typeof forcedSideOrFlip === 'string')
+      ? forcedSideOrFlip
+      : isVerticalBubbleMode()
+        ? ((bubbleEl.dataset.speaker || activePersona) === 'youkai' ? 'bottom' : 'top')
+        : (typeof forcedSideOrFlip === 'boolean'
+            ? (forcedSideOrFlip ? 'left' : 'right')
+            : ((rightEdgeCx + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 336) > areaW - 12) ? 'left' : 'right'));
+
+    if (side === 'top' || side === 'bottom') {
+      const W = Math.max(240, bubbleEl.offsetWidth || 288);
+      const H = Math.max(48, bubbleEl.offsetHeight || 76);
+      const vGap = 12;
+      const margin = 10;
+      const clusterMidX = hasPartner ? (leftEdgeCx + rightEdgeCx) / 2 : localCx;
+      const x = Math.round(Math.min(Math.max(clusterMidX - W / 2, margin), Math.max(margin, areaW - W - margin)));
+      const rawY = side === 'top' ? (localCy - halfEye - vGap - H) : (localCy + halfEye + vGap);
+      const y = Math.round(Math.min(Math.max(rawY, 8), Math.max(8, areaH - H - 8)));
+      const sp = bubbleEl.dataset.speaker || activePersona;
+      const speakerEyeX = (hasPartner && sp !== activePersona) ? partnerLocalCx : localCx;
+      const tailX = Math.round(Math.min(Math.max(speakerEyeX - x, 20), W - 20));
+      bubbleEl.style.setProperty('--tail-x', `${tailX}px`);
+      bubbleEl.style.left = `${x}px`;
+      bubbleEl.style.top = `${y}px`;
+      bubbleEl.dataset.side = side;
+    } else {
+      bubbleEl.style.removeProperty('--tail-x');
+      const W = Math.max(268, bubbleEl.offsetWidth || 336);
+      const H = Math.max(80, bubbleEl.offsetHeight || 190);
+      const gap = 16;
+      const margin = 12;
+      const flip = side === 'left';
+      const rawX = flip ? leftEdgeCx - halfEye - gap - W : rightEdgeCx + halfEye + gap;
+      const x = Math.round(Math.min(Math.max(rawX, margin), Math.max(margin, areaW - W - margin)));
+      const minCy = Math.min(Math.round(H / 2 + 10), Math.round(areaH / 2));
+      const maxCy = Math.max(minCy, areaH - Math.round(H / 2 + 10));
+      const y = Math.round(Math.min(Math.max(localCy, minCy), maxCy));
+      bubbleEl.style.left = `${x}px`;
+      bubbleEl.style.top = `${y}px`;
+      bubbleEl.dataset.side = side;
+    }
+
+    if (window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+      window.fairyDesktop.syncInteractiveRects();
+    }
   }
 
   function syncWindowLayout() {
@@ -1030,6 +1065,8 @@
     const partnerScreenX = duoVisible ? (pos.x + partnerSide * DUO_GAP) : pos.x;
     const leftCoreScreenX = Math.min(pos.x, partnerScreenX);
     const rightCoreScreenX = Math.max(pos.x, partnerScreenX);
+    const bubbleOpen = !bubbleEl.classList.contains('hidden');
+    const verticalBubble = bubbleOpen && isVerticalBubbleMode();
 
     const wantFullscreen = phase === 'boot' || phase === 'greet' || !dockSettled || !settingsModal.classList.contains('hidden');
     if (wantFullscreen) {
@@ -1037,7 +1074,22 @@
       const localY = pos.y - displayBounds.y;
       const partnerLocalX = partnerScreenX - displayBounds.x;
       const rightLocalX = Math.max(localX, partnerLocalX);
-      const flip = (rightLocalX + DOCK_SIZE / 2 + 16 + Math.max(268, bubbleEl.offsetWidth || 336) + 12) > displayBounds.width;
+      const halfEye = DOCK_SIZE / 2;
+      let side = 'right';
+      let flip = false;
+      if (verticalBubble) {
+        const bubbleH = Math.max(48, bubbleEl.offsetHeight || 76);
+        const vGap = 12;
+        const edgePad = 14;
+        const sp = bubbleEl.dataset.speaker || activePersona;
+        const preferTop = sp !== 'youkai';
+        const canTop = (localY - halfEye - vGap - bubbleH - edgePad) >= 0;
+        const canBottom = (localY + halfEye + vGap + bubbleH + edgePad) <= displayBounds.height;
+        side = preferTop ? (canTop || !canBottom ? 'top' : 'bottom') : (canBottom || !canTop ? 'bottom' : 'top');
+      } else {
+        flip = (rightLocalX + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 336) + 12) > displayBounds.width;
+        side = flip ? 'left' : 'right';
+      }
       lastWindowLayout = {
         x: displayBounds.x,
         y: displayBounds.y,
@@ -1047,31 +1099,57 @@
         coreY: localY,
         partnerX: partnerLocalX,
         flip,
+        side,
         fullscreen: true,
       };
       setCoreCssPos(localX, localY, partnerLocalX, localY);
       if (window.fairyDesktop && window.fairyDesktop.setWindowRect) {
         window.fairyDesktop.setWindowRect({ fullscreen: true });
       }
-      placeBubble(localX, localY, displayBounds.width, displayBounds.height, flip, partnerLocalX);
+      placeBubble(localX, localY, displayBounds.width, displayBounds.height, side, partnerLocalX);
       return;
     }
 
-    const bubbleOpen = !bubbleEl.classList.contains('hidden');
     const baseMargin = (wheelOpen && !bubbleOpen) ? WHEEL_MARGIN : EYE_MARGIN;
     let winW = Math.min(displayBounds.width, (rightCoreScreenX - leftCoreScreenX) + baseMargin * 2);
     let winH = Math.min(displayBounds.height, baseMargin * 2);
     let rawWinX = leftCoreScreenX - baseMargin;
     let rawWinY = pos.y - Math.round(winH / 2);
     let flip = false;
+    let side = 'right';
 
-    if (bubbleOpen) {
+    if (verticalBubble) {
+      const bubbleW = Math.max(240, bubbleEl.offsetWidth || 288);
+      const bubbleH = Math.max(48, bubbleEl.offsetHeight || 76);
+      const vGap = 12;
+      const edgePad = 14;
+      const halfEye = DOCK_SIZE / 2;
+      const sp = bubbleEl.dataset.speaker || activePersona;
+      const preferTop = sp !== 'youkai';
+      const canTop = (pos.y - halfEye - vGap - bubbleH - edgePad) >= displayBounds.y;
+      const canBottom = (pos.y + halfEye + vGap + bubbleH + edgePad) <= (displayBounds.y + displayBounds.height);
+      side = preferTop ? (canTop || !canBottom ? 'top' : 'bottom') : (canBottom || !canTop ? 'bottom' : 'top');
+      const clusterCenterX = (leftCoreScreenX + rightCoreScreenX) / 2;
+      const desiredLeft = Math.min(leftCoreScreenX - EYE_MARGIN, clusterCenterX - bubbleW / 2 - edgePad);
+      const desiredRight = Math.max(rightCoreScreenX + EYE_MARGIN, clusterCenterX + bubbleW / 2 + edgePad);
+      const desiredTop = side === 'top'
+        ? Math.min(pos.y - EYE_MARGIN, pos.y - halfEye - vGap - bubbleH - edgePad)
+        : (pos.y - EYE_MARGIN);
+      const desiredBottom = side === 'bottom'
+        ? Math.max(pos.y + EYE_MARGIN, pos.y + halfEye + vGap + bubbleH + edgePad)
+        : (pos.y + EYE_MARGIN);
+      winW = Math.min(displayBounds.width, Math.ceil(desiredRight - desiredLeft));
+      winH = Math.min(displayBounds.height, Math.ceil(desiredBottom - desiredTop));
+      rawWinX = desiredLeft;
+      rawWinY = desiredTop;
+    } else if (bubbleOpen) {
       const bubbleW = Math.max(268, bubbleEl.offsetWidth || 336);
       const bubbleH = Math.max(120, bubbleEl.offsetHeight || 240);
       const gap = 16;
       const bubbleEdgePad = 24;
       const halfEye = DOCK_SIZE / 2;
       flip = (rightCoreScreenX + halfEye + gap + bubbleW + bubbleEdgePad) > (displayBounds.x + displayBounds.width);
+      side = flip ? 'left' : 'right';
       const desiredLeft = flip
         ? (leftCoreScreenX - halfEye - gap - bubbleW - bubbleEdgePad)
         : (leftCoreScreenX - EYE_MARGIN);
@@ -1101,6 +1179,7 @@
       coreY: localCy,
       partnerX: partnerLocalCx,
       flip,
+      side,
       fullscreen: false,
     };
     setCoreCssPos(localCx, localCy, partnerLocalCx, localCy);
@@ -1108,7 +1187,7 @@
       window.fairyDesktop.setWindowRect({ x: winX, y: winY, width: winW, height: winH });
     }
     if (bubbleOpen) {
-      placeBubble(localCx, localCy, winW, winH, flip, partnerLocalCx);
+      placeBubble(localCx, localCy, winW, winH, side, partnerLocalCx);
     }
   }
 
@@ -1183,32 +1262,28 @@
     clearTimeout(turnBubbleTimer);
     bubbleEl.dataset.mode = mode;
     bubbleEl.dataset.assistant = assistantMode;
-    const speaker = (opts?.speaker === 'fairy' || opts?.speaker === 'youkai') ? opts.speaker : '';
-    if (speaker && (mode === 'toast' || mode === 'turn')) {
-      bubbleEl.dataset.speaker = speaker;
-    } else {
-      delete bubbleEl.dataset.speaker;
-    }
-    const headerPersona = speaker || activePersona;
-    const brand = headerPersona === 'youkai' ? '🔮 YOUKAI' : '💠 FAIRY III';
+    const speaker = (opts?.speaker === 'fairy' || opts?.speaker === 'youkai') ? opts.speaker : activePersona;
+    bubbleEl.dataset.speaker = speaker;
+    const isDialogue = mode === 'toast' || mode === 'turn';
     $('bubble-head').textContent =
-      mode === 'turn'
-        ? 'HOÀN TẤT LƯỢT XỬ LÝ'
-        : mode === 'toast'
-          ? (opts?.headTitle || `${brand} // PHẢN HỒI`)
-          : assistantMode === 'instant'
-            ? `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // TRỢ LÝ TỨC THÌ`
-            : mode === 'hybrid'
-              ? `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // HYBRID CHAT`
-              : `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // GIÁM SÁT H.D.D`;
+      mode === 'hybrid'
+        ? (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY III')
+        : mode === 'usage'
+          ? (speaker === 'youkai' ? 'YOUKAI // H.D.D' : 'FAIRY III // H.D.D')
+          : (opts?.headTitle || (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY'));
     if (customQuip) {
-      $('b-quip').textContent = customQuip;
+      const cleanedQuip = isDialogue ? String(customQuip).replace(/^[—–-]\s*/, '') : String(customQuip);
+      $('b-quip').textContent = cleanedQuip;
     } else if (liveState.dialogueQuip) {
-      $('b-quip').textContent = liveState.dialogueQuip;
+      const fallbackQuip = String(liveState.dialogueQuip);
+      $('b-quip').textContent = isDialogue ? fallbackQuip.replace(/^[—–-]\s*/, '') : fallbackQuip;
     }
     bubbleEl.classList.remove('hidden');
     renderBubble();
     syncWindowLayout();
+    requestAnimationFrame(() => {
+      if (!bubbleEl.classList.contains('hidden')) syncWindowLayout();
+    });
     const closeDelay = autoCloseMs > 0 ? autoCloseMs : (mode === 'turn' ? 10000 : mode === 'toast' ? 4500 : 0);
     if (closeDelay > 0) {
       turnBubbleTimer = setTimeout(() => {
@@ -3887,10 +3962,7 @@
         !bubbleEl.dataset.richLock &&
         (bubbleEl.classList.contains('hidden') || bubbleEl.dataset.mode === 'toast' || bubbleEl.dataset.mode === 'turn')
       ) {
-        const headTitle = duoMode
-          ? (sp === 'youkai' ? '🔮 YOUKAI // ĐỐI THOẠI' : '💠 FAIRY // ĐỐI THOẠI')
-          : '';
-        openBubble('toast', `— ${payload.text}`, 10000, { speaker: sp, headTitle });
+        openBubble('toast', payload.text, 10000, { speaker: sp });
       }
     };
     const finishOrNext = () => {
@@ -4616,14 +4688,6 @@
   let lastConvSig = '';
   let lastNotesSig = '';
   function syncHybridControls() {
-    if ($('btn-mode-toggle')) {
-      const btn = $('btn-mode-toggle');
-      btn.dataset.mode = assistantMode;
-      btn.textContent = assistantMode === 'instant' ? 'TỨC THÌ' : 'AGY';
-      btn.title = assistantMode === 'instant'
-        ? 'Chế độ Trợ lý Tức thì (Toàn hệ thống). Bấm để về AGY'
-        : `Chế độ Antigravity (${liveState.sidecarPort ? `cổng ${liveState.sidecarPort}` : 'chờ sidecar'}). Bấm để sang TỨC THÌ`;
-    }
     if ($('b-chat-input')) {
       $('b-chat-input').placeholder = assistantMode === 'instant'
         ? 'Lệnh tức thì (help, đọc clipboard, mở chatgpt, pomodoro 25)...'
@@ -4945,14 +5009,21 @@
       } else {
         delete bubbleEl.dataset.richLock;
       }
-      $('b-quip').textContent = res.quip;
-      const headTitle = res.kind === 'duo-banter' ? '🎭 SONG ĐẤU // FAIRY ↔ YOUKAI' : '';
+      const sp = (res.persona === 'fairy' || res.persona === 'youkai') ? res.persona : (bubbleEl.dataset.speaker || activePersona);
       if (bubbleEl.classList.contains('hidden')) {
-        if (openToastIfClosed) openBubble('toast', res.quip, durationMs, { speaker: res.persona, headTitle });
+        $('b-quip').textContent = res.quip;
+        if (openToastIfClosed) openBubble('toast', res.quip, durationMs, { speaker: sp });
       } else {
-        if (res.persona) bubbleEl.dataset.speaker = res.persona;
-        if (headTitle && $('bubble-head')) $('bubble-head').textContent = headTitle;
+        const cleanedQuip = isVerticalBubbleMode() ? String(res.quip).replace(/^[—–-]\s*/, '') : String(res.quip);
+        $('b-quip').textContent = cleanedQuip;
+        bubbleEl.dataset.speaker = sp;
+        if (isVerticalBubbleMode() && $('bubble-head')) {
+          $('bubble-head').textContent = sp === 'youkai' ? 'YOUKAI' : 'FAIRY';
+        }
         syncWindowLayout();
+        requestAnimationFrame(() => {
+          if (!bubbleEl.classList.contains('hidden')) syncWindowLayout();
+        });
       }
     }
     playStateTransition();
@@ -4987,22 +5058,6 @@
       const cur = bubbleEl.dataset.mode;
       const next = cur === 'toast' ? 'hybrid' : cur === 'hybrid' ? 'usage' : 'hybrid';
       openBubble(next);
-    });
-  }
-
-  if ($('btn-mode-toggle')) {
-    $('btn-mode-toggle').addEventListener('click', async () => {
-      const nextMode = assistantMode === 'instant' ? 'antigravity' : 'instant';
-      assistantMode = nextMode;
-      delete bubbleEl.dataset.richLock;
-      await runButlerUiAction({ action: 'set-assistant-mode', mode: nextMode });
-      openBubble(
-        bubbleEl.dataset.mode === 'usage' ? 'usage' : 'hybrid',
-        nextMode === 'instant'
-          ? '— Đã chuyển sang Trợ lý Tức thì (Trình duyệt / Clipboard / Lệnh nhanh). Gõ "help" để xem lệnh.'
-          : '— Đã nối lại cầu Antigravity Hybrid.'
-      );
-      syncWindowFocusability();
     });
   }
 
