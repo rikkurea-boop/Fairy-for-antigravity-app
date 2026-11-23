@@ -47,7 +47,7 @@ def emit_json(payload: dict):
     REAL_STDOUT.flush()
 
 
-def split_speech_clauses(raw: str, max_chars: int = 420, max_clauses: int = 4):
+def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
     text = re.sub(r"\s+", " ", str(raw or "")).strip()
     if not text:
         return []
@@ -57,11 +57,11 @@ def split_speech_clauses(raw: str, max_chars: int = 420, max_clauses: int = 4):
     for part in parts:
         if not part or not re.search(r"[\wÀ-ỹ]", part, re.UNICODE):
             continue
-        if len(part) > 125:
+        if len(part) > 220:
             subparts = [sp.strip() for sp in re.split(r"(?<=[,;:])\s+", part) if sp.strip()]
             buf = ""
             for sp in subparts:
-                if buf and len(buf) + len(sp) + 1 > 120 and len(buf) >= 55:
+                if buf and len(buf) + len(sp) + 1 > 210 and len(buf) >= 95:
                     clauses.append(buf)
                     total_len += len(buf) + 1
                     buf = sp
@@ -102,13 +102,14 @@ def main():
     with contextlib.redirect_stdout(sys.stderr):
         y_src = tf.load_mono_f32(ref_src)
         tts, voice_id = tf.build_fairy_ref_tts(y_src, tmpd)
-        # Warm up CUDA graphs, NeuCodec, and DSP pipeline once so first reply runs at peak speed
+        # Pre-warm persistent Seed-VC 44.1kHz + RMVPE worker on GPU without delaying daemon ready
+        tf.warmup_seedvc_worker()
         warmup_out = os.path.join(tmpd, "warmup.wav")
         for idx_w, phrase in enumerate(("Sẵn sàng.", "Hệ thống đã hoàn tất cấu hình CUDA, mọi chỉ số đều đạt mức hoàn hảo.")):
             try:
-                y_w = tts.infer(phrase, voice=voice_id, temperature=0.58, top_k=20, silence_p=0.06)
+                y_w = tts.infer(phrase, voice=voice_id, temperature=0.72, top_k=25, silence_p=0.14, max_chars=240)
                 if idx_w == 1:
-                    tf.render_with_locked_preset(tf.trim_silence_taper(y_w.astype(tf.np.float32), sr=tf.SR), warmup_out)
+                    tf.apply_v3_post_chain(tf.trim_silence_taper(y_w.astype(tf.np.float32), sr=tf.SR), warmup_out, persona="fairy")
             except Exception:
                 pass
 
@@ -141,15 +142,19 @@ def main():
             t0 = time.perf_counter()
             total_chunks = len(clauses)
             chunk_paths = []
+            is_youkai = persona == "youkai"
+            voice = tf.resolve_persona_voice(tts, voice_id, persona=persona)
+            temp = 0.82 if is_youkai else 0.72
+            topk = 28 if is_youkai else 25
             for idx, clause in enumerate(clauses):
                 chunk_out = out_path if total_chunks == 1 else f"{base_root}_c{idx}{base_ext or '.wav'}"
                 tmp_out = f"{chunk_out}.tmp.wav"
                 with contextlib.redirect_stdout(sys.stderr):
-                    y_raw = tts.infer(clause, voice=voice_id, temperature=0.58, top_k=20, silence_p=0.06)
+                    y_raw = tts.infer(clause, voice=voice, temperature=temp, top_k=topk, silence_p=0.14, max_chars=240)
                     y_seg = tf.trim_silence_taper(y_raw.astype(tf.np.float32), sr=tf.SR, pad_ms=45)
-                    # Leave 120ms tail buffer so rubberband/vocoder windows never truncate the final syllable
+                    # Leave 120ms tail buffer so rubberband/vocoder/Seed-VC windows never truncate the final syllable
                     y_seg = tf.np.concatenate([y_seg, tf.np.zeros(int(0.120 * tf.SR), dtype=tf.np.float32)])
-                    tf.render_with_locked_preset(y_seg, tmp_out, persona=persona)
+                    tf.render_with_locked_preset(y_seg, tmp_out, persona=persona, seedvc_wait_sec=0.35 if idx == 0 else 4.0)
                 os.replace(tmp_out, chunk_out)
                 chunk_paths.append(chunk_out)
                 emit_json({
