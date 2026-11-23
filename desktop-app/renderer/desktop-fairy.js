@@ -1045,7 +1045,7 @@
         osc.stop(now + delay + dur + 0.02);
       };
 
-      const fireNoiseBurst = (durSec, bandFreq, gainPeak) => {
+      const fireNoiseBurst = (durSec, bandFreq, gainPeak, delay = 0) => {
         const len = Math.max(256, Math.floor(ac.sampleRate * durSec));
         const buf = ac.createBuffer(1, len, ac.sampleRate);
         const data = buf.getChannelData(0);
@@ -1056,14 +1056,15 @@
         src.buffer = buf;
         const filt = ac.createBiquadFilter();
         filt.type = 'bandpass';
-        filt.frequency.setValueAtTime(bandFreq, now);
-        filt.Q.setValueAtTime(1.5, now);
+        filt.frequency.setValueAtTime(bandFreq, now + delay);
+        filt.Q.setValueAtTime(1.5, now + delay);
         const g = ac.createGain();
-        g.gain.setValueAtTime(vol * gainPeak, now);
-        g.gain.exponentialRampToValueAtTime(0.0001, now + durSec);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.setValueAtTime(vol * gainPeak, now + delay);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + delay + durSec);
         src.connect(filt).connect(g).connect(ac.destination);
-        src.start(now);
-        src.stop(now + durSec + 0.01);
+        src.start(now + delay);
+        src.stop(now + delay + durSec + 0.01);
       };
 
       if (kind === 'code') {
@@ -1092,10 +1093,14 @@
         fireTone('sine', baseF, baseF * 1.03, 0.06, 0.07 * duck);
         fireTone('triangle', baseF * 1.5, baseF * 1.5, 0.04, 0.03 * duck, 0.01);
       } else if (kind === 'climax') {
-        fireTone('sine', 145, 32, 0.62, 0.28);
-        fireNoiseBurst(0.52, 680, 0.26);
-        fireTone('sawtooth', 190, 980, 0.32, 0.14);
-        fireTone('sawtooth', 920, 110, 0.48, 0.16, 0.18);
+        // Suction implosion inhale -> dead silence gap -> sub-bass slam & dissonant dread drone
+        fireTone('sawtooth', 190, 52, 0.14, 0.16, 0);
+        fireTone('sine', 42, 24, 0.65, 0.34, 0.17);
+        fireNoiseBurst(0.38, 1380, 0.30, 0.17);
+        fireTone('sawtooth', 860, 140, 0.32, 0.18, 0.17);
+        fireTone('sawtooth', 52, 46, 0.96, 0.13, 0.20);
+        fireTone('sawtooth', 55.5, 49.5, 0.96, 0.13, 0.20);
+        fireNoiseBurst(0.28, 720, 0.20, 0.78);
       }
     } catch {}
   }
@@ -1295,9 +1300,10 @@
     };
 
     const SAFE_SEEK_BURST_S = 6.24;
+    const T_COUNTER_END_S = 2.00;
     const T_BAR_CUTOFF_S = 4.32;
     const HACK_DURATION_MS = 2650;
-    const ORB_DURATION_MS = 4950;
+    const ORB_DURATION_MS = 5550;
     const FLARE_DURATION_MS = 260;
 
     // Dangerous Crimson/Black CRT Kernel Intrusion + ZZZ group_info exploit code
@@ -1350,7 +1356,7 @@
       ph: idx * 0.9,
     }));
 
-    let stage = 'hack-code';
+    let stage = 'video-counter';
     let stageStartMs = performance.now();
     let prevPctVal = -1;
     let pctChangeMs = stageStartMs;
@@ -1364,6 +1370,7 @@
     let syncBlink1Played = false;
     let syncBlink2Played = false;
     let bootVoiceTriggered = false;
+    let videoCounterStarted = false;
     let videoPreStarted = false;
     let seekIssued = false;
     const hddPopPlayed = new Set();
@@ -2076,7 +2083,7 @@
         jitterY: vHoldJitterY,
       });
       drawLetterboxBars(vx, vy, vw, vh);
-      setHudPct(u * 16, 'YOUKAI.OS // XÂM NHẬP CỬA SỔ MÃ NGUỒN');
+      setHudPct(14 + u * 14, 'YOUKAI.OS // XÂM NHẬP CỬA SỔ MÃ NGUỒN');
     };
 
     const drawCrimsonArc = (targetCtx, x0, y0, x1, y1, jaggedAmt, seedOffset = 0) => {
@@ -2107,28 +2114,61 @@
       targetCtx.restore();
     };
 
-    // Predatory murky CRT Youkai Eye emblem matching the calm dark-crimson CRT tone of mid-orb eye blinks
-    const drawLethalYoukaiEye = (targetCtx, cx, cy, eyeR, phaseU, rotRad, impactAmt = 0) => {
-      const chOff = 3 + impactAmt * 14;
+    // Predatory murky CRT Youkai Eye emblem with abyssal tendrils, predatory pupil contraction, gaze tracking & tearing eyelids
+    const drawLethalYoukaiEye = (targetCtx, cx, cy, eyeR, phaseU, rotRad, impactAmt = 0, opts = null) => {
+      const pupilScale = opts && Number.isFinite(opts.pupilScale) ? Math.max(0.2, opts.pupilScale) : 1;
+      const lookX = opts && Number.isFinite(opts.lookX) ? opts.lookX : 0;
+      const lookY = opts && Number.isFinite(opts.lookY) ? opts.lookY : 0;
+      const lidOpen = opts && Number.isFinite(opts.lidOpen) ? Math.max(0.02, Math.min(1, opts.lidOpen)) : 1;
+      const abyssIntensity = opts && Number.isFinite(opts.abyssIntensity) ? Math.max(0, Math.min(1, opts.abyssIntensity)) : 0;
+
+      const chOff = 3 + impactAmt * 14 + abyssIntensity * 10;
       const snap = Math.max(0, Math.min(1, phaseU));
 
       targetCtx.save();
+
+      // Dark abyssal fracture tendrils creeping behind crown under horror climax
+      if (abyssIntensity > 0.02) {
+        targetCtx.save();
+        for (let ti = 0; ti < 8; ti += 1) {
+          const baseAng = rotRad * 0.35 + (ti * Math.PI * 2) / 8 + (ti % 2) * 0.19;
+          const maxLen = eyeR * (1.85 + abyssIntensity * 0.85);
+          targetCtx.beginPath();
+          targetCtx.moveTo(cx + Math.cos(baseAng) * eyeR * 0.92, cy + Math.sin(baseAng) * eyeR * 0.92);
+          for (let seg = 1; seg <= 3; seg += 1) {
+            const f = seg / 3;
+            const d = eyeR * 0.92 + (maxLen - eyeR * 0.92) * f;
+            const jag = Math.sin(ti * 4.1 + seg * 2.7) * eyeR * 0.14;
+            const a = baseAng + (jag / Math.max(1, d));
+            targetCtx.lineTo(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+          }
+          targetCtx.strokeStyle = '#090004';
+          targetCtx.lineWidth = Math.max(3, eyeR * 0.048);
+          targetCtx.lineCap = 'round';
+          targetCtx.stroke();
+          targetCtx.strokeStyle = `rgba(110, 12, 60, ${(0.55 * abyssIntensity).toFixed(2)})`;
+          targetCtx.lineWidth = Math.max(1.2, eyeR * 0.018);
+          targetCtx.stroke();
+        }
+        targetCtx.restore();
+      }
+
       // Subdued chromatic crown echoes under impact
       targetCtx.save();
-      targetCtx.globalAlpha = 0.42;
+      targetCtx.globalAlpha = 0.42 + abyssIntensity * 0.14;
       drawConcaveStarCrown(targetCtx, cx - chOff, cy, eyeR * 1.46, eyeR * 0.96, rotRad, '#c42472', 'rgba(168, 24, 96, 0.28)');
-      targetCtx.globalAlpha = 0.56;
+      targetCtx.globalAlpha = 0.56 + abyssIntensity * 0.16;
       drawConcaveStarCrown(targetCtx, cx + chOff * 0.8, cy, eyeR * 1.46, eyeR * 0.96, rotRad, '#56082f', 'rgba(86, 8, 47, 0.38)');
       targetCtx.restore();
 
       // Deep dark black-plum aura cradling crown
-      const eyeAura = targetCtx.createRadialGradient(cx, cy, eyeR * 0.4, cx, cy, eyeR * 1.85);
-      eyeAura.addColorStop(0, 'rgba(168, 24, 96, 0.32)');
-      eyeAura.addColorStop(0.55, 'rgba(16, 1, 8, 0.88)');
+      const eyeAura = targetCtx.createRadialGradient(cx, cy, eyeR * 0.4, cx, cy, eyeR * (1.85 + abyssIntensity * 0.25));
+      eyeAura.addColorStop(0, `rgba(168, 24, 96, ${(0.32 + abyssIntensity * 0.16).toFixed(2)})`);
+      eyeAura.addColorStop(0.55, 'rgba(16, 1, 8, 0.90)');
       eyeAura.addColorStop(1, 'transparent');
       targetCtx.fillStyle = eyeAura;
       targetCtx.beginPath();
-      targetCtx.arc(cx, cy, eyeR * 1.85, 0, Math.PI * 2);
+      targetCtx.arc(cx, cy, eyeR * (1.85 + abyssIntensity * 0.25), 0, Math.PI * 2);
       targetCtx.fill();
 
       // Primary decelerating 8-point concave crown + inner 16-tooth counter-rotating ring
@@ -2167,24 +2207,74 @@
       targetCtx.arc(cx, cy, scleraR, 0, Math.PI * 2);
       targetCtx.fill();
 
-      // Concentric muted Youkai iris & pupil rings with smooth impact pulse (zero radial sclera lines)
+      // Clipped iris & predatory contracting pupil inside unlined sclera
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.arc(cx, cy, scleraR, 0, Math.PI * 2);
+      targetCtx.clip();
+
       const irisPulse = 0.90 + (1 - snap) * 0.12;
+      const irisScale = irisPulse * (0.92 + Math.min(1.4, pupilScale) * 0.08);
+      const ix = cx + lookX;
+      const iy = cy + lookY;
       const drawEyeRing = (ratio, color) => {
         targetCtx.fillStyle = color;
         targetCtx.beginPath();
-        targetCtx.arc(cx, cy, scleraR * ratio * irisPulse, 0, Math.PI * 2);
+        targetCtx.arc(ix, iy, scleraR * ratio, 0, Math.PI * 2);
         targetCtx.fill();
       };
-      drawEyeRing(32 / 47.5, '#b56891');
-      drawEyeRing(24 / 47.5, '#dfd0d9');
-      drawEyeRing(23 / 47.5, '#882458');
-      drawEyeRing(15.8 / 47.5, '#460b2a');
+      drawEyeRing((32 / 47.5) * irisScale, '#b56891');
+      drawEyeRing((24 / 47.5) * irisScale, '#dfd0d9');
+      drawEyeRing((23 / 47.5) * irisScale, '#882458');
+      drawEyeRing((15.8 / 47.5) * irisPulse * pupilScale, abyssIntensity > 0.2 ? '#230314' : '#460b2a');
 
       // Bottom-right murky circular specular highlight matching canonical Youkai icon
       targetCtx.fillStyle = '#e8dce3';
       targetCtx.beginPath();
-      targetCtx.arc(cx + scleraR * 0.38, cy + scleraR * 0.43, scleraR * (11 / 47.5), 0, Math.PI * 2);
+      targetCtx.arc(cx + lookX * 0.45 + scleraR * 0.38, cy + lookY * 0.45 + scleraR * 0.43, scleraR * (11 / 47.5), 0, Math.PI * 2);
       targetCtx.fill();
+      targetCtx.restore();
+
+      // Sinister tearing-open upper & lower dark eyelids during predator entrance
+      if (lidOpen < 0.99) {
+        const lidW = eyeR * 1.75;
+        const lidH = eyeR * 1.65;
+        const slitY = eyeR * 1.15 * lidOpen;
+
+        targetCtx.save();
+        targetCtx.fillStyle = '#060003';
+        // Upper eyelid curve
+        targetCtx.beginPath();
+        targetCtx.moveTo(cx - lidW, cy - lidH);
+        targetCtx.lineTo(cx + lidW, cy - lidH);
+        targetCtx.lineTo(cx + lidW, cy - slitY * 0.18);
+        targetCtx.quadraticCurveTo(cx, cy - slitY * 1.65, cx - lidW, cy - slitY * 0.18);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        // Lower eyelid curve
+        targetCtx.beginPath();
+        targetCtx.moveTo(cx - lidW, cy + lidH);
+        targetCtx.lineTo(cx + lidW, cy + lidH);
+        targetCtx.lineTo(cx + lidW, cy + slitY * 0.18);
+        targetCtx.quadraticCurveTo(cx, cy + slitY * 1.65, cx - lidW, cy + slitY * 0.18);
+        targetCtx.closePath();
+        targetCtx.fill();
+
+        if (lidOpen < 0.88) {
+          targetCtx.strokeStyle = 'rgba(216, 48, 128, 0.85)';
+          targetCtx.lineWidth = Math.max(1.8, eyeR * 0.028);
+          targetCtx.beginPath();
+          targetCtx.moveTo(cx - lidW * 0.85, cy - slitY * 0.16);
+          targetCtx.quadraticCurveTo(cx, cy - slitY * 1.60, cx + lidW * 0.85, cy - slitY * 0.16);
+          targetCtx.stroke();
+          targetCtx.beginPath();
+          targetCtx.moveTo(cx - lidW * 0.85, cy + slitY * 0.16);
+          targetCtx.quadraticCurveTo(cx, cy + slitY * 1.60, cx + lidW * 0.85, cy + slitY * 0.16);
+          targetCtx.stroke();
+        }
+        targetCtx.restore();
+      }
 
       // 4 subdued crimson-plum plasma arcs snapping from crown tips
       for (let ai = 0; ai < 4; ai += 1) {
@@ -2856,152 +2946,247 @@
         compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, overexposure + ((inEyeBlink1 || inEyeBlink2) ? 0.35 : 0), enterAlpha);
         drawLetterboxBars(vx, vy, vw, vh);
       } else {
-        // Beat 4 (4250ms..4950ms): 3-beat murky CRT implosion -> dark shatter & Youkai Eye breach via compositeCrtTelevision -> smoky tunnel transition
-        const burstU = Math.min(1, (orbElapsed - 4250) / 700);
+        // Beat 4 (4250ms..5550ms): 4-beat horror choreography via sctx + compositeCrtTelevision (suction & blackout -> jumpscare eyelid tear -> lens lunge -> dark collapse)
+        const burstU = Math.min(1, (orbElapsed - 4250) / 1300);
+        let crtOverexposure = 0.16;
 
-        if (burstU < 0.82) {
-          if (sctx) {
-            const scx = sw * 0.5;
-            const scy = sh * 0.5;
-            sctx.save();
-            sctx.clearRect(0, 0, sw, sh);
+        if (sctx) {
+          const scx = sw * 0.5;
+          const scy = sh * 0.5;
+          sctx.save();
+          sctx.clearRect(0, 0, sw, sh);
 
-            if (burstU < 0.16) {
-              // 4A: Sudden dark implosion pinch & converging veins on sctx
-              const impU = burstU / 0.16;
-              const shake = Math.sin(burstU * 90) * (6 * impU);
-              sctx.translate(shake, -shake * 0.6);
-              sctx.fillStyle = '#060003';
-              sctx.fillRect(-16, -16, sw + 32, sh + 32);
+          if (burstU < 0.10) {
+            // 4A-1: Violent implosion pinch into black core
+            const impU = burstU / 0.10;
+            const shake = Math.sin(burstU * 95) * (7 * impU);
+            sctx.translate(shake, -shake * 0.65);
+            sctx.fillStyle = '#050002';
+            sctx.fillRect(-16, -16, sw + 32, sh + 32);
 
-              const shrinkR = sh * (0.34 * (1 - impU * 0.65));
-              const impGlow = sctx.createRadialGradient(scx, scy, 2, scx, scy, shrinkR * 1.4);
-              impGlow.addColorStop(0, '#c42472');
-              impGlow.addColorStop(0.5, '#5e0a34');
-              impGlow.addColorStop(1, 'transparent');
-              sctx.fillStyle = impGlow;
+            const shrinkR = sh * (0.34 * (1 - impU * 0.72));
+            const impGlow = sctx.createRadialGradient(scx, scy, 2, scx, scy, shrinkR * 1.4);
+            impGlow.addColorStop(0, '#c42472');
+            impGlow.addColorStop(0.5, '#5e0a34');
+            impGlow.addColorStop(1, 'transparent');
+            sctx.fillStyle = impGlow;
+            sctx.beginPath();
+            sctx.arc(scx, scy, shrinkR * 1.4, 0, Math.PI * 2);
+            sctx.fill();
+
+            sctx.strokeStyle = 'rgba(140, 22, 80, 0.62)';
+            sctx.lineWidth = 1.8;
+            for (let ri = 0; ri < 18; ri += 1) {
+              const ang = (ri * Math.PI * 2) / 18;
+              const d0 = sw * (0.58 - impU * 0.45);
+              const d1 = shrinkR * 0.35;
               sctx.beginPath();
-              sctx.arc(scx, scy, shrinkR * 1.4, 0, Math.PI * 2);
+              sctx.moveTo(scx + Math.cos(ang) * d0, scy + Math.sin(ang) * d0);
+              sctx.lineTo(scx + Math.cos(ang) * d1, scy + Math.sin(ang) * d1);
+              sctx.stroke();
+            }
+          } else if (burstU < 0.15) {
+            // 4A-2 (~65ms): Dead Blackout Cut leaving only a trembling horizontal CRT tear before jumpscare
+            crtOverexposure = 0.04;
+            sctx.fillStyle = '#020001';
+            sctx.fillRect(0, 0, sw, sh);
+            const slitJitter = Math.sin(orbElapsed * 0.9) * 2.2;
+            sctx.fillStyle = 'rgba(196, 36, 114, 0.85)';
+            sctx.fillRect(sw * 0.06, scy + slitJitter - 1.5, sw * 0.88, 3);
+            sctx.fillStyle = '#e8dce3';
+            sctx.fillRect(sw * 0.24, scy + slitJitter - 0.5, sw * 0.52, 1.2);
+          } else if (burstU < 0.58) {
+            // 4B: Jumpscare slam + tearing eyelids + predatory pinpoint pupil contraction + 2 phantom echoes + VHS tear stings
+            const detU = (burstU - 0.15) / 0.43;
+            const slamU = Math.min(1, detU / 0.16);
+            const lidOpen = Math.min(1, 0.06 + Math.pow(Math.min(1, detU / 0.21), 0.75) * 0.94);
+            const inSting1 = Math.abs(detU - 0.36) < 0.04;
+            const inSting2 = Math.abs(detU - 0.72) < 0.04;
+            const glitchBurstActive = detU < 0.28 || inSting1 || inSting2;
+            crtOverexposure = glitchBurstActive ? 0.30 : 0.16;
+
+            const camShake = Math.max(2, (1 - detU) * 22) + ((inSting1 || inSting2) ? 10 : 0);
+            const sx = Math.sin(orbElapsed * 0.31) * camShake;
+            const sy = Math.cos(orbElapsed * 0.37) * camShake * 0.82;
+            sctx.translate(sx, sy);
+
+            const bgDet = sctx.createRadialGradient(scx, scy, sh * 0.04, scx, scy, sw * 0.76);
+            bgDet.addColorStop(0, '#240212');
+            bgDet.addColorStop(0.45, '#0c0006');
+            bgDet.addColorStop(1, '#030002');
+            sctx.fillStyle = bgDet;
+            sctx.fillRect(-24, -24, sw + 48, sh + 48);
+
+            for (let si = 0; si < SMOKE_PUFFS.length; si += 1) {
+              const sp = SMOKE_PUFFS[si];
+              const smx = scx + sp.ax * sw + Math.sin(rotSec * sp.speed + sp.ph) * sw * 0.06;
+              const smy = scy + sp.ay * sh + Math.cos(rotSec * sp.speed * 0.8 + sp.ph) * sh * 0.08;
+              const smr = sw * sp.rx;
+              const sg = sctx.createRadialGradient(smx, smy, smr * 0.08, smx, smy, smr);
+              sg.addColorStop(0, sp.dark ? 'rgba(4, 0, 2, 0.84)' : 'rgba(120, 12, 64, 0.14)');
+              sg.addColorStop(1, 'transparent');
+              sctx.fillStyle = sg;
+              sctx.beginPath();
+              sctx.arc(smx, smy, smr, 0, Math.PI * 2);
               sctx.fill();
-
-              sctx.strokeStyle = 'rgba(140, 22, 80, 0.56)';
-              sctx.lineWidth = 1.6;
-              for (let ri = 0; ri < 18; ri += 1) {
-                const ang = (ri * Math.PI * 2) / 18;
-                const d0 = sw * (0.58 - impU * 0.42);
-                const d1 = shrinkR * 0.4;
-                sctx.beginPath();
-                sctx.moveTo(scx + Math.cos(ang) * d0, scy + Math.sin(ang) * d0);
-                sctx.lineTo(scx + Math.cos(ang) * d1, scy + Math.sin(ang) * d1);
-                sctx.stroke();
-              }
-            } else {
-              // 4B: Dark murky detonation + smoke + shrapnel shards + Youkai Eye (routed cleanly through CRT TV filter!)
-              const detU = (burstU - 0.16) / 0.66;
-              const impactEase = 1 - Math.pow(1 - Math.min(1, detU * 1.45), 3);
-              const camShake = (1 - detU) * 11;
-              const sx = Math.sin(orbElapsed * 0.19) * camShake;
-              const sy = Math.cos(orbElapsed * 0.23) * camShake * 0.78;
-              sctx.translate(sx, sy);
-
-              const bgDet = sctx.createRadialGradient(scx, scy, sh * 0.05, scx, scy, sw * 0.78);
-              bgDet.addColorStop(0, '#240212');
-              bgDet.addColorStop(0.45, '#0c0006');
-              bgDet.addColorStop(1, '#030002');
-              sctx.fillStyle = bgDet;
-              sctx.fillRect(-20, -20, sw + 40, sh + 40);
-
-              for (let si = 0; si < SMOKE_PUFFS.length; si += 1) {
-                const sp = SMOKE_PUFFS[si];
-                const smx = scx + sp.ax * sw + Math.sin(rotSec * sp.speed + sp.ph) * sw * 0.06;
-                const smy = scy + sp.ay * sh + Math.cos(rotSec * sp.speed * 0.8 + sp.ph) * sh * 0.08;
-                const smr = sw * sp.rx;
-                const sg = sctx.createRadialGradient(smx, smy, smr * 0.08, smx, smy, smr);
-                sg.addColorStop(0, sp.dark ? 'rgba(5, 0, 3, 0.78)' : 'rgba(120, 12, 64, 0.14)');
-                sg.addColorStop(1, 'transparent');
-                sctx.fillStyle = sg;
-                sctx.beginPath();
-                sctx.arc(smx, smy, smr, 0, Math.PI * 2);
-                sctx.fill();
-              }
-
-              // Muted dark shatter rays
-              for (let ri = 0; ri < 14; ri += 1) {
-                const ang = (ri * Math.PI * 2) / 14 + (ri % 2) * 0.08;
-                const rayW = (0.015 + (ri % 3) * 0.008) * (1 - detU * 0.55);
-                sctx.fillStyle = ri % 2 === 0 ? 'rgba(110, 12, 60, 0.16)' : 'rgba(14, 1, 8, 0.45)';
-                sctx.beginPath();
-                sctx.moveTo(scx, scy);
-                sctx.lineTo(scx + Math.cos(ang - rayW) * sw * 0.9, scy + Math.sin(ang - rayW) * sw * 0.9);
-                sctx.lineTo(scx + Math.cos(ang + rayW) * sw * 0.9, scy + Math.sin(ang + rayW) * sw * 0.9);
-                sctx.closePath();
-                sctx.fill();
-              }
-
-              // Dark muted shockwave rings (no blinding bright neon dashed ring)
-              const swSpecs = [
-                { r: sw * (0.08 + detU * 0.86), w: Math.max(1.5, sh * 0.020 * (1 - detU)), col: 'rgba(158, 22, 86, 0.42)' },
-                { r: sw * (0.04 + detU * 0.70), w: Math.max(1.8, sh * 0.028 * (1 - detU * 0.85)), col: 'rgba(8, 0, 4, 0.82)' },
-              ];
-              for (let wi = 0; wi < swSpecs.length; wi += 1) {
-                const swi = swSpecs[wi];
-                sctx.strokeStyle = swi.col;
-                sctx.lineWidth = swi.w;
-                sctx.beginPath();
-                sctx.arc(scx, scy, swi.r, 0, Math.PI * 2);
-                sctx.stroke();
-              }
-
-              // 22 dark triangular glass shrapnel shards flying outward
-              for (let si = 0; si < 22; si += 1) {
-                const ang = si * ((Math.PI * 2) / 22) + (si % 3) * 0.14;
-                const speedMult = 0.65 + (si % 5) * 0.22;
-                const dist = sh * 0.18 + sw * 0.54 * detU * speedMult;
-                const px = scx + Math.cos(ang) * dist;
-                const py = scy + Math.sin(ang) * dist;
-                const sz = sh * (0.032 + (si % 4) * 0.014) * (1 - detU * 0.3);
-                const selfRot = ang + detU * (si % 2 === 0 ? 5.2 : -4.6);
-
-                sctx.save();
-                sctx.translate(px, py);
-                sctx.rotate(selfRot);
-                sctx.beginPath();
-                sctx.moveTo(sz * 1.4, 0);
-                sctx.lineTo(-sz * 0.7, -sz * 0.55);
-                sctx.lineTo(-sz * 0.4, sz * 0.62);
-                sctx.closePath();
-                sctx.fillStyle = '#100108';
-                sctx.fill();
-                sctx.strokeStyle = 'rgba(168, 32, 98, 0.52)';
-                sctx.lineWidth = 1.6;
-                sctx.stroke();
-                sctx.restore();
-              }
-
-              // Youkai Eye rendered directly in sceneCanvas for authentic dark CRT look matching mid-orb blink
-              const eyeR = sh * (0.16 + impactEase * 0.25);
-              drawLethalYoukaiEye(sctx, scx, scy, eyeR, detU, (1 - impactEase) * 1.85, 1 - detU * 0.72);
             }
 
+            // Jagged abyssal crack veins across background
+            sctx.strokeStyle = 'rgba(130, 16, 72, 0.36)';
+            sctx.lineWidth = 1.6;
+            for (let ci = 0; ci < 10; ci += 1) {
+              const ca = ci * ((Math.PI * 2) / 10) + 0.15;
+              sctx.beginPath();
+              sctx.moveTo(scx, scy);
+              sctx.lineTo(scx + Math.cos(ca + 0.06) * sw * 0.32, scy + Math.sin(ca + 0.06) * sw * 0.32);
+              sctx.lineTo(scx + Math.cos(ca - 0.04) * sw * 0.65, scy + Math.sin(ca - 0.04) * sw * 0.65);
+              sctx.stroke();
+            }
+
+            const rot4B = (1 - Math.min(1, detU * 1.25)) * 1.65;
+            const eyeR = sh * (0.62 - Math.pow(slamU, 0.7) * 0.19);
+            const pupilScale = (detU < 0.22 ? (1.14 - (detU / 0.22) * 0.56) : 0.58) + Math.sin(orbElapsed * 0.42) * 0.03;
+            const lookDecay = Math.max(0, 1 - detU / 0.45);
+            const lookX = Math.sin(detU * 19.0) * eyeR * 0.11 * lookDecay;
+            const lookY = Math.cos(detU * 14.0) * eyeR * 0.07 * lookDecay;
+
+            // 2 ghostly counter-rotating phantom crowns behind the real eye
+            sctx.save();
+            sctx.globalAlpha = 0.22;
+            drawConcaveStarCrown(sctx, scx, scy, eyeR * 1.72, eyeR * 1.12, -rot4B * 1.6, '#9e195a', 'rgba(38, 2, 20, 0.35)');
+            sctx.globalAlpha = 0.15;
+            drawConcaveStarCrown(sctx, scx, scy, eyeR * 1.88, eyeR * 1.22, rot4B * 0.7 + 0.3, '#c42472', null);
             sctx.restore();
+
+            // 22 dark triangular glass shrapnel shards flying outward
+            for (let si = 0; si < 22; si += 1) {
+              const ang = si * ((Math.PI * 2) / 22) + (si % 3) * 0.14;
+              const speedMult = 0.65 + (si % 5) * 0.22;
+              const dist = sh * 0.18 + sw * 0.56 * detU * speedMult;
+              const px = scx + Math.cos(ang) * dist;
+              const py = scy + Math.sin(ang) * dist;
+              const sz = sh * (0.032 + (si % 4) * 0.014) * (1 - detU * 0.3);
+              const selfRot = ang + detU * (si % 2 === 0 ? 5.2 : -4.6);
+
+              sctx.save();
+              sctx.translate(px, py);
+              sctx.rotate(selfRot);
+              sctx.beginPath();
+              sctx.moveTo(sz * 1.4, 0);
+              sctx.lineTo(-sz * 0.7, -sz * 0.55);
+              sctx.lineTo(-sz * 0.4, sz * 0.62);
+              sctx.closePath();
+              sctx.fillStyle = '#0d0006';
+              sctx.fill();
+              sctx.strokeStyle = 'rgba(168, 32, 98, 0.54)';
+              sctx.lineWidth = 1.6;
+              sctx.stroke();
+              sctx.restore();
+            }
+
+            // Main Youkai Eye slamming open & locking onto viewer
+            drawLethalYoukaiEye(sctx, scx, scy, eyeR, detU, rot4B, (1 - detU * 0.5) + ((inSting1 || inSting2) ? 0.55 : 0), {
+              pupilScale,
+              lookX,
+              lookY,
+              lidOpen,
+              abyssIntensity: 0.9,
+            });
+
+            // Creeping peripheral darkness closing in from edges
+            const edgeChoke = sctx.createRadialGradient(scx, scy, eyeR * 0.85, scx, scy, sw * 0.62);
+            edgeChoke.addColorStop(0, 'transparent');
+            edgeChoke.addColorStop(0.65, 'rgba(8, 0, 4, 0.42)');
+            edgeChoke.addColorStop(1, 'rgba(3, 0, 2, 0.92)');
+            sctx.fillStyle = edgeChoke;
+            sctx.fillRect(-24, -24, sw + 48, sh + 48);
+
+            // Ghostly hidden 'YOUKAI' / '404' sting + horizontal VHS frame tearing
+            if (glitchBurstActive) {
+              if (inSting1 || inSting2) {
+                sctx.save();
+                sctx.font = `900 ${Math.round(sh * 0.16)}px "Impact", "Arial Black", sans-serif`;
+                sctx.textAlign = 'center';
+                sctx.textBaseline = 'middle';
+                sctx.fillStyle = 'rgba(168, 24, 96, 0.34)';
+                sctx.fillText(inSting1 ? 'YOUKAI' : '404', scx + (inSting1 ? -sw * 0.24 : sw * 0.25), scy + (inSting1 ? sh * 0.22 : -sh * 0.20));
+                sctx.restore();
+              }
+              if (gctx) {
+                gctx.clearRect(0, 0, sw, sh);
+                gctx.drawImage(sceneCanvas, 0, 0);
+                const sliceCount = 5;
+                for (let si = 0; si < sliceCount; si += 1) {
+                  const sySlice = Math.floor(((si * 1.7 + detU * 11) % 1) * (sh * 0.85));
+                  const shSlice = Math.round(sh * (0.045 + (si % 3) * 0.03));
+                  const shift = Math.sin(si * 3.1 + orbElapsed * 0.12) * sw * 0.065;
+                  sctx.fillStyle = '#040002';
+                  sctx.fillRect(0, sySlice, sw, shSlice);
+                  sctx.drawImage(glitchTmpCanvas, 0, sySlice, sw, shSlice, shift, sySlice, sw, shSlice);
+                }
+              }
+            }
+          } else if (burstU < 0.86) {
+            // 4C: Sudden final lens lunge where expanding black pupil swallows the frame + heavy tear
+            const lungeU = (burstU - 0.58) / 0.28;
+            crtOverexposure = 0.22 + lungeU * 0.16;
+            const tremor = 10 + lungeU * 14;
+            sctx.translate(Math.sin(orbElapsed * 0.45) * tremor, Math.cos(orbElapsed * 0.51) * tremor * 0.8);
+
+            sctx.fillStyle = '#070004';
+            sctx.fillRect(-28, -28, sw + 56, sh + 56);
+
+            const eyeR = sh * (0.43 + lungeU * lungeU * 0.53);
+            const pupilScale = 0.60 + Math.pow(lungeU, 1.3) * 1.85;
+            drawLethalYoukaiEye(sctx, scx, scy, eyeR, 0.95, lungeU * 0.42, 0.8 + lungeU * 0.4, {
+              pupilScale,
+              lookX: 0,
+              lookY: 0,
+              lidOpen: 1,
+              abyssIntensity: 1,
+            });
+
+            if (gctx) {
+              gctx.clearRect(0, 0, sw, sh);
+              gctx.drawImage(sceneCanvas, 0, 0);
+              for (let si = 0; si < 4; si += 1) {
+                const sySlice = Math.floor(((si * 0.23 + lungeU * 2.9) % 1) * (sh * 0.88));
+                const shSlice = Math.round(sh * 0.06);
+                const shift = (si % 2 === 0 ? 1 : -1) * sw * (0.04 + lungeU * 0.06);
+                sctx.fillStyle = '#040002';
+                sctx.fillRect(0, sySlice, sw, shSlice);
+                sctx.drawImage(glitchTmpCanvas, 0, sySlice, sw, shSlice, shift, sySlice, sw, shSlice);
+              }
+            }
+          } else {
+            // 4D: Dark burned-plum spiral collapse into 6.24s wireframe tunnel
+            const colU = (burstU - 0.86) / 0.14;
+            crtOverexposure = 0.14 * (1 - colU);
+            const fg = sctx.createRadialGradient(scx, scy, sh * 0.02, scx, scy, sw * 0.72);
+            fg.addColorStop(0, '#7a1246');
+            fg.addColorStop(0.38, '#14010a');
+            fg.addColorStop(1, '#040002');
+            sctx.fillStyle = fg;
+            sctx.fillRect(0, 0, sw, sh);
+
+            sctx.strokeStyle = 'rgba(196, 36, 114, 0.45)';
+            sctx.lineWidth = 2;
+            for (let k = 0; k < 8; k += 1) {
+              const a = (k * Math.PI) / 4 + colU * 2.2;
+              sctx.beginPath();
+              sctx.moveTo(scx, scy);
+              sctx.lineTo(scx + Math.cos(a) * sw * (0.9 - colU * 0.6), scy + Math.sin(a) * sw * (0.9 - colU * 0.6));
+              sctx.stroke();
+            }
+            sctx.fillStyle = `rgba(4, 0, 2, ${(colU * 0.85).toFixed(2)})`;
+            sctx.fillRect(0, 0, sw, sh);
           }
 
-          compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, 0.16, 1);
-          drawLetterboxBars(vx, vy, vw, vh);
-        } else {
-          // 4C (0.82..1.00): Subdued smoky-plum tunnel surge into 6.24s wireframe
-          const cx = vx + vw * 0.5;
-          const cyMid = vy + vh * 0.5;
-          const flashU = (burstU - 0.82) / 0.18;
-          const fg = ctx.createRadialGradient(cx, cyMid, vh * 0.06, cx, cyMid, vw * 0.85);
-          fg.addColorStop(0, '#dfd0d9');
-          fg.addColorStop(0.55, '#8c1650');
-          fg.addColorStop(1, '#1e0210');
-          ctx.fillStyle = fg;
-          ctx.globalAlpha = Math.min(1, 0.35 + flashU * 0.65);
-          ctx.fillRect(0, 0, cw, ch);
-          ctx.globalAlpha = 1;
+          sctx.restore();
         }
+
+        compositeCrtTelevision(vx, cyTop, vw, cH, nowMs, crtOverexposure, 1);
+        drawLetterboxBars(vx, vy, vw, vh);
       }
 
       if (orbElapsed >= ORB_DURATION_MS) {
@@ -3016,8 +3201,8 @@
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
       const g = ctx.createRadialGradient(cw * 0.5, ch * 0.5, ch * 0.08, cw * 0.5, ch * 0.5, cw * 0.72);
       g.addColorStop(0, '#dfd0d9');
-      g.addColorStop(0.55, '#9e195a');
-      g.addColorStop(1, '#240212');
+      g.addColorStop(0.55, '#7a1246');
+      g.addColorStop(1, '#0d0107');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, cw, ch);
       ctx.restore();
@@ -3033,7 +3218,7 @@
       const t = Number(videoEl.currentTime) || 0;
       const baseVol = Math.min(1, Math.max(0, prefs.volume / 100));
       let videoVolFactor = 0;
-      if (stage === 'video-pre') {
+      if (stage === 'video-counter' || stage === 'video-pre') {
         if (t >= 4.10) videoVolFactor = 0;
         else if (t >= 3.92) videoVolFactor = Math.max(0, (4.10 - t) / 0.18);
         else videoVolFactor = 1;
@@ -3064,26 +3249,34 @@
         const cyTop = vy + vh * 0.132;
         const cH = vh - vh * 0.264;
 
-        if (stage === 'hack-code') {
-          if (!videoPreStarted && videoEl.readyState >= 1 && Math.abs((Number(videoEl.currentTime) || 0) - 0.18) > 0.05) {
-            try { videoEl.currentTime = 0.18; } catch {}
+        if (stage === 'video-counter') {
+          if (!videoCounterStarted) {
+            videoCounterStarted = true;
+            startBootVideoWithFallback(0.18);
           }
+          setHudPct((Math.min(T_COUNTER_END_S, t) / T_COUNTER_END_S) * 14, 'H.D.D // ĐANG ĐỒNG BỘ MÃ HÓA...');
+          if (t >= T_COUNTER_END_S || (nowMs - stageStartMs) >= 2600) {
+            try { videoEl.pause(); } catch {}
+            stage = 'hack-code';
+            stageStartMs = nowMs;
+          }
+        } else if (stage === 'hack-code') {
           drawHackCodeStage(nowMs - stageStartMs, nowMs, vx, cyTop, vw, cH, vy, vh);
           if (!videoPreStarted && (nowMs - stageStartMs) >= HACK_DURATION_MS - 30) {
             videoPreStarted = true;
-            startBootVideoWithFallback(0.18);
+            startBootVideoWithFallback(2.04);
           }
           if (nowMs - stageStartMs >= HACK_DURATION_MS) {
             stage = 'video-pre';
             stageStartMs = nowMs;
             if (!videoPreStarted) {
               videoPreStarted = true;
-              startBootVideoWithFallback(0.18);
+              startBootVideoWithFallback(2.04);
             }
           }
         } else if (stage === 'video-pre') {
           const preElapsed = nowMs - stageStartMs;
-          // 120ms glowing slit cross-dissolve straight into boot.webm's 0.20s horizontal opening slit
+          // 120ms glowing slit cross-dissolve into boot.webm's post-counter error cascade
           if (preElapsed < 120) {
             const slitA = 1 - preElapsed / 120;
             ctx.save();
@@ -3102,7 +3295,7 @@
             ctx.restore();
           }
 
-          // Skip early popup overlays during boot.webm's own Error window flood (0.18s..2.75s); frame LOADING ERROR cleanly at 2.78s..4.28s
+          // Frame LOADING ERROR cleanly at 2.78s..4.28s
           const HDD_PRE_POPUPS = [
             { id: 'pre0', t0: 2.78, kind: 'alert', bigText: '404', x: 0.035, y: 0.08, w: 0.23, h: 0.28 },
             { id: 'pre1', t0: 3.02, kind: 'alert', bigText: 'UNKNOWN', x: 0.735, y: 0.14, w: 0.23, h: 0.28 },
@@ -3131,7 +3324,7 @@
           }
           ctx.restore();
 
-          setHudPct(16 + (Math.min(T_BAR_CUTOFF_S, t) / T_BAR_CUTOFF_S) * 20, 'YOUKAI.OS // CHIẾM QUYỀN CỬA SỔ H.D.D');
+          setHudPct(28 + Math.max(0, Math.min(1, (t - 2.0) / (T_BAR_CUTOFF_S - 2.0))) * 10, 'YOUKAI.OS // CHIẾM QUYỀN CỬA SỔ H.D.D');
 
           if (t >= T_BAR_CUTOFF_S) {
             try { videoEl.pause(); } catch {}
@@ -3165,10 +3358,18 @@
             stageStartMs = nowMs;
           }
         } else if (stage === 'video-post') {
+          // 10 cascading standard-ratio (~2.05:1) windows in asymmetric diagonal left & right clusters (keeping H.D.D center clear)
           const HDD_POST_POPUPS = [
-            { id: 'post0', t0: 6.80, t1: 12.10, kind: 'code', x: 0.025, y: 0.16, w: 0.25, h: 0.44, off: 2, spd: 8.6 },
-            { id: 'post1', t0: 7.50, t1: 11.90, kind: 'alert', bigText: '404', x: 0.74, y: 0.14, w: 0.23, h: 0.25 },
-            { id: 'post2', t0: 9.10, t1: 11.70, kind: 'alert', bigText: 'UNKNOWN', x: 0.72, y: 0.56, w: 0.25, h: 0.25 },
+            { id: 'postL0', t0: 6.72, t1: 12.15, kind: 'code', x: 0.015, y: 0.07, w: 0.22, h: 0.19, off: 0, spd: 8.2 },
+            { id: 'postL1', t0: 6.96, t1: 12.05, kind: 'alert', bigText: '404', x: 0.065, y: 0.21, w: 0.21, h: 0.185 },
+            { id: 'postL2', t0: 7.22, t1: 11.95, kind: 'code', x: 0.040, y: 0.36, w: 0.23, h: 0.20, off: 5, spd: 9.0 },
+            { id: 'postL3', t0: 7.65, t1: 11.85, kind: 'alert', bigText: 'ERROR', x: 0.085, y: 0.54, w: 0.21, h: 0.185 },
+            { id: 'postL4', t0: 8.15, t1: 11.75, kind: 'code', x: 0.150, y: 0.70, w: 0.23, h: 0.20, off: 11, spd: 8.5 },
+            { id: 'postR0', t0: 7.10, t1: 12.10, kind: 'code', x: 0.61, y: 0.06, w: 0.22, h: 0.19, off: 3, spd: 7.8 },
+            { id: 'postR1', t0: 7.45, t1: 12.00, kind: 'alert', bigText: '404', x: 0.72, y: 0.18, w: 0.23, h: 0.20 },
+            { id: 'postR2', t0: 7.90, t1: 11.90, kind: 'code', x: 0.69, y: 0.36, w: 0.22, h: 0.19, off: 8, spd: 9.4 },
+            { id: 'postR3', t0: 8.45, t1: 11.80, kind: 'alert', bigText: 'UNKNOWN', x: 0.74, y: 0.52, w: 0.23, h: 0.20 },
+            { id: 'postR4', t0: 9.05, t1: 11.70, kind: 'alert', bigText: '404', x: 0.69, y: 0.70, w: 0.24, h: 0.205 },
           ];
           for (let pi = 0; pi < HDD_POST_POPUPS.length; pi += 1) {
             const p = HDD_POST_POPUPS[pi];
@@ -3179,6 +3380,9 @@
             }
             const popProg = Math.min(1, (t - p.t0) / 0.14);
             const fadeOut = t > p.t1 - 0.35 ? Math.max(0, 1 - (t - (p.t1 - 0.35)) / 0.4) : 1;
+            ctx.save();
+            ctx.shadowColor = 'rgba(8, 0, 5, 0.55)';
+            ctx.shadowBlur = 10;
             drawHddHackPopupWindow(ctx, {
               ...p,
               x: vx + p.x * vw,
@@ -3186,6 +3390,7 @@
               w: p.w * vw,
               h: p.h * vh,
             }, t - p.t0, popProg, fadeOut);
+            ctx.restore();
           }
 
           const postU = Math.min(1, Math.max(0, (t - SAFE_SEEK_BURST_S) / (12.85 - SAFE_SEEK_BURST_S)));
