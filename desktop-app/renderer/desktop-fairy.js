@@ -1327,17 +1327,27 @@
       '>> INJECTING PAYLOAD_YOUKAI_V3 [FORCE_MOUNT] <<',
     ];
 
-    // Cascading Black & Youkai-Red dangerous CRT terminal windows blanketing Stage 0
+    // Cascading Black & Youkai-Red dangerous CRT terminal windows progressively blanketing Stage 0
     const CODE_WINDOWS = [
-      { x: -0.02, y: -0.04, w: 0.38, h: 0.56, spd: 2.2, off: 0, title: 'CRITICAL // KERNEL_HIJACK' },
-      { x: 0.31, y: -0.03, w: 0.39, h: 0.54, spd: 2.8, off: 5, title: 'FAIRY.SYS // TERMINATED' },
-      { x: 0.65, y: -0.04, w: 0.38, h: 0.57, spd: 2.4, off: 9, title: 'ERR 404 // UNKNOWN_ENTITY' },
-      { x: -0.02, y: 0.48, w: 0.37, h: 0.56, spd: 2.6, off: 13, title: 'ENOMEM // BUFFER_OVERFLOW' },
-      { x: 0.33, y: 0.46, w: 0.36, h: 0.58, spd: 3.1, off: 2, title: 'ROOT_OVERRIDE // [0x61F0]' },
-      { x: 0.66, y: 0.47, w: 0.36, h: 0.57, spd: 2.5, off: 7, title: 'BREACH // FORCE_UNMOUNT' },
-      { x: 0.05, y: 0.14, w: 0.41, h: 0.55, spd: 3.6, off: 1, title: 'ALERT // SYSTEM COMPROMISED', hero: true },
-      { x: 0.52, y: 0.22, w: 0.44, h: 0.58, spd: 4.0, off: 8, title: 'YOUKAI.OS // PAYLOAD INJECT', hero: true },
-      { x: 0.21, y: 0.08, w: 0.58, h: 0.78, spd: 4.4, off: 0, title: 'FATAL // H.D.D ACCESS VIOLATION', centerHero: true },
+      // Wave 1 (40ms..740ms): Outer perimeter & edges
+      { spawnMs: 40, x: -0.03, y: -0.04, w: 0.39, h: 0.50, spd: 2.2, off: 0, title: 'CRITICAL // KERNEL_HIJACK' },
+      { spawnMs: 200, x: 0.64, y: -0.04, w: 0.39, h: 0.50, spd: 2.4, off: 9, title: 'ERR 404 // UNKNOWN_ENTITY' },
+      { spawnMs: 350, x: -0.03, y: 0.49, w: 0.39, h: 0.54, spd: 2.6, off: 13, title: 'ENOMEM // BUFFER_OVERFLOW' },
+      { spawnMs: 490, x: 0.63, y: 0.48, w: 0.40, h: 0.55, spd: 2.5, off: 7, title: 'BREACH // FORCE_UNMOUNT' },
+      { spawnMs: 620, x: 0.30, y: -0.04, w: 0.41, h: 0.51, spd: 2.8, off: 5, title: 'FAIRY.SYS // TERMINATED' },
+      { spawnMs: 740, x: 0.30, y: 0.47, w: 0.41, h: 0.56, spd: 3.1, off: 2, title: 'ROOT_OVERRIDE // [0x61F0]' },
+      // Wave 2 (850ms..1400ms): Mid-layer overlapping cascade sealing all background gaps
+      { spawnMs: 850, x: -0.01, y: 0.22, w: 0.41, h: 0.53, spd: 3.2, off: 4, title: 'MEM_CORRUPT // 0xDEAD0040' },
+      { spawnMs: 960, x: 0.59, y: 0.22, w: 0.42, h: 0.53, spd: 3.4, off: 11, title: 'CORE_DUMP // UNHANDLED' },
+      { spawnMs: 1070, x: 0.27, y: 0.21, w: 0.45, h: 0.55, spd: 3.5, off: 6, title: 'OVERRIDE // H.D.D_LOCK', hero: true },
+      { spawnMs: 1180, x: 0.04, y: 0.07, w: 0.43, h: 0.55, spd: 3.6, off: 1, title: 'ALERT // SYSTEM COMPROMISED', hero: true },
+      { spawnMs: 1290, x: 0.52, y: 0.31, w: 0.44, h: 0.56, spd: 3.8, off: 8, title: 'YOUKAI.OS // PAYLOAD INJECT', hero: true },
+      { spawnMs: 1400, x: 0.11, y: 0.34, w: 0.45, h: 0.57, spd: 3.9, off: 14, title: 'DAEMON_KILL // AUDIO_AGENT', hero: true },
+      // Wave 3 (1510ms..1930ms): Foreground diagonal stack culminating in grand center hero terminal
+      { spawnMs: 1510, x: 0.45, y: 0.08, w: 0.46, h: 0.58, spd: 4.0, off: 3, title: 'INJECT // FORCE_MOUNT_V3', hero: true },
+      { spawnMs: 1640, x: 0.13, y: 0.14, w: 0.48, h: 0.62, spd: 4.2, off: 10, title: 'BREACH // ROOT_HIJACK_A8', hero: true },
+      { spawnMs: 1780, x: 0.35, y: 0.19, w: 0.50, h: 0.64, spd: 4.3, off: 12, title: 'CRITICAL // FIREWALL_DOWN', hero: true },
+      { spawnMs: 1930, x: 0.21, y: 0.08, w: 0.58, h: 0.78, spd: 4.5, off: 0, title: 'FATAL // H.D.D ACCESS VIOLATION', centerHero: true },
     ];
 
     const SMOKE_PUFFS = [
@@ -2003,16 +2013,38 @@
         }
         sctx.restore();
 
-        // Layer B: Rapid-scrolling chalk-white & warm wine-plum retro-CRT terminal windows
+        // Layer B: Progressive cascading CRT terminal windows popping & stacking until screen is blanketed
         for (let wi = 0; wi < CODE_WINDOWS.length; wi += 1) {
           const wc = CODE_WINDOWS[wi];
+          const spawnMs = wc.spawnMs || 0;
+          if (elapsedMs < spawnMs) continue;
+          const popKey = 'hack_' + wi;
+          if (!hddPopPlayed.has(popKey)) {
+            hddPopPlayed.add(popKey);
+            playYoukaiBootTone('pop', wi);
+          }
+          const winAge = elapsedMs - spawnMs;
+          const pu = Math.min(1, winAge / 135);
+          const easeOut = 1 - Math.pow(1 - pu, 3);
+          const sx = 0.86 + 0.14 * easeOut;
+          const sy = 0.18 + 0.82 * easeOut;
           const isBg = !wc.hero && !wc.centerHero;
-          const popScale = Math.min(1, 0.92 + (elapsedMs / 220) * 0.08);
           const wx = wc.x * sw;
           const wy = wc.y * sh;
-          const ww = wc.w * sw * popScale;
-          const wh = wc.h * sh * popScale;
-          drawFairyStyleCodeWindow(sctx, wx, wy, ww, wh, tSec * wc.spd * 7.8, wc, elapsedMs, isBg, true);
+          const ww = wc.w * sw;
+          const wh = wc.h * sh;
+          const cx = wx + ww * 0.5;
+          const cy = wy + wh * 0.5;
+          sctx.save();
+          sctx.translate(cx, cy);
+          sctx.scale(sx, sy);
+          sctx.translate(-cx, -cy);
+          sctx.globalAlpha = 0.35 + 0.65 * easeOut;
+          // Deep stacking drop shadow so each new window visibly layers over previous ones
+          sctx.fillStyle = 'rgba(6, 0, 4, 0.58)';
+          sctx.fillRect(wx + 6, wy + 8, ww, wh);
+          drawFairyStyleCodeWindow(sctx, wx, wy, ww, wh, (winAge * 0.001) * wc.spd * 7.8, wc, winAge, isBg, true);
+          sctx.restore();
         }
 
         // Layer C: Horizontal CRT tracking shear + warm lit plum glitch band + glowing milky rose-white 404/YOUKAI text (matching 81b9e6f4.jpg)
