@@ -344,8 +344,8 @@
   }
 
   // ---------- Master Cubic-Bezier Clock & 3D Spring Gaze Tracking (Youkai ZZZ Saccade Physics) ----------
-  const GAZE_MAX_TRAVEL = 14.0;
-  const GAZE_RANGE_PX = 210;
+  const GAZE_MAX_TRAVEL = 8.2;
+  const GAZE_RANGE_PX = 250;
 
   function createEyeMotionState() {
     return { gx: 0, gy: 0, vx: 0, vy: 0, prevTx: 0, prevTy: 0, focusPulse: 0, lastNow: 0 };
@@ -453,8 +453,8 @@
     motion.lastNow = now;
 
     // Mechanical saccade spring-damper + optical focus pulse inspired by Youkai ZZZ clip
-    const stiffness = 195;
-    const damping = 20.5;
+    const stiffness = 165;
+    const damping = 22.5;
     const ax = (tx - motion.gx) * stiffness - motion.vx * damping;
     const ay = (ty - motion.gy) * stiffness - motion.vy * damping;
     motion.vx += ax * dt;
@@ -462,8 +462,8 @@
     motion.gx += motion.vx * dt;
     motion.gy += motion.vy * dt;
     const curR = Math.hypot(motion.gx, motion.gy);
-    if (curR > 16.2) {
-      const clampScale = 16.2 / curR;
+    if (curR > 9.6) {
+      const clampScale = 9.6 / curR;
       motion.gx *= clampScale;
       motion.gy *= clampScale;
     }
@@ -476,7 +476,7 @@
       motion.focusPulse = Math.min(1, motion.focusPulse + Math.min(0.85, jump * 0.14 + speed * 0.0018));
     }
     motion.focusPulse *= Math.exp(-dt * 7.2);
-    pupilScale *= (1 - 0.16 * motion.focusPulse);
+    pupilScale *= (1 - 0.10 * motion.focusPulse);
 
     const gx = motion.gx;
     const gy = motion.gy;
@@ -486,10 +486,10 @@
     const angleDeg = mag > 0.08 ? (Math.atan2(gy, gx) * 180) / Math.PI : 0;
 
     ebEl.style.transform = `translate(${gx.toFixed(2)}px, ${gy.toFixed(2)}px)`;
-    ioEl.style.transform = `rotate(${angleDeg.toFixed(1)}deg) scale(${(ioScale * (1 - 0.08 * norm2)).toFixed(4)}, ${(ioScale * (1 + 0.02 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
-    ibEl.style.transform = `translate(${(gx * 0.26).toFixed(2)}px, ${(gy * 0.26).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(ibScale * (1 - 0.14 * norm2)).toFixed(4)}, ${(ibScale * (1 + 0.03 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
-    pEl.style.transform = `translate(${(gx * 0.48).toFixed(2)}px, ${(gy * 0.48).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(pupilScale * (1 - 0.22 * norm2)).toFixed(4)}, ${(pupilScale * (1 + 0.04 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
-    hlEl.style.transform = `translate(${(-gx * 0.26).toFixed(2)}px, ${(-gy * 0.26).toFixed(2)}px)`;
+    ioEl.style.transform = `rotate(${angleDeg.toFixed(1)}deg) scale(${(ioScale * (1 - 0.05 * norm2)).toFixed(4)}, ${(ioScale * (1 + 0.015 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    ibEl.style.transform = `translate(${(gx * 0.18).toFixed(2)}px, ${(gy * 0.18).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(ibScale * (1 - 0.09 * norm2)).toFixed(4)}, ${(ibScale * (1 + 0.02 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    pEl.style.transform = `translate(${(gx * 0.32).toFixed(2)}px, ${(gy * 0.32).toFixed(2)}px) rotate(${angleDeg.toFixed(1)}deg) scale(${(pupilScale * (1 - 0.13 * norm2)).toFixed(4)}, ${(pupilScale * (1 + 0.025 * norm2)).toFixed(4)}) rotate(${(-angleDeg).toFixed(1)}deg)`;
+    hlEl.style.transform = `translate(${(-gx * 0.18).toFixed(2)}px, ${(-gy * 0.18).toFixed(2)}px)`;
 
     const nextLidMood = applyLidPathsTo(ulEl, llEl, prevLidMood, mood);
     const clipProg = readEyeProgress(basePhase);
@@ -529,25 +529,25 @@
     let tx = tgx;
     let ty = tgy;
     if (now < dizzyUntil) {
-      return { tx: Math.cos(now / 52) * 12.5, ty: Math.sin(now / 52) * 12.5 };
+      return { tx: Math.cos(now / 52) * 8.5, ty: Math.sin(now / 52) * 8.5 };
     }
     const cursorRecent = (now - lastGlobalCursorAt) < 6000;
     if (cursorRecent) {
       if (mood === 'sleepy') {
-        tx = tgx * 0.65;
-        ty = tgy * 0.45 + 5.5;
+        tx = tgx * 0.55;
+        ty = tgy * 0.4 + 3.6;
       }
       return { tx, ty };
     }
     if (mood === 'thinking') {
-      tx = Math.sin(now / 520) * 10.5;
-      ty = -2.2;
+      tx = Math.sin(now / 520) * 6.2;
+      ty = -1.4;
     } else if (mood === 'sleepy') {
       tx = 0;
-      ty = 6.5;
+      ty = 4.2;
     } else if (mood === 'smug' && Math.abs(tgx) < 0.6) {
-      tx = 8.0;
-      ty = -1.8;
+      tx = 5.0;
+      ty = -1.2;
     } else if (withGlance) {
       tx += glanceOffsetX;
     }
@@ -568,7 +568,7 @@
     const isMainListening = duoMode && phase === 'dock' && activeSpeakerPersona && activeSpeakerPersona !== activePersona;
     const mainMood = isMainListening ? (activePersona === 'youkai' ? 'smug' : 'thinking') : baseMood;
     const g = computeMoodGazeTarget(mainMood, now, gazeTargetX, gazeTargetY, true);
-    const tx = isMainListening ? partnerSide * 11.5 : g.tx;
+    const tx = isMainListening ? partnerSide * 7.2 : g.tx;
     const ty = isMainListening ? 0 : g.ty;
 
     const res = renderEyeMotionTarget({
@@ -605,7 +605,7 @@
         ? (partnerPersona === 'youkai' ? 'smug' : 'thinking')
         : (partnerPersona === 'youkai' ? 'smug' : currentMood());
     const g = computeMoodGazeTarget(pMood, now, partnerGazeTargetX, partnerGazeTargetY, false);
-    const tx = isPartnerListening ? -partnerSide * 11.5 : g.tx;
+    const tx = isPartnerListening ? -partnerSide * 7.2 : g.tx;
     const ty = isPartnerListening ? 0 : g.ty;
 
     const res = renderEyeMotionTarget({
@@ -907,7 +907,7 @@
         setTimeout(() => triggerBlink(260), 470);
       }
       if (!isSleepy && Math.random() < 0.45) {
-        const dir = Math.random() < 0.5 ? -9.5 : 9.5;
+        const dir = Math.random() < 0.5 ? -5.8 : 5.8;
         setTimeout(() => { glanceOffsetX = dir; }, 480);
         setTimeout(() => { glanceOffsetX = 0; }, 1220);
       }
