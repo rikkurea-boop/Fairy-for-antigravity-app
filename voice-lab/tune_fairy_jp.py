@@ -793,13 +793,20 @@ class _SeedVcClient:
         self.py_exe = os.path.join(script_dir, "seed-vc", ".venv", "Scripts", "python.exe")
         self.worker_script = os.path.join(script_dir, "seedvc_worker.py")
         self.ref_fairy = os.path.join(script_dir, "seed-vc", "references", "ref_fairy_jp_clean.wav")
+        self.ref_youkai = os.path.join(script_dir, "seed-vc", "references", "ref_youkai_jp_clean.wav")
         self.proc = None
         self.ready = threading.Event()
+        self.failed = threading.Event()
         self.lock = threading.Lock()
         self.req_seq = 0
         self.pending = {}
         self.started = False
-        self.disabled = not (os.path.isfile(self.py_exe) and os.path.isfile(self.worker_script) and os.path.isfile(self.ref_fairy))
+        self.disabled = not (
+            os.path.isfile(self.py_exe)
+            and os.path.isfile(self.worker_script)
+            and os.path.isfile(self.ref_fairy)
+            and os.path.isfile(self.ref_youkai)
+        )
 
     def start(self):
         if self.disabled:
@@ -808,6 +815,7 @@ class _SeedVcClient:
             if self.proc is not None and self.proc.poll() is None:
                 return
             self.ready.clear()
+            self.failed.clear()
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
             self.proc = subprocess.Popen(
@@ -836,6 +844,7 @@ class _SeedVcClient:
                 except Exception:
                     continue
                 if msg.get("ready") is True:
+                    self.failed.clear()
                     self.ready.set()
                     continue
                 rid = msg.get("id")
@@ -845,6 +854,7 @@ class _SeedVcClient:
             pass
         finally:
             self.ready.clear()
+            self.failed.set()
             for q in list(self.pending.values()):
                 q.put({"ok": False, "error": "worker_exited"})
             self.pending.clear()
@@ -863,13 +873,22 @@ class _SeedVcClient:
                     pass
                 self.proc = None
             self.ready.clear()
+            self.failed.clear()
 
-    def convert(self, y_raw: np.ndarray, out_path: str, persona: str = "fairy", steps: int = 20, sr: int = SR, wait_sec: float = 0.25) -> bool:
+    def convert(self, y_raw: np.ndarray, out_path: str, persona: str = "fairy", steps: int = 20, sr: int = SR, wait_sec: float = 45.0) -> bool:
         if self.disabled:
             return False
         self.start()
-        if not self.ready.wait(timeout=wait_sec):
-            return False
+        deadline = time.monotonic() + max(0.0, float(wait_sec))
+        while not self.ready.is_set():
+            if self.failed.is_set():
+                return False
+            if self.proc is not None and self.proc.poll() is not None:
+                return False
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return False
+            self.ready.wait(timeout=min(0.15, rem))
         with tempfile.TemporaryDirectory(prefix="seedvc_req_") as tmpd:
             src_wav = os.path.join(tmpd, "src.wav")
             raw = trim_silence_taper(y_raw.astype(np.float32), sr=sr, pad_ms=35)
@@ -911,12 +930,13 @@ def warmup_seedvc_worker():
     _SEEDVC_CLIENT.start()
 
 
-def render_with_locked_preset(y_raw: np.ndarray, out_path: str, sr: int = SR, persona: str = "fairy", seedvc_wait_sec: float = 0.25):
+def render_with_locked_preset(y_raw: np.ndarray, out_path: str, sr: int = SR, persona: str = "fairy", seedvc_wait_sec: float = 45.0) -> bool:
     """Convert raw speech via persistent Seed-VC 44.1kHz + V3-B/Youkai-V3 post-chain (fallback cleanly if unavailable)."""
     key = "youkai" if str(persona or "").strip().lower() == "youkai" else "fairy"
     if _SEEDVC_CLIENT.convert(y_raw, out_path, persona=key, steps=20, sr=sr, wait_sec=seedvc_wait_sec):
-        return
+        return True
     apply_v3_post_chain(y_raw, out_path, persona=key, sr=sr)
+    return False
 
 
 def main():

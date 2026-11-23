@@ -1825,7 +1825,7 @@ function startTtsWorker() {
   }
 }
 
-function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000, personaOverride = '') {
+function runTtsSynthesis(text, onChunk = null, timeoutMs = 75000, personaOverride = '') {
   return new Promise((resolve) => {
     const cleaned = cleanTextForSpeech(text, 680);
     if (!cleaned || IS_SMOKE_TEST || IS_SELF_TEST) {
@@ -2430,14 +2430,23 @@ function startButlerMonitors() {
   }
 }
 
-function scheduleLazyTtsWarmup() {
-  if (IS_SMOKE_TEST || IS_SELF_TEST || ttsWorker || lazyTtsTimer || !ttsEnabled) return;
+function scheduleLazyTtsWarmup(delayMs = 1500) {
+  if (IS_SMOKE_TEST || IS_SELF_TEST || ttsWorker || !ttsEnabled) return;
+  if (delayMs <= 0) {
+    if (lazyTtsTimer) {
+      clearTimeout(lazyTtsTimer);
+      lazyTtsTimer = null;
+    }
+    startTtsWorker();
+    return;
+  }
+  if (lazyTtsTimer) return;
   lazyTtsTimer = setTimeout(() => {
     lazyTtsTimer = null;
     if (ttsEnabled && !ttsWorker && !IS_SMOKE_TEST && !IS_SELF_TEST) {
       startTtsWorker();
     }
-  }, 8000);
+  }, delayMs);
 }
 
 function activateBackgroundWorkers() {
@@ -2838,7 +2847,7 @@ async function dispatchRpcMethod(method, params = {}) {
       overlayPhase = nextPhase === 'boot' || nextPhase === 'greet' ? nextPhase : 'dock';
       if (overlayPhase === 'dock') {
         activateBackgroundWorkers();
-        scheduleLazyTtsWarmup();
+        scheduleLazyTtsWarmup(0);
       }
       return { ok: true, phase: overlayPhase, backgroundActivated };
     }
@@ -2872,6 +2881,8 @@ if (IS_SELF_TEST) {
   process.exit(0);
 } else {
   if (!IS_SMOKE_TEST) {
+    // Pre-warm ngầm VieNeu-TTS + Seed-VC 44.1kHz ngay từ lúc Boot/Greet để câu thoại đầu tiên luôn dùng giọng mới.
+    scheduleLazyTtsWarmup(1500);
     // Fallback kích hoạt nền sau 2s phòng trường hợp UI bỏ qua giai đoạn boot hoặc cần đọc telemetry sớm.
     backgroundFallbackTimer = setTimeout(() => {
       activateBackgroundWorkers();

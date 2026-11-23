@@ -101,18 +101,14 @@ def main():
     hw_info = tf.configure_hardware_env()
 
     with contextlib.redirect_stdout(sys.stderr):
+        # Start Seed-VC 44.1kHz + RMVPE worker first so GPU loads in parallel with VieNeu-TTS
+        tf.warmup_seedvc_worker()
         y_src = tf.load_mono_f32(ref_src)
         tts, voice_id = tf.build_fairy_ref_tts(y_src, tmpd)
-        # Pre-warm persistent Seed-VC 44.1kHz + RMVPE worker on GPU without delaying daemon ready
-        tf.warmup_seedvc_worker()
-        warmup_out = os.path.join(tmpd, "warmup.wav")
-        for idx_w, phrase in enumerate(("Sẵn sàng.", "Hệ thống đã hoàn tất cấu hình CUDA, mọi chỉ số đều đạt mức hoàn hảo.")):
-            try:
-                y_w = tts.infer(phrase, voice=voice_id, temperature=0.72, top_k=25, silence_p=0.14, max_chars=240)
-                if idx_w == 1:
-                    tf.apply_v3_post_chain(tf.trim_silence_taper(y_w.astype(tf.np.float32), sr=tf.SR), warmup_out, persona="fairy")
-            except Exception:
-                pass
+        try:
+            tts.infer("Sẵn sàng.", voice=voice_id, temperature=0.72, top_k=25, silence_p=0.14, max_chars=120)
+        except Exception:
+            pass
 
     emit_json({
         "ready": True,
@@ -121,6 +117,7 @@ def main():
         "arch": hw_info.get("arch", ""),
         "threads": hw_info.get("threads", 0),
         "ffmpeg": tf.FFMPEG,
+        "seedvcEnabled": not tf._SEEDVC_CLIENT.disabled,
     })
 
     for raw_line in sys.stdin:
@@ -143,6 +140,7 @@ def main():
             t0 = time.perf_counter()
             total_chunks = len(clauses)
             chunk_paths = []
+            all_seedvc = True
             is_youkai = persona == "youkai"
             voice = tf.resolve_persona_voice(tts, voice_id, persona=persona)
             temp = 0.82 if is_youkai else 0.72
@@ -155,7 +153,9 @@ def main():
                     y_seg = tf.trim_silence_taper(y_raw.astype(tf.np.float32), sr=tf.SR, pad_ms=45)
                     # Leave 120ms tail buffer so rubberband/vocoder/Seed-VC windows never truncate the final syllable
                     y_seg = tf.np.concatenate([y_seg, tf.np.zeros(int(0.120 * tf.SR), dtype=tf.np.float32)])
-                    tf.render_with_locked_preset(y_seg, tmp_out, persona=persona, seedvc_wait_sec=0.35 if idx == 0 else 4.0)
+                    used_seedvc = bool(tf.render_with_locked_preset(y_seg, tmp_out, persona=persona, seedvc_wait_sec=45.0))
+                if not used_seedvc:
+                    all_seedvc = False
                 os.replace(tmp_out, chunk_out)
                 chunk_paths.append(chunk_out)
                 emit_json({
@@ -166,6 +166,7 @@ def main():
                     "totalChunks": total_chunks,
                     "out": chunk_out,
                     "clause": clause,
+                    "seedvc": used_seedvc,
                     "elapsedMs": int((time.perf_counter() - t0) * 1000),
                 })
 
@@ -177,6 +178,7 @@ def main():
                 "out": chunk_paths[0],
                 "chunks": chunk_paths,
                 "clauses": clauses,
+                "seedvc": all_seedvc,
                 "elapsedMs": elapsed_ms,
             })
         except Exception as exc:
