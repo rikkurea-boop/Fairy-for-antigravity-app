@@ -1395,9 +1395,26 @@ html, body {
   overflow-y: auto;
 }
 
+.fz3-bubble-metrics {
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(4, 10, 26, 0.34);
+  border: 1px solid rgba(120, 170, 255, 0.18);
+  margin-bottom: 6px;
+}
+.fz3-bubble[data-speaker="youkai"] .fz3-bubble-metrics {
+  background: rgba(24, 4, 10, 0.38);
+  border-color: rgba(255, 96, 120, 0.22);
+}
+:root[data-fz3-theme="light"] .fz3-bubble-metrics {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(60, 100, 200, 0.16);
+}
+.fz3-bubble-metrics .fz3-bubble-row { font-size: 11px; }
+
 .fz3-power-track {
-  height: 4px;
-  margin-top: 4px;
+  height: 3px;
+  margin: 4px 0 5px;
   border-radius: 99px;
   background: rgba(120, 150, 220, 0.16);
   overflow: hidden;
@@ -1476,9 +1493,10 @@ html, body {
 :root[data-fz3-theme="light"] .fz3-conv-select { background: rgba(245, 248, 255, 0.96); }
 .fz3-conv-new { flex: none; padding: 4px 7px; }
 
-.fz3-butler-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 7px; }
-.fz3-bubble-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
-.fz3-bubble-actions .fz3-mini-act { white-space: nowrap; font-size: 9.8px; padding: 5px 2px; }
+.fz3-butler-bar,
+.fz3-bubble-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.fz3-butler-bar .fz3-mini-act,
+.fz3-bubble-actions .fz3-mini-act { white-space: nowrap; font-size: 10.2px; padding: 5px 3px; }
 .fz3-bubble[data-assistant="instant"] .fz3-conv-row { display: none; }
 .fz3-bubble[data-mode="toast"] .fz3-bubble-stat,
 .fz3-bubble[data-mode="turn"] .fz3-bubble-stat,

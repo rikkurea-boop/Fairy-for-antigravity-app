@@ -1327,11 +1327,9 @@
     bubbleEl.dataset.speaker = speaker;
     const isDialogue = mode === 'toast' || mode === 'turn';
     $('bubble-head').textContent =
-      mode === 'hybrid'
-        ? (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY III')
-        : mode === 'usage'
-          ? (speaker === 'youkai' ? 'YOUKAI // H.D.D' : 'FAIRY III // H.D.D')
-          : (opts?.headTitle || (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY'));
+      (mode === 'hybrid' || mode === 'usage')
+        ? 'H.D.D'
+        : (opts?.headTitle || (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY'));
     if (customQuip) {
       const cleanedQuip = isDialogue ? String(customQuip).replace(/^[—–-]\s*/, '') : String(customQuip);
       $('b-quip').textContent = cleanedQuip;
@@ -4751,8 +4749,8 @@
   function syncHybridControls() {
     if ($('b-chat-input')) {
       $('b-chat-input').placeholder = assistantMode === 'instant'
-        ? 'Lệnh tức thì (help, đọc clipboard, mở chatgpt, pomodoro 25)...'
-        : 'Gửi lệnh / chat thẳng vào Antigravity...';
+        ? 'Lệnh tức thì (help, đọc clipboard, pomodoro 25)...'
+        : 'Nhắn hoặc gửi lệnh...';
     }
     if ($('btn-b-mic')) {
       $('btn-b-mic').textContent = assistantMode === 'instant' ? '📋' : '🔊';
@@ -4796,8 +4794,7 @@
       const used = formatCompactTokens(tu.todayUncached || 0);
       const budget = formatCompactTokens(tu.budgetTokens || butlerPrefs.dailyTokenBudget || 20000000);
       const pct = Number(tu.budgetPct) || 0;
-      const topLabel = Array.isArray(tu.topModels) && tu.topModels[0] ? ` · ${tu.topModels[0].label}` : '';
-      $('b-power-val').textContent = `${used} / ${budget} (${pct}%)${topLabel}`;
+      $('b-power-val').textContent = `${used} / ${budget} (${pct}%)`;
     }
     if ($('b-power-bar')) {
       const pct = Math.min(100, Math.max(0, Number(tu.budgetPct) || 0));
@@ -4808,30 +4805,19 @@
     if ($('b-hw-val')) {
       const hw = b.hardware;
       if (hw) {
-        const gpuText = hw.gpu ? ` · GPU ${hw.gpu.tempC}°C (${hw.gpu.utilPct}%)` : '';
+        const gpuText = hw.gpu ? ` · GPU ${hw.gpu.tempC}°C` : '';
         $('b-hw-val').textContent = `CPU ${hw.cpuPct}% · RAM ${hw.ramPct}%${gpuText}`;
       } else {
         $('b-hw-val').textContent = 'Đang đo cảm biến...';
       }
     }
-    if ($('b-affinity-val')) {
-      const aff = b.affinity || { level: 1, title: 'Kết nối Sơ cấp', xp: 0, progressPct: 0 };
-      $('b-affinity-val').textContent = `Lv.${aff.level} ${aff.title} (${aff.xp} XP)`;
-      if ($('b-affinity-bar')) {
-        $('b-affinity-bar').style.width = `${Math.min(100, Math.max(0, Number(aff.progressPct) || 0))}%`;
-      }
-    }
 
+    const activePomo = Boolean(pomo.active && pomo.remainingSec > 0);
     if ($('b-context-row') && $('b-context-key') && $('b-context-val')) {
-      if (pomo.active && pomo.remainingSec > 0) {
+      $('b-context-row').classList.toggle('hidden', !activePomo);
+      if (activePomo) {
         $('b-context-key').textContent = 'Pomodoro';
-        $('b-context-val').textContent = `⏱ ${formatSecMMSS(pomo.remainingSec)} · ${notes.length} ghi chú`;
-      } else if (b.activeApp) {
-        $('b-context-key').textContent = 'Đang nhìn';
-        $('b-context-val').textContent = b.activeApp.label || b.activeApp.aiBrand || b.activeApp.appName || 'Desktop';
-      } else {
-        $('b-context-key').textContent = 'Bộ nhớ H.D.D';
-        $('b-context-val').textContent = `${notes.length} ghi chú · ${b.stats?.totalSessions || 1} phiên`;
+        $('b-context-val').textContent = `⏱ ${formatSecMMSS(pomo.remainingSec)}`;
       }
     }
 
@@ -4874,11 +4860,6 @@
   }
 
   function renderBubble() {
-    const m = currentMood();
-    $('b-status').innerHTML = `<b>${MOOD_LABELS[m] || m}${previewMood ? ' (Thử)' : ''}</b>`;
-    $('b-model').textContent = liveState.modelName || 'Chưa ghi nhận';
-    $('b-tool').textContent = liveState.lastToolError ? `${liveState.lastTool || 'tool'} (Lỗi)` : (liveState.lastTool || '—');
-    $('b-counts').textContent = `${liveState.invocationCount || 0} lượt · ${liveState.toolCount || 0} tool`;
     if (!$('b-quip').textContent) $('b-quip').textContent = liveState.dialogueQuip || QUIPS[0];
     syncHybridControls();
     renderButlerUI();
@@ -5248,8 +5229,6 @@
         : '— Đã gửi yêu cầu tạo phiên mới qua Plugin Bridge.';
     });
   }
-  $('btn-b-boot').addEventListener('click', () => setPhase('boot'));
-  $('btn-b-greet').addEventListener('click', () => setPhase('greet'));
   if ($('btn-b-duo')) {
     $('btn-b-duo').addEventListener('click', async () => {
       if (!duoMode) {
@@ -5258,12 +5237,6 @@
       await runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
     });
   }
-  $('btn-b-reset').addEventListener('click', () => {
-    customPos = null;
-    dockScreenPos = null;
-    try { localStorage.removeItem(KEYS.pos); } catch {}
-    applyDockPos(null);
-  });
   $('btn-b-settings').addEventListener('click', openSettings);
   $('btn-close-settings').addEventListener('click', closeSettings);
   document.querySelectorAll('[data-set-tab]').forEach((btn) => {

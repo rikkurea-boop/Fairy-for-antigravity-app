@@ -124,55 +124,34 @@
     <!-- DSH-style Status Bubble / Hybrid Chat + Instant Butler Bridge anchored next to Fairy Eye -->
     <div id="bubble" class="fz3-bubble hidden" data-interactive="1" data-side="right" data-mode="usage" data-assistant="antigravity">
       <div class="fz3-bubble-head-row">
-        <span id="bubble-head" class="fz3-bubble-head">FAIRY III</span>
+        <span id="bubble-head" class="fz3-bubble-head">H.D.D</span>
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
         <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
         <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
       </div>
-      <div class="fz3-bubble-row fz3-bubble-stat">
-        <span class="fz3-bubble-k">Biểu cảm</span>
-        <span id="b-status" class="fz3-bubble-v"><b>Quan sát</b></span>
-      </div>
-      <div class="fz3-bubble-row fz3-bubble-detail">
-        <span class="fz3-bubble-k">Mô hình</span>
-        <span id="b-model" class="fz3-bubble-v">—</span>
-      </div>
-      <div class="fz3-bubble-row fz3-bubble-detail">
-        <span class="fz3-bubble-k">Công cụ</span>
-        <span id="b-tool" class="fz3-bubble-v">—</span>
-      </div>
-      <div class="fz3-bubble-row fz3-bubble-detail">
-        <span class="fz3-bubble-k">Phiên</span>
-        <span id="b-counts" class="fz3-bubble-v">0 lượt · 0 tool</span>
-      </div>
-      <div class="fz3-bubble-row fz3-bubble-detail fz3-power-row">
-        <span class="fz3-bubble-k">Điện năng H.D.D</span>
-        <span id="b-power-val" class="fz3-bubble-v">0 / 20M (0%)</span>
-      </div>
-      <div class="fz3-power-track fz3-bubble-detail" aria-hidden="true">
-        <span id="b-power-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
-      </div>
-      <div id="b-hw-row" class="fz3-bubble-row fz3-bubble-detail">
-        <span class="fz3-bubble-k">Phần cứng</span>
-        <span id="b-hw-val" class="fz3-bubble-v">CPU 0% · RAM 0%</span>
-      </div>
-      <div id="b-affinity-row" class="fz3-bubble-row fz3-bubble-detail">
-        <span class="fz3-bubble-k">Đồng bộ H.D.D</span>
-        <span id="b-affinity-val" class="fz3-bubble-v">Lv.1 · 0 XP</span>
-      </div>
-      <div class="fz3-power-track fz3-bubble-detail" aria-hidden="true">
-        <span id="b-affinity-bar" class="fz3-power-fill fz3-affinity-fill" style="width:0%"></span>
-      </div>
-      <div id="b-context-row" class="fz3-bubble-row fz3-bubble-detail">
-        <span id="b-context-key" class="fz3-bubble-k">Ngữ cảnh</span>
-        <span id="b-context-val" class="fz3-bubble-v">0 ghi chú</span>
+      <div class="fz3-bubble-metrics fz3-bubble-detail">
+        <div class="fz3-bubble-row fz3-power-row">
+          <span class="fz3-bubble-k">Điện năng</span>
+          <span id="b-power-val" class="fz3-bubble-v">0 / 20M (0%)</span>
+        </div>
+        <div class="fz3-power-track" aria-hidden="true">
+          <span id="b-power-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
+        </div>
+        <div id="b-hw-row" class="fz3-bubble-row">
+          <span class="fz3-bubble-k">Phần cứng</span>
+          <span id="b-hw-val" class="fz3-bubble-v">CPU 0% · RAM 0%</span>
+        </div>
+        <div id="b-context-row" class="fz3-bubble-row hidden">
+          <span id="b-context-key" class="fz3-bubble-k">Pomodoro</span>
+          <span id="b-context-val" class="fz3-bubble-v">25:00</span>
+        </div>
       </div>
       <div id="b-quip" class="fz3-bubble-sub"></div>
       <div id="b-notes-box" class="fz3-notes-box fz3-bubble-detail hidden"></div>
       <form id="b-chat-form" class="fz3-b-chat">
-        <input id="b-chat-input" type="text" class="fz3-b-input" placeholder="Gửi lệnh / chat thẳng vào Antigravity..." autocomplete="off">
+        <input id="b-chat-input" type="text" class="fz3-b-input" placeholder="Nhắn hoặc gửi lệnh..." autocomplete="off">
         <button id="b-chat-send" type="submit" class="fz3-b-send">Gửi</button>
         <button id="btn-b-mic" type="button" class="fz3-b-mic" title="Bật Voice Mode (hoặc Đọc Clipboard ở Tức thì)">🔊</button>
       </form>
@@ -181,18 +160,15 @@
         <button id="btn-b-newconv" type="button" class="fz3-mini-act fz3-conv-new" title="Tạo phiên chat mới">+ Phiên</button>
       </div>
       <div id="b-butler-bar" class="fz3-butler-bar">
-        <button id="btn-butler-brief" type="button" class="fz3-mini-act" title="Báo cáo H.D.D đầu phiên ngay">📋 Báo cáo</button>
+        <button id="btn-b-duo" type="button" class="fz3-mini-act" title="Cho Fairy và Youkai đối đáp ngay">⚔ Đối đáp</button>
         <button id="btn-butler-clip" type="button" class="fz3-mini-act" title="Đọc ngay nội dung Clipboard">🔊 Đọc Clip</button>
         <button id="btn-butler-watch" type="button" class="fz3-mini-act" data-on="0" title="Tự đọc khi copy văn bản ở trình duyệt / app ngoài">👁 Tự đọc</button>
         <button id="btn-butler-pomo" type="button" class="fz3-mini-act" data-on="0" title="Bắt đầu / Dừng Pomodoro 25 phút">⏱ 25p</button>
-        <button id="btn-butler-folder" type="button" class="fz3-mini-act" title="Mở thư mục dự án hiện tại">📂 Thư mục</button>
-        <button id="btn-butler-git" type="button" class="fz3-mini-act" title="Kiểm tra trạng thái Git">🌿 Git</button>
       </div>
       <div id="b-actions" class="fz3-bubble-actions">
-        <button id="btn-b-boot" type="button" class="fz3-mini-act">▶ Boot</button>
-        <button id="btn-b-greet" type="button" class="fz3-mini-act">◈ Chào</button>
-        <button id="btn-b-duo" type="button" class="fz3-mini-act" title="Cho Fairy và Youkai đối đáp ngay">⚔ Đối đáp</button>
-        <button id="btn-b-reset" type="button" class="fz3-mini-act">↺ Vị trí</button>
+        <button id="btn-butler-brief" type="button" class="fz3-mini-act" title="Báo cáo H.D.D đầu phiên ngay">📋 Báo cáo</button>
+        <button id="btn-butler-folder" type="button" class="fz3-mini-act" title="Mở thư mục dự án hiện tại">📂 Thư mục</button>
+        <button id="btn-butler-git" type="button" class="fz3-mini-act" title="Kiểm tra trạng thái Git">🌿 Git</button>
         <button id="btn-b-settings" type="button" class="fz3-mini-act">⚙ Cài đặt</button>
       </div>
     </div>
