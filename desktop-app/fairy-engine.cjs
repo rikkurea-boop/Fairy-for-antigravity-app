@@ -29,6 +29,7 @@ const {
   formatCompactTokens,
   getLocalDateKey,
   parseButlerCommand,
+  pickDuoReaction,
 } = require('./butler-core.cjs');
 
 const IS_SMOKE_TEST = process.env.FAIRY_SMOKE_TEST === '1';
@@ -186,7 +187,7 @@ const butler = createButlerCore({ appDataDir: APP_DATA_DIR, brainDir: BRAIN_DIR 
 const companion = createCompanionOrchestrator({
   butler,
   isTtsEnabled: () => ttsEnabled && !IS_SMOKE_TEST && !IS_SELF_TEST,
-  enqueueSpeech: (txt) => enqueueFairySpeech(txt).catch(() => {}),
+  enqueueSpeech: (txt, opts) => enqueueFairySpeech(txt, opts).catch(() => {}),
   emitButlerEvent: (evt) => emitEvent('fairy:butler-event', evt),
   pushState: () => pushStateToRenderer(),
   executeHybridAction: (req) => executeHybridAction(req),
@@ -1286,7 +1287,7 @@ function pushStateToRenderer() {
   const tu = b.tokenUsage || {};
   const hw = b.hardware || {};
   const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
+  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
   const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
@@ -1656,6 +1657,7 @@ const ttsPending = new Map();
 let ttsEnabled = true;
 let ttsBusy = false;
 const ttsSpeechQueue = [];
+let lastDuoReactAt = 0;
 let ttsBaselineReady = false;
 const spokenStateByConv = new Map();
 let voiceDebounceTimer = null;
@@ -1823,7 +1825,7 @@ function startTtsWorker() {
   }
 }
 
-function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
+function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000, personaOverride = '') {
   return new Promise((resolve) => {
     const cleaned = cleanTextForSpeech(text, 680);
     if (!cleaned || IS_SMOKE_TEST || IS_SELF_TEST) {
@@ -1836,7 +1838,8 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
       return;
     }
     const id = ++ttsReqSeq;
-    const persona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const persona = (personaOverride === 'youkai' || personaOverride === 'fairy') ? personaOverride : defaultPersona;
     const fileName = `live-${id % 16}.wav`;
     const outPath = join(PLUGIN_ROOT, 'assets', 'voice', fileName);
     let sawChunk = false;
@@ -1868,36 +1871,76 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
   });
 }
 
-async function enqueueFairySpeech(text) {
+function maybeAppendDuoReaction(entry) {
+  if (!entry || entry.skipDuoReact || !ttsEnabled) return;
+  const prefsNow = butler.loadMemory().preferences || {};
+  if (!prefsNow.duoMode || prefsNow.chatterLevel === 'quiet') return;
+  if (readSnapshot()?.voiceActive) return;
+  const now = Date.now();
+  if (now - lastDuoReactAt < 10_000) return;
+  const react = pickDuoReaction(entry.text, entry.persona, entry.duoHint || '', now);
+  if (!react || !react.text) return;
+  const reactText = cleanTextForSpeech(react.text, 680);
+  if (!reactText) return;
+  lastDuoReactAt = now;
+  ttsSpeechQueue.push({
+    text: reactText,
+    persona: react.persona,
+    skipDuoReact: true,
+    duoHint: react.category || '',
+  });
+  if (ttsSpeechQueue.length > 8) ttsSpeechQueue.shift();
+}
+
+async function enqueueFairySpeech(text, opts = {}) {
   const cleaned = cleanTextForSpeech(text, 680);
   if (!cleaned || !ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return { ok: false, skipped: true };
+  const cfg = (opts && typeof opts === 'object') ? opts : {};
+  const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+  const reqPersona = (cfg.persona === 'youkai' || cfg.persona === 'fairy') ? cfg.persona : defaultPersona;
+  const entry = {
+    text: cleaned,
+    persona: reqPersona,
+    skipDuoReact: Boolean(cfg.skipDuoReact),
+    duoHint: String(cfg.duoHint || ''),
+  };
+
   if (ttsBusy) {
-    const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1] || '';
-    if (tail !== cleaned) {
-      ttsSpeechQueue.push(cleaned);
-      if (ttsSpeechQueue.length > 6) ttsSpeechQueue.shift();
+    const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1];
+    if (!tail || tail.text !== entry.text || tail.persona !== entry.persona) {
+      ttsSpeechQueue.push(entry);
+      if (ttsSpeechQueue.length > 8) ttsSpeechQueue.shift();
+      maybeAppendDuoReaction(entry);
     }
     return { ok: true, queued: true };
   }
+
   ttsBusy = true;
-  let current = cleaned;
+  let current = entry;
+  maybeAppendDuoReaction(entry);
   let lastRes = { ok: false };
   try {
-    while (current) {
-      const activeText = current;
-      lastRes = await runTtsSynthesis(activeText, (chunkPayload) => {
-        if (ttsEnabled) emitEvent('fairy:speak', chunkPayload);
-      });
+    while (current && current.text) {
+      const active = current;
+      lastRes = await runTtsSynthesis(
+        active.text,
+        (chunkPayload) => {
+          if (ttsEnabled) emitEvent('fairy:speak', chunkPayload);
+        },
+        60000,
+        active.persona
+      );
       if (lastRes.ok && !lastRes.sawChunk && ttsEnabled) {
         emitEvent('fairy:speak', {
           reqId: lastRes.reqId || 0,
+          persona: lastRes.persona || active.persona,
           url: lastRes.url,
-          text: lastRes.text || activeText,
+          text: lastRes.text || active.text,
           chunkIndex: 0,
           totalChunks: 1,
         });
       }
-      current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : '';
+      current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : null;
     }
   } finally {
     ttsBusy = false;
@@ -2468,6 +2511,7 @@ async function executeButlerAction(req = {}) {
           'LỆNH TỨC THÌ H.D.D:\n' +
           '• "báo cáo" | "điện năng" | "phần cứng" | "git"\n' +
           '• "đổi youkai" / "đổi fairy" | "độ đồng bộ"\n' +
+          '• "bật/tắt song ai" | "song đấu"\n' +
           '• "tung xu" | "chọn <A> hay <B>" | "nghỉ mắt"\n' +
           '• "đọc clipboard" | "bật/tắt tự đọc"\n' +
           '• "pomodoro 25" | "ghi nhớ <nội dung>"\n' +
@@ -2761,7 +2805,7 @@ async function dispatchRpcMethod(method, params = {}) {
     case 'speakText': {
       const prev = ttsEnabled;
       ttsEnabled = true;
-      const res = await enqueueFairySpeech(String(params?.text || ''));
+      const res = await enqueueFairySpeech(String(params?.text || ''), { persona: params?.persona });
       ttsEnabled = prev;
       return res;
     }

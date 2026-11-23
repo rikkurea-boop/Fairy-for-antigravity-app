@@ -129,6 +129,9 @@
   let autoBriefingDone = false;
   let assistantMode = 'antigravity';
   let activePersona = readPref(KEYS.persona, 'fairy') === 'youkai' ? 'youkai' : 'fairy';
+  let duoMode = false;
+  let partnerPersona = activePersona === 'youkai' ? 'fairy' : 'youkai';
+  let activeSpeakerPersona = '';
   let butlerPrefs = {
     dailyTokenBudget: 20000000,
     autoBriefing: true,
@@ -141,6 +144,7 @@
     appBanter: true,
     hardwareAlerts: true,
     eyeRestReminder: true,
+    duoMode: false,
   };
   let liveState = {
     conversationId: '',
@@ -162,6 +166,8 @@
   const layerEl = $('layer');
   const coreEl = $('core');
   const mainEyeEl = $('main-eye');
+  const partnerCoreEl = $('core-partner');
+  const partnerEyeEl = $('partner-eye');
   const bootStageEl = $('boot-stage');
   const bootVideo = $('boot-video');
   const bootBar = $('boot-bar');
@@ -169,10 +175,13 @@
   const bubbleEl = $('bubble');
   const radialWheelEl = $('radial-wheel');
   const coreChipEl = $('core-toast-chip');
+  const partnerChipEl = $('partner-toast-chip');
   const settingsModal = $('settings-modal');
 
   $('eye-halo-slot').innerHTML = buildHaloSvg('halo');
   $('eye-pulse-slot').innerHTML = PULSE_SVG;
+  if ($('partner-halo-slot')) $('partner-halo-slot').innerHTML = buildHaloSvg('halo-p');
+  if ($('partner-pulse-slot')) $('partner-pulse-slot').innerHTML = PULSE_SVG;
 
   let signalEl = null;
   let imageEl = null;
@@ -190,6 +199,17 @@
   let sliceRects = [];
   let mountedPersona = '';
   let currentLidMood = '';
+
+  let partnerScleraEl = null;
+  let partnerIrisOuterEl = null;
+  let partnerIrisBlueEl = null;
+  let partnerPupilEl = null;
+  let partnerHighlightEl = null;
+  let partnerEyeballEl = null;
+  let partnerUpperLidEl = null;
+  let partnerLowerLidEl = null;
+  let mountedPartnerPersona = '';
+  let partnerLidMood = '';
 
   function rebindEyeSvgRefs() {
     signalEl = mainEyeEl.querySelector('.fz3-signal');
@@ -209,14 +229,68 @@
     currentLidMood = '';
   }
 
+  function rebindPartnerEyeSvgRefs() {
+    if (!partnerEyeEl) return;
+    partnerScleraEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-sclera');
+    partnerIrisOuterEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-iris-outer');
+    partnerIrisBlueEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-iris-blue');
+    partnerPupilEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-pupil');
+    partnerHighlightEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-highlight');
+    partnerEyeballEl = partnerEyeEl.querySelector('.fz3-image .fz3-p-eyeball');
+    partnerUpperLidEl = partnerEyeEl.querySelector('.fz3-image .fz3-lid-upper');
+    partnerLowerLidEl = partnerEyeEl.querySelector('.fz3-image .fz3-lid-lower');
+    partnerLidMood = '';
+  }
+
   function mountPersonaEyeSvg(persona = 'fairy') {
     const p = persona === 'youkai' ? 'youkai' : 'fairy';
-    if (mountedPersona === p) return;
-    mountedPersona = p;
-    $('main-eye-svg').innerHTML = p === 'youkai' ? buildYoukaiMainEyeSvg('main') : buildMainEyeSvg('main');
-    if ($('corner-logo')) $('corner-logo').innerHTML = buildMiniEyeSvg('corner', p);
-    $('set-eye-slot').innerHTML = buildMiniEyeSvg('set', p);
-    rebindEyeSvgRefs();
+    if (mountedPersona !== p) {
+      mountedPersona = p;
+      $('main-eye-svg').innerHTML = p === 'youkai' ? buildYoukaiMainEyeSvg('main') : buildMainEyeSvg('main');
+      if ($('corner-logo')) $('corner-logo').innerHTML = buildMiniEyeSvg('corner', p);
+      $('set-eye-slot').innerHTML = buildMiniEyeSvg('set', p);
+      rebindEyeSvgRefs();
+    }
+    partnerPersona = p === 'youkai' ? 'fairy' : 'youkai';
+    mountPartnerEyeSvg(partnerPersona);
+  }
+
+  function mountPartnerEyeSvg(persona = 'youkai') {
+    if (!partnerCoreEl || !$('partner-eye-svg')) return;
+    const p = persona === 'youkai' ? 'youkai' : 'fairy';
+    partnerCoreEl.dataset.persona = p;
+    partnerCoreEl.setAttribute('aria-label', p === 'youkai' ? 'Youkai' : 'Fairy');
+    if (mountedPartnerPersona === p) return;
+    mountedPartnerPersona = p;
+    $('partner-eye-svg').innerHTML = p === 'youkai' ? buildYoukaiMainEyeSvg('partner') : buildMainEyeSvg('partner');
+    rebindPartnerEyeSvgRefs();
+  }
+
+  function setSpeakerState(persona = '') {
+    const sp = (persona === 'fairy' || persona === 'youkai') ? persona : '';
+    activeSpeakerPersona = sp;
+    layerEl.dataset.speaker = sp;
+    coreEl.dataset.speaking = (sp && sp === activePersona) ? '1' : '0';
+    if (partnerCoreEl) {
+      partnerCoreEl.dataset.speaking = (sp && duoMode && sp === partnerPersona) ? '1' : '0';
+    }
+    if (bubbleEl) {
+      if (sp) bubbleEl.dataset.speaker = sp;
+      else delete bubbleEl.dataset.speaker;
+    }
+  }
+
+  function syncDuoPartnerVisibility() {
+    if (!partnerCoreEl) return;
+    const show = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden);
+    const wasHidden = partnerCoreEl.classList.contains('hidden');
+    partnerCoreEl.classList.toggle('hidden', !show);
+    layerEl.dataset.duo = duoMode ? '1' : '0';
+    if (show && wasHidden && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+      window.fairyDesktop.syncInteractiveRects();
+    } else if (!show && !wasHidden && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+      window.fairyDesktop.syncInteractiveRects();
+    }
   }
 
   layerEl.dataset.persona = activePersona;
@@ -275,6 +349,12 @@
   let dizzyUntil = 0;
   let blinkUntil = 0;
   let blinkDuration = 300;
+  let partnerGazeTargetX = 0;
+  let partnerGazeTargetY = 0;
+  let partnerGazeCurX = 0;
+  let partnerGazeCurY = 0;
+  let partnerBlinkUntil = 0;
+  let partnerBlinkDuration = 300;
   let rafId = 0;
 
   function easeEyePhase(value) {
@@ -296,22 +376,22 @@
     return easeEyePhase(c <= 0.5 ? c * 2 : 2 - c * 2);
   }
 
-  function applyLidPaths(mood) {
-    if (currentLidMood === mood) return;
-    currentLidMood = mood;
+  function applyLidPathsTo(upperEl, lowerEl, prevMood, mood) {
+    if (!upperEl || !lowerEl || prevMood === mood) return prevMood;
     if (mood === 'comforting' || mood === 'done') {
-      upperLidEl.setAttribute('d', 'M20 60 Q80 30 140 60 V-40 H20 Z');
-      lowerLidEl.setAttribute('d', 'M20 112 Q80 100 140 112 V180 H20 Z');
+      upperEl.setAttribute('d', 'M20 60 Q80 30 140 60 V-40 H20 Z');
+      lowerEl.setAttribute('d', 'M20 112 Q80 100 140 112 V180 H20 Z');
     } else if (mood === 'smug') {
-      upperLidEl.setAttribute('d', 'M20 56 Q80 76 140 56 V-40 H20 Z');
-      lowerLidEl.setAttribute('d', 'M20 112 Q80 99 140 112 V180 H20 Z');
+      upperEl.setAttribute('d', 'M20 56 Q80 76 140 56 V-40 H20 Z');
+      lowerEl.setAttribute('d', 'M20 112 Q80 99 140 112 V180 H20 Z');
     } else if (mood === 'sleepy') {
-      upperLidEl.setAttribute('d', 'M20 56 Q80 86 140 56 V-40 H20 Z');
-      lowerLidEl.setAttribute('d', 'M20 114 Q80 104 140 114 V180 H20 Z');
+      upperEl.setAttribute('d', 'M20 56 Q80 86 140 56 V-40 H20 Z');
+      lowerEl.setAttribute('d', 'M20 114 Q80 104 140 114 V180 H20 Z');
     } else {
-      upperLidEl.setAttribute('d', 'M20 60 Q80 90 140 60 V-40 H20 Z');
-      lowerLidEl.setAttribute('d', 'M20 112 Q80 100 140 112 V180 H20 Z');
+      upperEl.setAttribute('d', 'M20 60 Q80 90 140 60 V-40 H20 Z');
+      lowerEl.setAttribute('d', 'M20 112 Q80 100 140 112 V180 H20 Z');
     }
+    return mood;
   }
 
   function effectiveRateFor(mood) {
@@ -320,15 +400,35 @@
     return prefs.rate;
   }
 
-  function renderEyeFrame(now) {
-    if (!scleraEl || !eyeballEl || !pupilEl) return;
-    const mood = currentMood();
-    const rate = effectiveRateFor(mood);
-    const basePhase = (now * rate) / 1440;
+  function renderEyeMotionTarget(cfg) {
+    const {
+      now,
+      mood,
+      phaseOffset = 0,
+      sEl,
+      ioEl,
+      ibEl,
+      pEl,
+      ebEl,
+      hlEl,
+      ulEl,
+      llEl,
+      prevLidMood,
+      bUntil,
+      bDuration,
+      tx,
+      ty,
+      gazeX,
+      gazeY,
+    } = cfg;
+    if (!sEl || !ebEl || !pEl) return { lidMood: prevLidMood, gx: gazeX, gy: gazeY };
 
-    scleraEl.style.transform = `scale(${(0.985 + (0.91 - 0.985) * readEyeProgress(basePhase)).toFixed(5)})`;
-    irisOuterEl.style.transform = `scale(${(1 + (0.90 - 1) * readEyeProgress(basePhase + 45 / 1440)).toFixed(5)})`;
-    irisBlueEl.style.transform = `scale(${(1 + (0.87 - 1) * readEyeProgress(basePhase + 90 / 1440)).toFixed(5)})`;
+    const rate = effectiveRateFor(mood);
+    const basePhase = (now * rate) / 1440 + phaseOffset;
+
+    sEl.style.transform = `scale(${(0.985 + (0.91 - 0.985) * readEyeProgress(basePhase)).toFixed(5)})`;
+    ioEl.style.transform = `scale(${(1 + (0.90 - 1) * readEyeProgress(basePhase + 45 / 1440)).toFixed(5)})`;
+    ibEl.style.transform = `scale(${(1 + (0.87 - 1) * readEyeProgress(basePhase + 90 / 1440)).toFixed(5)})`;
 
     let pupilScale = 1 + (0.85 - 1) * readEyeProgress(basePhase + 180 / 1440);
     if (mood === 'alert') {
@@ -336,80 +436,161 @@
     } else if (mood === 'working') {
       pupilScale *= 0.92;
     }
-    pupilEl.style.transform = `scale(${pupilScale.toFixed(5)})`;
+    pEl.style.transform = `scale(${pupilScale.toFixed(5)})`;
 
-    // Gaze computation (including Dizzy spin + smooth center decay after 3.6s idle cursor)
-    let tx = gazeTargetX;
-    let ty = gazeTargetY;
-    if (now < dizzyUntil) {
-      tx = Math.cos(now / 52) * 5.2;
-      ty = Math.sin(now / 52) * 5.2;
-    } else {
-      if (layerEl.dataset.dizzy === '1') layerEl.dataset.dizzy = '0';
-      if (now - lastGlobalCursorAt > 3600) {
-        gazeTargetX *= 0.94;
-        gazeTargetY *= 0.94;
-      }
-      if (mood === 'working') {
-        tx = 0;
-        ty = 0;
-      } else if (mood === 'thinking') {
-        tx = Math.sin(now / 620) * 3.4;
-        ty = -0.7;
-      } else if (mood === 'sleepy') {
-        tx = 0;
-        ty = 2.2;
-      } else if (mood === 'smug' && Math.abs(gazeTargetX) < 0.2) {
-        tx = 2.8;
-        ty = -0.5;
-      } else {
-        tx += glanceOffsetX;
-      }
-    }
-    gazeCurX += (tx - gazeCurX) * 0.14;
-    gazeCurY += (ty - gazeCurY) * 0.14;
-    eyeballEl.style.transform = `translate(${gazeCurX.toFixed(2)}px, ${gazeCurY.toFixed(2)}px)`;
-    highlightEl.style.transform = `translate(${(gazeCurX * 0.35).toFixed(2)}px, ${(gazeCurY * 0.35).toFixed(2)}px)`;
+    const nextGx = gazeX + (tx - gazeX) * 0.14;
+    const nextGy = gazeY + (ty - gazeY) * 0.14;
+    ebEl.style.transform = `translate(${nextGx.toFixed(2)}px, ${nextGy.toFixed(2)}px)`;
+    hlEl.style.transform = `translate(${(nextGx * 0.35).toFixed(2)}px, ${(nextGy * 0.35).toFixed(2)}px)`;
 
-    // Eyelid synchronization
-    applyLidPaths(mood);
+    const nextLidMood = applyLidPathsTo(ulEl, llEl, prevLidMood, mood);
     const clipProg = readEyeProgress(basePhase);
-    if (now < blinkUntil) {
-      const elapsed = blinkDuration - (blinkUntil - now);
-      const u = Math.min(1, Math.max(0, elapsed / blinkDuration));
+    if (now < bUntil) {
+      const elapsed = bDuration - (bUntil - now);
+      const u = Math.min(1, Math.max(0, elapsed / bDuration));
       const close = u < 0.45 ? u / 0.45 : u < 0.56 ? 1 : (1 - u) / 0.44;
       const eased = close * close * (3 - 2 * close);
-      upperLidEl.style.transform = `translateY(${(-70 + 114 * eased).toFixed(2)}px)`;
-      lowerLidEl.style.transform = `translateY(${(70 - 88 * eased).toFixed(2)}px)`;
+      ulEl.style.transform = `translateY(${(-70 + 114 * eased).toFixed(2)}px)`;
+      llEl.style.transform = `translateY(${(70 - 88 * eased).toFixed(2)}px)`;
     } else if (mood === 'thinking') {
-      upperLidEl.style.transform = `translateY(${(14.5 + clipProg).toFixed(2)}px) scaleY(${(0.55 + 0.45 * clipProg).toFixed(4)})`;
-      lowerLidEl.style.transform = 'translateY(90px)';
+      ulEl.style.transform = `translateY(${(14.5 + clipProg).toFixed(2)}px) scaleY(${(0.55 + 0.45 * clipProg).toFixed(4)})`;
+      llEl.style.transform = 'translateY(90px)';
     } else if (mood === 'working') {
-      upperLidEl.style.transform = `translateY(${(16 + 0.8 * clipProg).toFixed(2)}px) scaleY(${(0.5 + 0.35 * clipProg).toFixed(4)})`;
-      lowerLidEl.style.transform = 'translateY(90px)';
+      ulEl.style.transform = `translateY(${(16 + 0.8 * clipProg).toFixed(2)}px) scaleY(${(0.5 + 0.35 * clipProg).toFixed(4)})`;
+      llEl.style.transform = 'translateY(90px)';
     } else if (mood === 'comforting') {
-      upperLidEl.style.transform = `translateY(${(-4 + 8 * clipProg).toFixed(2)}px)`;
-      lowerLidEl.style.transform = 'translateY(90px)';
+      ulEl.style.transform = `translateY(${(-4 + 8 * clipProg).toFixed(2)}px)`;
+      llEl.style.transform = 'translateY(90px)';
     } else if (mood === 'done') {
-      upperLidEl.style.transform = `translateY(${(-6 + 8 * clipProg).toFixed(2)}px)`;
-      lowerLidEl.style.transform = 'translateY(90px)';
+      ulEl.style.transform = `translateY(${(-6 + 8 * clipProg).toFixed(2)}px)`;
+      llEl.style.transform = 'translateY(90px)';
     } else if (mood === 'smug') {
-      upperLidEl.style.transform = `translateY(${(17 + 1.5 * clipProg).toFixed(2)}px)`;
-      lowerLidEl.style.transform = `translateY(${(-7 - 1.2 * clipProg).toFixed(2)}px)`;
+      ulEl.style.transform = `translateY(${(17 + 1.5 * clipProg).toFixed(2)}px)`;
+      llEl.style.transform = `translateY(${(-7 - 1.2 * clipProg).toFixed(2)}px)`;
     } else if (mood === 'sleepy') {
-      upperLidEl.style.transform = `translateY(${(30 + 5.5 * clipProg).toFixed(2)}px)`;
-      lowerLidEl.style.transform = 'translateY(-3px)';
+      ulEl.style.transform = `translateY(${(30 + 5.5 * clipProg).toFixed(2)}px)`;
+      llEl.style.transform = 'translateY(-3px)';
     } else {
-      upperLidEl.style.transform = 'translateY(-90px)';
-      lowerLidEl.style.transform = 'translateY(90px)';
+      ulEl.style.transform = 'translateY(-90px)';
+      llEl.style.transform = 'translateY(90px)';
     }
+    return { lidMood: nextLidMood, gx: nextGx, gy: nextGy };
+  }
+
+  function computeMoodGazeTarget(mood, now, tgx, tgy, withGlance = false) {
+    let tx = tgx;
+    let ty = tgy;
+    if (now < dizzyUntil) {
+      return { tx: Math.cos(now / 52) * 5.2, ty: Math.sin(now / 52) * 5.2 };
+    }
+    if (mood === 'working') {
+      tx = 0;
+      ty = 0;
+    } else if (mood === 'thinking') {
+      tx = Math.sin(now / 620) * 3.4;
+      ty = -0.7;
+    } else if (mood === 'sleepy') {
+      tx = 0;
+      ty = 2.2;
+    } else if (mood === 'smug' && Math.abs(tgx) < 0.2) {
+      tx = 2.8;
+      ty = -0.5;
+    } else if (withGlance) {
+      tx += glanceOffsetX;
+    }
+    return { tx, ty };
+  }
+
+  function renderEyeFrame(now) {
+    if (!scleraEl || !eyeballEl || !pupilEl) return;
+    if (now >= dizzyUntil && layerEl.dataset.dizzy === '1') layerEl.dataset.dizzy = '0';
+    if (now - lastGlobalCursorAt > 3600) {
+      gazeTargetX *= 0.94;
+      gazeTargetY *= 0.94;
+      partnerGazeTargetX *= 0.94;
+      partnerGazeTargetY *= 0.94;
+    }
+
+    const baseMood = currentMood();
+    const isMainListening = duoMode && phase === 'dock' && activeSpeakerPersona && activeSpeakerPersona !== activePersona;
+    const mainMood = isMainListening ? (activePersona === 'youkai' ? 'smug' : 'thinking') : baseMood;
+    const g = computeMoodGazeTarget(mainMood, now, gazeTargetX, gazeTargetY, true);
+    const tx = isMainListening ? partnerSide * 4.0 : g.tx;
+    const ty = isMainListening ? 0 : g.ty;
+
+    const res = renderEyeMotionTarget({
+      now,
+      mood: mainMood,
+      phaseOffset: 0,
+      sEl: scleraEl,
+      ioEl: irisOuterEl,
+      ibEl: irisBlueEl,
+      pEl: pupilEl,
+      ebEl: eyeballEl,
+      hlEl: highlightEl,
+      ulEl: upperLidEl,
+      llEl: lowerLidEl,
+      prevLidMood: currentLidMood,
+      bUntil: blinkUntil,
+      bDuration: blinkDuration,
+      tx,
+      ty,
+      gazeX: gazeCurX,
+      gazeY: gazeCurY,
+    });
+    currentLidMood = res.lidMood;
+    gazeCurX = res.gx;
+    gazeCurY = res.gy;
+  }
+
+  function renderPartnerEyeFrame(now) {
+    if (!duoMode || phase !== 'dock' || !dockSettled || eyeHidden) return;
+    if (!partnerScleraEl || !partnerEyeballEl || !partnerPupilEl) return;
+    const isPartnerListening = Boolean(activeSpeakerPersona && activeSpeakerPersona !== partnerPersona);
+    const isPartnerSpeaking = Boolean(activeSpeakerPersona && activeSpeakerPersona === partnerPersona);
+    const pMood = isPartnerSpeaking
+      ? 'comforting'
+      : isPartnerListening
+        ? (partnerPersona === 'youkai' ? 'smug' : 'thinking')
+        : (partnerPersona === 'youkai' ? 'smug' : currentMood());
+    const g = computeMoodGazeTarget(pMood, now, partnerGazeTargetX, partnerGazeTargetY, false);
+    const tx = isPartnerListening ? -partnerSide * 4.0 : g.tx;
+    const ty = isPartnerListening ? 0 : g.ty;
+
+    const res = renderEyeMotionTarget({
+      now,
+      mood: pMood,
+      phaseOffset: 0.34,
+      sEl: partnerScleraEl,
+      ioEl: partnerIrisOuterEl,
+      ibEl: partnerIrisBlueEl,
+      pEl: partnerPupilEl,
+      ebEl: partnerEyeballEl,
+      hlEl: partnerHighlightEl,
+      ulEl: partnerUpperLidEl,
+      llEl: partnerLowerLidEl,
+      prevLidMood: partnerLidMood,
+      bUntil: partnerBlinkUntil,
+      bDuration: partnerBlinkDuration,
+      tx,
+      ty,
+      gazeX: partnerGazeCurX,
+      gazeY: partnerGazeCurY,
+    });
+    partnerLidMood = res.lidMood;
+    partnerGazeCurX = res.gx;
+    partnerGazeCurY = res.gy;
   }
 
   function startMotionLoop() {
     if (rafId) return;
+    schedulePartnerBlinkLoop();
     const tick = (now) => {
       rafId = 0;
-      if (phase !== 'boot') renderEyeFrame(now);
+      if (phase !== 'boot') {
+        renderEyeFrame(now);
+        renderPartnerEyeFrame(now);
+      }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
@@ -630,6 +811,7 @@
 
   // ---------- Blink & Glance Timer ----------
   let blinkLoopTimer = null;
+  let partnerBlinkLoopTimer = null;
   function triggerBlink(dur = 300) {
     blinkDuration = dur;
     blinkUntil = performance.now() + dur;
@@ -637,6 +819,29 @@
     setTimeout(() => {
       mainEyeEl.dataset.blink = '0';
     }, dur);
+  }
+
+  function triggerPartnerBlink(dur = 300) {
+    if (!partnerEyeEl) return;
+    partnerBlinkDuration = dur;
+    partnerBlinkUntil = performance.now() + dur;
+    partnerEyeEl.dataset.blink = '1';
+    setTimeout(() => {
+      partnerEyeEl.dataset.blink = '0';
+    }, dur);
+  }
+
+  function schedulePartnerBlinkLoop() {
+    clearTimeout(partnerBlinkLoopTimer);
+    if (phase === 'boot') return;
+    const wait = randomBetween(2900, 5400);
+    partnerBlinkLoopTimer = setTimeout(() => {
+      if (phase === 'boot') return;
+      if (duoMode && phase === 'dock' && dockSettled) {
+        triggerPartnerBlink(280);
+      }
+      schedulePartnerBlinkLoop();
+    }, wait);
   }
 
   function scheduleBlinkLoop() {
@@ -693,10 +898,17 @@
     const rect = coreEl.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    gazeTargetX = Math.tanh(dx / 260) * 4.2;
-    gazeTargetY = Math.tanh(dy / 260) * 4.2;
+    gazeTargetX = Math.tanh((clientX - cx) / 260) * 4.2;
+    gazeTargetY = Math.tanh((clientY - cy) / 260) * 4.2;
+    if (duoMode && partnerCoreEl && !partnerCoreEl.classList.contains('hidden')) {
+      const pr = partnerCoreEl.getBoundingClientRect();
+      if (pr.width > 0) {
+        const pcx = pr.left + pr.width / 2;
+        const pcy = pr.top + pr.height / 2;
+        partnerGazeTargetX = Math.tanh((clientX - pcx) / 260) * 4.2;
+        partnerGazeTargetY = Math.tanh((clientY - pcy) / 260) * 4.2;
+      }
+    }
   }
 
   function updateMousePassthrough(clientX, clientY) {
@@ -769,23 +981,37 @@
     return dockScreenPos;
   }
 
-  function setCoreCssPos(localX, localY) {
+  const DUO_GAP = 148;
+
+  function setCoreCssPos(localX, localY, partnerLocalX = localX + DUO_GAP, partnerLocalY = localY) {
     const root = document.documentElement;
     root.style.setProperty('--fz3-dock-x', `${Math.round(localX)}px`);
     root.style.setProperty('--fz3-dock-y', `${Math.round(localY)}px`);
+    root.style.setProperty('--fz3-partner-x', `${Math.round(partnerLocalX)}px`);
+    root.style.setProperty('--fz3-partner-y', `${Math.round(partnerLocalY)}px`);
   }
 
-  function placeBubble(localCx = lastWindowLayout.coreX, localCy = lastWindowLayout.coreY, areaW = lastWindowLayout.width, areaH = lastWindowLayout.height, forcedFlip = lastWindowLayout.flip) {
+  function placeBubble(
+    localCx = lastWindowLayout.coreX,
+    localCy = lastWindowLayout.coreY,
+    areaW = lastWindowLayout.width,
+    areaH = lastWindowLayout.height,
+    forcedFlip = lastWindowLayout.flip,
+    partnerLocalCx = lastWindowLayout.partnerX
+  ) {
     if (bubbleEl.classList.contains('hidden')) return;
-    const W = Math.max(268, bubbleEl.offsetWidth || 304);
+    const W = Math.max(268, bubbleEl.offsetWidth || 336);
     const H = Math.max(80, bubbleEl.offsetHeight || 190);
     const halfEye = DOCK_SIZE / 2;
     const gap = 16;
     const margin = 12;
+    const hasPartner = Number.isFinite(partnerLocalCx) && partnerLocalCx !== localCx;
+    const leftEdgeCx = hasPartner ? Math.min(localCx, partnerLocalCx) : localCx;
+    const rightEdgeCx = hasPartner ? Math.max(localCx, partnerLocalCx) : localCx;
     const flip = typeof forcedFlip === 'boolean'
       ? forcedFlip
-      : (localCx + halfEye + gap + W > areaW - margin);
-    const rawX = flip ? localCx - halfEye - gap - W : localCx + halfEye + gap;
+      : (rightEdgeCx + halfEye + gap + W > areaW - margin);
+    const rawX = flip ? leftEdgeCx - halfEye - gap - W : rightEdgeCx + halfEye + gap;
     const x = Math.round(Math.min(Math.max(rawX, margin), Math.max(margin, areaW - W - margin)));
     const minCy = Math.min(Math.round(H / 2 + 10), Math.round(areaH / 2));
     const maxCy = Math.max(minCy, areaH - Math.round(H / 2 + 10));
@@ -797,11 +1023,21 @@
 
   function syncWindowLayout() {
     syncWindowFocusability();
+    syncDuoPartnerVisibility();
     const pos = ensureDockScreenPos();
+    const duoVisible = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden);
+    partnerSide = (pos.x + DUO_GAP + EYE_MARGIN > displayBounds.x + displayBounds.width) ? -1 : 1;
+    const partnerScreenX = duoVisible ? (pos.x + partnerSide * DUO_GAP) : pos.x;
+    const leftCoreScreenX = Math.min(pos.x, partnerScreenX);
+    const rightCoreScreenX = Math.max(pos.x, partnerScreenX);
+
     const wantFullscreen = phase === 'boot' || phase === 'greet' || !dockSettled || !settingsModal.classList.contains('hidden');
     if (wantFullscreen) {
       const localX = pos.x - displayBounds.x;
       const localY = pos.y - displayBounds.y;
+      const partnerLocalX = partnerScreenX - displayBounds.x;
+      const rightLocalX = Math.max(localX, partnerLocalX);
+      const flip = (rightLocalX + DOCK_SIZE / 2 + 16 + Math.max(268, bubbleEl.offsetWidth || 336) + 12) > displayBounds.width;
       lastWindowLayout = {
         x: displayBounds.x,
         y: displayBounds.y,
@@ -809,36 +1045,42 @@
         height: displayBounds.height,
         coreX: localX,
         coreY: localY,
-        flip: (localX + DOCK_SIZE / 2 + 16 + Math.max(268, bubbleEl.offsetWidth || 304) + 12) > displayBounds.width,
+        partnerX: partnerLocalX,
+        flip,
         fullscreen: true,
       };
-      setCoreCssPos(localX, localY);
+      setCoreCssPos(localX, localY, partnerLocalX, localY);
       if (window.fairyDesktop && window.fairyDesktop.setWindowRect) {
         window.fairyDesktop.setWindowRect({ fullscreen: true });
       }
-      placeBubble(localX, localY, displayBounds.width, displayBounds.height, lastWindowLayout.flip);
+      placeBubble(localX, localY, displayBounds.width, displayBounds.height, flip, partnerLocalX);
       return;
     }
 
     const bubbleOpen = !bubbleEl.classList.contains('hidden');
     const baseMargin = (wheelOpen && !bubbleOpen) ? WHEEL_MARGIN : EYE_MARGIN;
-    let winW = baseMargin * 2;
-    let winH = baseMargin * 2;
-    let rawWinX = pos.x - baseMargin;
-    let rawWinY = pos.y - baseMargin;
+    let winW = Math.min(displayBounds.width, (rightCoreScreenX - leftCoreScreenX) + baseMargin * 2);
+    let winH = Math.min(displayBounds.height, baseMargin * 2);
+    let rawWinX = leftCoreScreenX - baseMargin;
+    let rawWinY = pos.y - Math.round(winH / 2);
     let flip = false;
 
     if (bubbleOpen) {
-      const bubbleW = Math.max(268, bubbleEl.offsetWidth || 304);
+      const bubbleW = Math.max(268, bubbleEl.offsetWidth || 336);
       const bubbleH = Math.max(120, bubbleEl.offsetHeight || 240);
       const gap = 16;
       const bubbleEdgePad = 24;
-      const samePad = DOCK_SIZE / 2 + gap + bubbleW + bubbleEdgePad;
-      const oppPad = EYE_MARGIN;
-      flip = (pos.x + samePad) > (displayBounds.x + displayBounds.width);
-      winW = Math.min(displayBounds.width, oppPad + samePad);
+      const halfEye = DOCK_SIZE / 2;
+      flip = (rightCoreScreenX + halfEye + gap + bubbleW + bubbleEdgePad) > (displayBounds.x + displayBounds.width);
+      const desiredLeft = flip
+        ? (leftCoreScreenX - halfEye - gap - bubbleW - bubbleEdgePad)
+        : (leftCoreScreenX - EYE_MARGIN);
+      const desiredRight = flip
+        ? (rightCoreScreenX + EYE_MARGIN)
+        : (rightCoreScreenX + halfEye + gap + bubbleW + bubbleEdgePad);
+      winW = Math.min(displayBounds.width, Math.round(desiredRight - desiredLeft));
       winH = Math.min(displayBounds.height, Math.max(EYE_MARGIN * 2, bubbleH + 56));
-      rawWinX = flip ? (pos.x - samePad) : (pos.x - oppPad);
+      rawWinX = desiredLeft;
       rawWinY = pos.y - Math.round(winH / 2);
     }
 
@@ -848,14 +1090,25 @@
     const winY = Math.round(Math.min(Math.max(rawWinY, displayBounds.y), maxWinY));
     const localCx = pos.x - winX;
     const localCy = pos.y - winY;
+    const partnerLocalCx = partnerScreenX - winX;
 
-    lastWindowLayout = { x: winX, y: winY, width: winW, height: winH, coreX: localCx, coreY: localCy, flip, fullscreen: false };
-    setCoreCssPos(localCx, localCy);
+    lastWindowLayout = {
+      x: winX,
+      y: winY,
+      width: winW,
+      height: winH,
+      coreX: localCx,
+      coreY: localCy,
+      partnerX: partnerLocalCx,
+      flip,
+      fullscreen: false,
+    };
+    setCoreCssPos(localCx, localCy, partnerLocalCx, localCy);
     if (window.fairyDesktop && window.fairyDesktop.setWindowRect) {
       window.fairyDesktop.setWindowRect({ x: winX, y: winY, width: winW, height: winH });
     }
     if (bubbleOpen) {
-      placeBubble(localCx, localCy, winW, winH, flip);
+      placeBubble(localCx, localCy, winW, winH, flip, partnerLocalCx);
     }
   }
 
@@ -868,6 +1121,7 @@
     syncWindowLayout();
   }
 
+  let partnerChipTimer = null;
   function showCoreChip(text, ms = 2200) {
     if (!coreChipEl || !text) return;
     clearTimeout(coreChipTimer);
@@ -875,6 +1129,16 @@
     coreChipEl.classList.remove('hidden');
     coreChipTimer = setTimeout(() => {
       coreChipEl.classList.add('hidden');
+    }, ms);
+  }
+
+  function showPartnerChip(text, ms = 2200) {
+    if (!partnerChipEl || !text) return;
+    clearTimeout(partnerChipTimer);
+    partnerChipEl.textContent = text;
+    partnerChipEl.classList.remove('hidden');
+    partnerChipTimer = setTimeout(() => {
+      partnerChipEl.classList.add('hidden');
     }, ms);
   }
 
@@ -914,22 +1178,29 @@
   }
 
   let turnBubbleTimer = null;
-  function openBubble(mode = 'usage', customQuip = '', autoCloseMs = 0) {
+  function openBubble(mode = 'usage', customQuip = '', autoCloseMs = 0, opts = {}) {
     if (wheelOpen) closeRadialWheel();
     clearTimeout(turnBubbleTimer);
     bubbleEl.dataset.mode = mode;
     bubbleEl.dataset.assistant = assistantMode;
-    const brand = activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III';
+    const speaker = (opts?.speaker === 'fairy' || opts?.speaker === 'youkai') ? opts.speaker : '';
+    if (speaker && (mode === 'toast' || mode === 'turn')) {
+      bubbleEl.dataset.speaker = speaker;
+    } else {
+      delete bubbleEl.dataset.speaker;
+    }
+    const headerPersona = speaker || activePersona;
+    const brand = headerPersona === 'youkai' ? '🔮 YOUKAI' : '💠 FAIRY III';
     $('bubble-head').textContent =
       mode === 'turn'
         ? 'HOÀN TẤT LƯỢT XỬ LÝ'
         : mode === 'toast'
-          ? `${brand} // PHẢN HỒI`
+          ? (opts?.headTitle || `${brand} // PHẢN HỒI`)
           : assistantMode === 'instant'
-            ? `${brand} // TRỢ LÝ TỨC THÌ`
+            ? `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // TRỢ LÝ TỨC THÌ`
             : mode === 'hybrid'
-              ? `${brand} // HYBRID CHAT`
-              : `${brand} // GIÁM SÁT H.D.D`;
+              ? `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // HYBRID CHAT`
+              : `${activePersona === 'youkai' ? 'YOUKAI.OS' : 'FAIRY III'} // GIÁM SÁT H.D.D`;
     if (customQuip) {
       $('b-quip').textContent = customQuip;
     } else if (liveState.dialogueQuip) {
@@ -3583,6 +3854,7 @@
       }
       speakQueue = [];
       activeSpeakReqId = 0;
+      setSpeakerState('');
     }
     if (liveSpeakAudio) {
       try {
@@ -3599,12 +3871,14 @@
     stopGreetingVoice();
     stopLiveSpeakAudio(false);
 
+    const sp = (payload.persona === 'youkai' || payload.persona === 'fairy') ? payload.persona : activePersona;
     activeSpeakReqId = Number(payload.reqId) || 0;
     const audio = payload.audio || new Audio(payload.url);
     liveSpeakAudio = audio;
     audio.volume = vol;
     audio.onplaying = () => {
       if (liveSpeakAudio !== audio) return;
+      setSpeakerState(sp);
       setTalkingState(true, 25000);
       if (
         phase === 'dock' &&
@@ -3613,7 +3887,10 @@
         !bubbleEl.dataset.richLock &&
         (bubbleEl.classList.contains('hidden') || bubbleEl.dataset.mode === 'toast' || bubbleEl.dataset.mode === 'turn')
       ) {
-        openBubble('toast', `— ${payload.text}`, 10000);
+        const headTitle = duoMode
+          ? (sp === 'youkai' ? '🔮 YOUKAI // ĐỐI THOẠI' : '💠 FAIRY // ĐỐI THOẠI')
+          : '';
+        openBubble('toast', `— ${payload.text}`, 10000, { speaker: sp, headTitle });
       }
     };
     const finishOrNext = () => {
@@ -3624,6 +3901,7 @@
         startSpeakChunkPlayback(next);
       } else {
         activeSpeakReqId = 0;
+        setSpeakerState('');
         setTalkingState(false, 0);
       }
     };
@@ -3991,38 +4269,83 @@
   let petAngleAccum = 0;
   let petWindowStartAt = 0;
   let lastPetTriggerAt = 0;
+  const partnerPetState = { lastAngle: null, accum: 0, windowAt: 0, lastAt: 0 };
+  let partnerPokeCount = 0;
+  let partnerLastPokeAt = 0;
+  let partnerLastClickAt = 0;
+  let partnerClickTimer = null;
   let shakeLastDirX = 0;
   let shakeReversals = 0;
   let shakeWindowStartAt = 0;
   let lastShakeTriggerAt = 0;
 
-  async function handleEyeSingleTap() {
+  async function handleEyeSingleTap(targetPersona = activePersona, chipFn = showCoreChip) {
+    const isPartner = targetPersona === partnerPersona && targetPersona !== activePersona;
     const now = Date.now();
-    pokeCount = (now - lastPokeAt < 2500) ? pokeCount + 1 : 1;
-    lastPokeAt = now;
-    if (pokeCount === 3 || (pokeCount >= 6 && pokeCount % 3 === 0)) {
-      const count = pokeCount >= 6 ? 6 : 3;
+    if (isPartner) {
+      partnerPokeCount = (now - partnerLastPokeAt < 2500) ? partnerPokeCount + 1 : 1;
+      partnerLastPokeAt = now;
+    } else {
+      pokeCount = (now - lastPokeAt < 2500) ? pokeCount + 1 : 1;
+      lastPokeAt = now;
+    }
+    const curPoke = isPartner ? partnerPokeCount : pokeCount;
+    if (curPoke === 3 || (curPoke >= 6 && curPoke % 3 === 0)) {
+      const count = curPoke >= 6 ? 6 : 3;
       const res = await runButlerUiAction(
-        { action: 'eye-interaction', kind: 'poke', count },
+        { action: 'eye-interaction', kind: 'poke', count, persona: targetPersona },
         { openToastIfClosed: true, durationMs: 6500 }
       );
-      if (res?.chip) showCoreChip(res.chip, 2400);
+      if (res?.chip) chipFn(res.chip, 2400);
       if (count >= 6) playStateTransition();
       return;
     }
     openConversationToast();
   }
 
-  coreEl.addEventListener('pointerdown', (e) => {
+  function handleCircularPetMove(targetEl, st, targetPersona, chipFn, e) {
+    const r = targetEl.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const dist = Math.hypot(dx, dy);
+    const now = Date.now();
+    if (dist >= 16 && dist <= 82) {
+      const ang = Math.atan2(dy, dx);
+      if (st.lastAngle !== null && now - st.windowAt < 2600) {
+        let delta = ang - st.lastAngle;
+        if (delta > Math.PI) delta -= 2 * Math.PI;
+        if (delta < -Math.PI) delta += 2 * Math.PI;
+        st.accum += Math.abs(delta);
+        if (st.accum >= 4.6 && now - st.lastAt > 8000) {
+          st.lastAt = now;
+          st.accum = 0;
+          st.windowAt = now;
+          runButlerUiAction({ action: 'eye-interaction', kind: 'pet', persona: targetPersona }, { openToastIfClosed: true, durationMs: 6500 })
+            .then((res) => { if (res?.chip) chipFn(res.chip, 2400); })
+            .catch(() => {});
+        }
+      } else {
+        st.windowAt = now;
+        st.accum = 0;
+      }
+      st.lastAngle = ang;
+    } else {
+      st.lastAngle = null;
+    }
+  }
+
+  function startCoreDrag(targetEl, sourceKind, e) {
     if (phase !== 'dock' || e.button !== 0) return;
     if (wheelOpen) closeRadialWheel();
     lastInteractionAt = Date.now();
     clearTimeout(singleClickTimer);
+    clearTimeout(partnerClickTimer);
     if (dragState && dragState.timer) clearTimeout(dragState.timer);
 
     const pos = ensureDockScreenPos();
     const state = {
       id: e.pointerId,
+      source: sourceKind,
       dx: e.screenX - pos.x,
       dy: e.screenY - pos.y,
       sx: e.screenX,
@@ -4039,45 +4362,22 @@
     }, HOLD_DRAG_MS);
 
     dragState = state;
-    try { coreEl.setPointerCapture(e.pointerId); } catch {}
+    try { targetEl.setPointerCapture(e.pointerId); } catch {}
     setIgnoreMouse(false);
     e.preventDefault();
-  });
+  }
+
+  coreEl.addEventListener('pointerdown', (e) => startCoreDrag(coreEl, 'main', e));
 
   coreEl.addEventListener('pointermove', (e) => {
     if (phase !== 'dock') return;
-    // Petting circular gesture detection when hovering over the eye without holding drag
     if (!dragState) {
-      const r = coreEl.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      const dx = e.clientX - cx;
-      const dy = e.clientY - cy;
-      const dist = Math.hypot(dx, dy);
-      const now = Date.now();
-      if (dist >= 16 && dist <= 82) {
-        const ang = Math.atan2(dy, dx);
-        if (petLastAngle !== null && now - petWindowStartAt < 2600) {
-          let delta = ang - petLastAngle;
-          if (delta > Math.PI) delta -= 2 * Math.PI;
-          if (delta < -Math.PI) delta += 2 * Math.PI;
-          petAngleAccum += Math.abs(delta);
-          if (petAngleAccum >= 4.6 && now - lastPetTriggerAt > 8000) {
-            lastPetTriggerAt = now;
-            petAngleAccum = 0;
-            petWindowStartAt = now;
-            runButlerUiAction({ action: 'eye-interaction', kind: 'pet' }, { openToastIfClosed: true, durationMs: 6500 })
-              .then((res) => { if (res?.chip) showCoreChip(res.chip, 2400); })
-              .catch(() => {});
-          }
-        } else {
-          petWindowStartAt = now;
-          petAngleAccum = 0;
-        }
-        petLastAngle = ang;
-      } else {
-        petLastAngle = null;
-      }
+      const mainPet = { lastAngle: petLastAngle, accum: petAngleAccum, windowAt: petWindowStartAt, lastAt: lastPetTriggerAt };
+      handleCircularPetMove(coreEl, mainPet, activePersona, showCoreChip, e);
+      petLastAngle = mainPet.lastAngle;
+      petAngleAccum = mainPet.accum;
+      petWindowStartAt = mainPet.windowAt;
+      lastPetTriggerAt = mainPet.lastAt;
       return;
     }
 
@@ -4131,7 +4431,7 @@
   function finishDrag(e) {
     if (!dragState || dragState.id !== e.pointerId) return;
     clearTimeout(dragState.timer);
-    const { moved, holdUnlocked } = dragState;
+    const { moved, holdUnlocked, source } = dragState;
     dragState = null;
     layerEl.dataset.dragging = '0';
 
@@ -4147,7 +4447,20 @@
       syncWindowLayout();
     } else if (!holdUnlocked) {
       const now = performance.now();
-      if (now - lastShortClickAt <= DBL_CLICK_MS) {
+      if (source === 'partner') {
+        if (now - partnerLastClickAt <= DBL_CLICK_MS) {
+          partnerLastClickAt = 0;
+          clearTimeout(partnerClickTimer);
+          runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
+        } else {
+          partnerLastClickAt = now;
+          clearTimeout(partnerClickTimer);
+          partnerClickTimer = setTimeout(() => {
+            partnerLastClickAt = 0;
+            handleEyeSingleTap(partnerPersona, showPartnerChip);
+          }, 280);
+        }
+      } else if (now - lastShortClickAt <= DBL_CLICK_MS) {
         lastShortClickAt = 0;
         clearTimeout(singleClickTimer);
         executeDoubleClickAction();
@@ -4156,7 +4469,7 @@
         clearTimeout(singleClickTimer);
         singleClickTimer = setTimeout(() => {
           lastShortClickAt = 0;
-          handleEyeSingleTap();
+          handleEyeSingleTap(activePersona, showCoreChip);
         }, 280);
       }
     }
@@ -4169,6 +4482,39 @@
     e.preventDefault();
     toggleRadialWheel();
   });
+
+  if (partnerCoreEl) {
+    partnerCoreEl.addEventListener('pointerdown', (e) => startCoreDrag(partnerCoreEl, 'partner', e));
+    partnerCoreEl.addEventListener('pointermove', (e) => {
+      if (phase !== 'dock' || !duoMode) return;
+      if (!dragState) {
+        handleCircularPetMove(partnerCoreEl, partnerPetState, partnerPersona, showPartnerChip, e);
+        return;
+      }
+      if (dragState.id !== e.pointerId) return;
+      if (!dragState.holdUnlocked) {
+        if (Math.hypot(e.screenX - dragState.sx, e.screenY - dragState.sy) > 14) clearTimeout(dragState.timer);
+        return;
+      }
+      if (!prefs.drag) return;
+      if (!dragState.moved) {
+        if (Math.abs(e.screenX - dragState.sx) < 3 && Math.abs(e.screenY - dragState.sy) < 3) return;
+        dragState.moved = true;
+      }
+      dockScreenPos = clampPos(e.screenX - dragState.dx, e.screenY - dragState.dy);
+      syncWindowLayout();
+    });
+    partnerCoreEl.addEventListener('pointerleave', () => {
+      partnerPetState.lastAngle = null;
+      partnerPetState.accum = 0;
+    });
+    partnerCoreEl.addEventListener('pointerup', finishDrag);
+    partnerCoreEl.addEventListener('pointercancel', finishDrag);
+    partnerCoreEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      toggleRadialWheel();
+    });
+  }
 
   if (radialWheelEl) {
     radialWheelEl.addEventListener('click', async (e) => {
@@ -4420,13 +4766,20 @@
       assistantMode = butlerPrefs.assistantMode === 'instant' ? 'instant' : 'antigravity';
       const nextPersona = butlerPrefs.activePersona === 'youkai' ? 'youkai' : 'fairy';
       const changedPersona = nextPersona !== activePersona;
+      const nextDuo = Boolean(butlerPrefs.duoMode);
+      const changedDuo = nextDuo !== duoMode;
       activePersona = nextPersona;
+      duoMode = nextDuo;
       if (changedPersona) {
         writePref(KEYS.persona, activePersona);
       }
       layerEl.dataset.persona = activePersona;
+      layerEl.dataset.duo = duoMode ? '1' : '0';
       mountPersonaEyeSvg(activePersona);
       syncPrefsUI();
+      if ((changedDuo || changedPersona) && phase === 'dock') {
+        syncWindowLayout();
+      }
       if (changedPersona && phase === 'boot') {
         if (activePersona === 'youkai') {
           startBootPlayback();
@@ -4483,12 +4836,20 @@
     layerEl.dataset.chrome = prefs.chrome ? '1' : '0';
     layerEl.dataset.rate = String(prefs.rate);
     layerEl.dataset.persona = activePersona;
+    layerEl.dataset.duo = duoMode ? '1' : '0';
     coreEl.setAttribute('aria-label', activePersona === 'youkai' ? 'Youkai' : 'Fairy');
     coreEl.classList.toggle('hidden', eyeHidden);
+    syncDuoPartnerVisibility();
 
     if ($('btn-persona-toggle')) {
       $('btn-persona-toggle').dataset.persona = activePersona;
       $('btn-persona-toggle').textContent = activePersona === 'youkai' ? 'YOUKAI' : 'FAIRY';
+    }
+    if ($('btn-duo-toggle')) {
+      $('btn-duo-toggle').dataset.on = duoMode ? '1' : '0';
+    }
+    if ($('sw-duo-mode')) {
+      $('sw-duo-mode').dataset.on = duoMode ? '1' : '0';
     }
     if ($('wheel-persona-lbl')) {
       $('wheel-persona-lbl').textContent = activePersona === 'youkai' ? 'Fairy' : 'Youkai';
@@ -4567,9 +4928,12 @@
         delete bubbleEl.dataset.richLock;
       }
       $('b-quip').textContent = res.quip;
+      const headTitle = res.kind === 'duo-banter' ? '🎭 SONG ĐẤU // FAIRY ↔ YOUKAI' : '';
       if (bubbleEl.classList.contains('hidden')) {
-        if (openToastIfClosed) openBubble('toast', res.quip, durationMs);
+        if (openToastIfClosed) openBubble('toast', res.quip, durationMs, { speaker: res.persona, headTitle });
       } else {
+        if (res.persona) bubbleEl.dataset.speaker = res.persona;
+        if (headTitle && $('bubble-head')) $('bubble-head').textContent = headTitle;
         syncWindowLayout();
       }
     }
@@ -4752,6 +5116,14 @@
   }
   $('btn-b-boot').addEventListener('click', () => setPhase('boot'));
   $('btn-b-greet').addEventListener('click', () => setPhase('greet'));
+  if ($('btn-b-duo')) {
+    $('btn-b-duo').addEventListener('click', async () => {
+      if (!duoMode) {
+        await runButlerUiAction({ action: 'set-duo-mode', enabled: true, speak: false }, { openToastIfClosed: false });
+      }
+      await runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
+    });
+  }
   $('btn-b-reset').addEventListener('click', () => {
     customPos = null;
     dockScreenPos = null;
@@ -4767,6 +5139,26 @@
   if ($('btn-persona-toggle')) {
     $('btn-persona-toggle').addEventListener('click', () => {
       runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
+    });
+  }
+  if ($('btn-duo-toggle')) {
+    $('btn-duo-toggle').addEventListener('click', () => {
+      runButlerUiAction({ action: 'set-duo-mode', enabled: 'toggle' }, { openToastIfClosed: true, durationMs: 9000 });
+    });
+  }
+  if ($('sw-duo-mode')) {
+    $('sw-duo-mode').addEventListener('click', () => {
+      runButlerUiAction({ action: 'set-duo-mode', enabled: 'toggle' }, { openToastIfClosed: false });
+    });
+  }
+  if ($('btn-s-duo-banter')) {
+    $('btn-s-duo-banter').addEventListener('click', async () => {
+      closeSettings();
+      if (phase !== 'dock') setPhase('dock');
+      if (!duoMode) {
+        await runButlerUiAction({ action: 'set-duo-mode', enabled: true, speak: false }, { openToastIfClosed: false });
+      }
+      await runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
     });
   }
   document.querySelectorAll('[data-persona-pick]').forEach((btn) => {

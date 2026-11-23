@@ -758,7 +758,10 @@ def normalize_tts_pronunciation(text: str) -> str:
         return ""
     s = _RE_HDD_DOTS.sub("Hắt đê đê", s)
     s = _RE_HDD_PLAIN.sub("Hắt đê đê", s)
-    s = _RE_YOUKAI_WORD.sub("Yo kai", s)
+    # Root cause: sea-g2p routes Latin-looking words ("Youkai", "Yo kai") to its English G2P
+    # (-> /jˈaʊkaɪ/, /jˈoʊ kˈaɪ/ heard as "Joki") and reads "Yô cai" as /ˈiˈo kˈaːj/ ("Yêu cai").
+    # Pure Vietnamese spelling "Dô cai" yields /zˈo kˈaːj/ cleanly on both Fairy & Youkai voices.
+    s = _RE_YOUKAI_WORD.sub("Dô cai", s)
     return re.sub(r"\s+", " ", s).strip()
 
 

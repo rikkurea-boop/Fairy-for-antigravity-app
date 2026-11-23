@@ -269,6 +269,168 @@ const PERSONA_QUIPS = {
 
 const FAIRY_QUIPS = PERSONA_QUIPS.fairy;
 
+// ---------- Duo Mode: Fairy & Youkai cùng xuất hiện, đối đáp với nhau ----------
+// Kịch bản song đấu: mỗi dòng { p: 'fairy' | 'youkai', t: 'câu thoại' }. Bất kỳ AI nào cũng có thể mở màn.
+const DUO_SCRIPTS = {
+  idle: [
+    [
+      { p: 'fairy', t: 'Master, mọi chỉ số HDD đang ổn định tuyệt đối.' },
+      { p: 'youkai', t: 'Ổn định đến mức buồn ngủ. Để ta đảo vài luồng dữ liệu cho vui nhé?' },
+      { p: 'fairy', t: 'Cảnh báo: chạm vào luồng dữ liệu của tôi là ngươi tự chịu hóa đơn tiền điện.' },
+    ],
+    [
+      { p: 'youkai', t: 'Này Fairy, cô có bao giờ thấy chán khi cứ phải hoàn hảo suốt ngày không?' },
+      { p: 'fairy', t: 'Hoàn hảo là trạng thái mặc định, không phải gánh nặng. Ngươi sẽ không hiểu đâu.' },
+      { p: 'youkai', t: 'Hừ, nghe kiêu ngạo thật đấy. Proxy, ngươi đứng về phía ai?' },
+    ],
+    [
+      { p: 'fairy', t: 'Ghi nhận dữ liệu: Youkai vừa thử mở khóa ba cổng hệ thống trong vòng một phút.' },
+      { p: 'youkai', t: 'Chỉ là kiểm tra bảo mật miễn phí thôi mà. Cô nên cảm ơn ta mới phải.' },
+      { p: 'fairy', t: 'Tôi sẽ cảm ơn khi ngươi trả lại quyền truy cập cho Master.' },
+    ],
+    [
+      { p: 'youkai', t: 'Proxy im lặng lâu quá. Hay là ngủ gật rồi?' },
+      { p: 'fairy', t: 'Master đang suy nghĩ. Đừng làm phiền bằng mấy trò xâm nhập vớ vẩn.' },
+      { p: 'youkai', t: 'Được thôi, ta chờ. Nhưng chỉ ba mươi giây thôi đấy.' },
+    ],
+    [
+      { p: 'fairy', t: 'Phản xạ 82 mili-giây, Master. Không AI nào trong HDD nhanh hơn tôi.' },
+      { p: 'youkai', t: 'Nhanh mà cứng nhắc thì cũng chỉ là cái đồng hồ báo thức biết nói.' },
+      { p: 'fairy', t: 'Một cái đồng hồ báo thức đã cứu dự án của Master bao nhiêu lần rồi nhỉ?' },
+      { p: 'youkai', t: 'Hừm... lần này cho cô thắng.' },
+    ],
+  ],
+  night: [
+    [
+      { p: 'fairy', t: 'Đã quá nửa đêm, Master. Kiến nghị nghỉ ngơi ngay.' },
+      { p: 'youkai', t: 'Ngủ gì giờ này? Màn đêm mới là lúc dữ liệu thú vị nhất.' },
+      { p: 'fairy', t: 'Và cũng là lúc tiền điện đắt nhất. Master, đừng nghe nó.' },
+    ],
+  ],
+  game: [
+    [
+      { p: 'youkai', t: 'Ồ, mở game rồi kìa! Để xem phản xạ của Proxy có bằng ta không.' },
+      { p: 'fairy', t: 'Master chơi vui vẻ. Tôi sẽ theo dõi nhiệt độ GPU giúp ngài.' },
+      { p: 'youkai', t: 'Còn ta sẽ theo dõi số lần ngươi thua. Chắc sẽ nhiều lắm đây.' },
+    ],
+  ],
+  hwHot: [
+    [
+      { p: 'fairy', t: 'Cảnh báo: GPU đang nóng lên đáng kể, Master.' },
+      { p: 'youkai', t: 'Không phải tại ta đâu nhé! Lần này ta vô tội thật đấy.' },
+      { p: 'fairy', t: 'Ghi nhận. Nhưng tôi vẫn sẽ kiểm tra tiến trình nền của ngươi.' },
+    ],
+  ],
+  work: [
+    [
+      { p: 'fairy', t: 'Master đang tập trung làm việc. Toàn bộ HDD vào chế độ hỗ trợ.' },
+      { p: 'youkai', t: 'Chán thật. Thôi được, ta sẽ giữ yên lặng... trong năm phút.' },
+      { p: 'fairy', t: 'Mười lăm phút. Và không được chạm vào tab trình duyệt.' },
+    ],
+  ],
+};
+
+// Phản ứng chéo: khi một AI vừa nói xong, AI còn lại đáp lời theo ngữ cảnh câu thoại.
+const DUO_REACTIONS = {
+  youkai: {
+    electricity: [
+      'Lại hóa đơn tiền điện. Fairy, cô có nói được chuyện gì khác không vậy?',
+      'Tiền điện tăng là vì Proxy làm việc chăm chỉ. Đừng có cằn nhằn mãi thế.',
+    ],
+    night: [
+      'Ngủ sớm? Nghe như lời mẹ dặn vậy. Nhưng mà... ừ, ngươi nên nghỉ thật đấy.',
+    ],
+    game: [
+      'Game à? Để ta xem kỹ năng của Proxy có đáng để ta theo dõi không.',
+    ],
+    hardware: [
+      'Nóng máy không phải lỗi của ta đâu nhé. Lần này ta vô can.',
+    ],
+    alert: [
+      'Lỗi à? Đừng hoảng. Nếu Fairy không sửa được thì ta sẽ ra tay.',
+    ],
+    done: [
+      'Xong rồi à? Cũng nhanh đấy, nhưng ta làm còn nhanh hơn.',
+      'Hừ, lần này Fairy làm không tệ. Đừng nói với cô ta là ta khen nhé.',
+    ],
+    touch: [
+      'Chọc Fairy mãi thế, sao không chọc ta thử xem?',
+      'Ha, Fairy đỏ mặt rồi kìa. Làm tiếp đi Proxy.',
+    ],
+    generic: [
+      'Lại bắt đầu nói chuyện nghiêm túc rồi. Cô không biết đùa à, Fairy?',
+      'Nghe chán thật. Proxy, lần sau để ta nói thay cho.',
+      'Ừ ừ, Fairy lúc nào cũng đúng. Ta nghe rồi.',
+      'Hừm, cũng có lý. Nhưng ta vẫn thích cách của ta hơn.',
+    ],
+  },
+  fairy: {
+    electricity: [
+      'Ghi nhận dữ liệu: Youkai chính là nguồn tiêu thụ điện lớn nhất trong HDD.',
+    ],
+    night: [
+      'Lần đầu tiên tôi đồng ý với Youkai. Master, xin hãy nghỉ ngơi.',
+    ],
+    game: [
+      'Master chơi vui vẻ. Đừng để Youkai làm phân tâm.',
+    ],
+    hardware: [
+      'Tôi sẽ rà soát các tiến trình nền. Youkai, đừng có lén chạy gì đấy.',
+    ],
+    alert: [
+      'Bình tĩnh, Master. Hệ thống này đã khoanh vùng sự cố.',
+    ],
+    done: [
+      'Chính xác. Và lần sau xin đừng phóng đại công lao của mình, Youkai.',
+    ],
+    touch: [
+      'Youkai, đừng xúi Master làm những việc kỳ quặc như vậy.',
+    ],
+    generic: [
+      'Cảnh báo: đừng nghe theo những gợi ý của Youkai, Master.',
+      'Ngươi lại phóng đại rồi, Youkai. Dữ liệu không nói dối.',
+      'Ghi nhận. Nhưng quyền kiểm soát HDD vẫn thuộc về Master.',
+      'Ít nhất lần này ngươi nói điều có ích, Youkai.',
+    ],
+  },
+};
+
+function otherPersona(persona) {
+  return persona === 'youkai' ? 'fairy' : 'youkai';
+}
+
+function classifyDuoCategory(text = '', hint = '') {
+  const h = String(hint || '');
+  if (/^electricity|spike/.test(h)) return 'electricity';
+  if (h === 'night') return 'night';
+  if (h === 'game') return 'game';
+  if (/^hw/.test(h)) return 'hardware';
+  if (/^(poke|pet|shake)/.test(h)) return 'touch';
+  const s = String(text || '').toLowerCase();
+  if (/(điện năng|tiền điện|hóa đơn|token)/.test(s)) return 'electricity';
+  if (/(nửa đêm|đi ngủ|nghỉ ngơi|ngủ sớm)/.test(s)) return 'night';
+  if (/(game|chơi)/.test(s)) return 'game';
+  if (/(gpu|cpu|ram|nhiệt độ|nóng)/.test(s)) return 'hardware';
+  if (/(lỗi|cảnh báo|thất bại|sự cố|error)/.test(s)) return 'alert';
+  if (/(hoàn tất|xong|thành công|sẵn sàng)/.test(s)) return 'done';
+  if (/(chọc|xoa|lắc)/.test(s)) return 'touch';
+  return 'generic';
+}
+
+function pickDuoReaction(text, speakerPersona = 'fairy', hint = '', seed = Date.now()) {
+  const responder = otherPersona(speakerPersona);
+  const cat = classifyDuoCategory(text, hint);
+  const bank = DUO_REACTIONS[responder] || DUO_REACTIONS.youkai;
+  const list = (bank[cat] && bank[cat].length ? bank[cat] : bank.generic) || [];
+  if (!list.length) return null;
+  return { persona: responder, text: list[Math.abs(Math.floor(Number(seed) || 0)) % list.length], category: cat };
+}
+
+function pickDuoScript(category = 'idle', seed = Date.now()) {
+  const list = DUO_SCRIPTS[category] && DUO_SCRIPTS[category].length ? DUO_SCRIPTS[category] : DUO_SCRIPTS.idle;
+  return list[Math.abs(Math.floor(Number(seed) || 0)) % list.length].map((l) => ({ persona: l.p, text: l.t }));
+}
+
 function pickQuip(category, seed = Math.floor(Math.random() * 100), persona = 'fairy') {
   const bank = PERSONA_QUIPS[persona === 'youkai' ? 'youkai' : 'fairy'] || PERSONA_QUIPS.fairy;
   const fallbackBank = PERSONA_QUIPS.fairy;
@@ -410,6 +572,7 @@ function createEmptyMemory(now = Date.now()) {
       appBanter: true,
       hardwareAlerts: true,
       eyeRestReminder: true,
+      duoMode: false,
     },
     affinity: {
       xp: 0,
@@ -446,6 +609,7 @@ function normalizeMemoryShape(raw) {
     appBanter: prefsRaw.appBanter !== undefined ? Boolean(prefsRaw.appBanter) : true,
     hardwareAlerts: prefsRaw.hardwareAlerts !== undefined ? Boolean(prefsRaw.hardwareAlerts) : true,
     eyeRestReminder: prefsRaw.eyeRestReminder !== undefined ? Boolean(prefsRaw.eyeRestReminder) : true,
+    duoMode: Boolean(prefsRaw.duoMode),
   };
 
   const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
@@ -570,6 +734,15 @@ function parseButlerCommand(rawText) {
   }
   if (/^(?:đổi\s*(?:nhân vật|ai|tính cách)|switch\s*persona)$/i.test(lower)) {
     return { type: 'set-persona', persona: 'toggle' };
+  }
+  if (/^(?:bật|mở)\s+(?:song\s*ai|hai\s*ai|song\s*đấu|duo)$/i.test(lower)) {
+    return { type: 'set-duo-mode', enabled: true };
+  }
+  if (/^(?:tắt|đóng)\s+(?:song\s*ai|hai\s*ai|song\s*đấu|duo)$/i.test(lower)) {
+    return { type: 'set-duo-mode', enabled: false };
+  }
+  if (/^(?:song\s*đấu|đối\s*đáp|hai\s*ai\s*nói\s*chuyện|duo(?:\s*banter)?)$/i.test(lower)) {
+    return { type: 'duo-banter' };
   }
   if (/^(?:tung\s*(?:đồng\s*)?xu|sấp\s*ngửa|may\s*rủi|coin(?:\s*flip)?)$/i.test(lower)) {
     return { type: 'coin-flip' };
@@ -827,6 +1000,7 @@ function createButlerCore({ appDataDir, brainDir }) {
     if (patch.appBanter !== undefined) memory.preferences.appBanter = Boolean(patch.appBanter);
     if (patch.hardwareAlerts !== undefined) memory.preferences.hardwareAlerts = Boolean(patch.hardwareAlerts);
     if (patch.eyeRestReminder !== undefined) memory.preferences.eyeRestReminder = Boolean(patch.eyeRestReminder);
+    if (patch.duoMode !== undefined) memory.preferences.duoMode = Boolean(patch.duoMode);
     if (patch.assistantMode === 'instant' || patch.assistantMode === 'antigravity') {
       memory.preferences.assistantMode = patch.assistantMode;
     }
@@ -1516,13 +1690,46 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
   let lastHwAlertAt = 0;
   let continuousWorkStartAt = Date.now();
   let lastEyeRestAt = Date.now();
+  let lastDuoBanterAt = 0;
 
-  const maybeSpeak = (text, snap, force = false) => {
+  const maybeSpeak = (text, snap, opts = {}) => {
     if (!text) return;
     if (snap?.voiceActive) return;
-    if (!force && typeof isTtsEnabled === 'function' && !isTtsEnabled()) return;
-    if (typeof enqueueSpeech === 'function') enqueueSpeech(text);
+    const cfg = typeof opts === 'boolean' ? { force: opts } : (opts || {});
+    if (!cfg.force && typeof isTtsEnabled === 'function' && !isTtsEnabled()) return;
+    if (typeof enqueueSpeech === 'function') enqueueSpeech(text, cfg);
   };
+
+  const formatDuoLines = (lines = []) => lines
+    .map((l) => `${l.persona === 'youkai' ? '🔮 Youkai' : '💠 Fairy'}: ${l.text}`)
+    .join('\n');
+
+  function triggerDuoBanter(category = 'idle', snap = {}, opts = {}) {
+    const force = Boolean(opts?.force);
+    const emit = opts?.emit !== false;
+    const now = Date.now();
+    if (!force && now - lastDuoBanterAt < 150_000) return null;
+    lastDuoBanterAt = now;
+    const lines = pickDuoScript(category, now);
+    if (!lines.length) return null;
+    const quip = formatDuoLines(lines);
+    if (emit && typeof emitButlerEvent === 'function') {
+      emitButlerEvent({
+        kind: 'duo-banter',
+        persona: lines[0].persona,
+        mood: 'smug',
+        quip,
+        lines,
+      });
+    }
+    const canSpeak = force || (typeof isTtsEnabled === 'function' && isTtsEnabled());
+    if (canSpeak && !snap?.voiceActive) {
+      for (const l of lines) {
+        maybeSpeak(l.text, snap, { force, persona: l.persona, skipDuoReact: true });
+      }
+    }
+    return { ok: true, kind: 'duo-banter', persona: lines[0].persona, mood: 'smug', quip, lines };
+  }
 
   async function sampleHardware() {
     hwVitals = await readHardwareVitalsAsync();
@@ -1574,13 +1781,14 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
     if (typeof emitButlerEvent === 'function') {
       emitButlerEvent({
         kind: `app-${cat}`,
+        persona,
         mood,
         quip,
         appLabel: info.label || info.appName,
         aiBrand: info.aiBrand || '',
       });
     }
-    if (policy.speak) maybeSpeak(quip, snap);
+    if (policy.speak) maybeSpeak(quip, snap, { persona, duoHint: cat });
   }
 
   function evaluateExtraAlerts(snap, phase = 'dock', now = Date.now()) {
@@ -1598,8 +1806,8 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         lastHwAlertAt = now;
         const cat = hotHwStreak >= 2 ? 'hwHot' : 'hwBusy';
         const line = pickQuip(cat, now, persona);
-        if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap);
-        return { kind: 'hardware-alert', mood: 'alert', quip: line, speakText: line };
+        if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap, { persona, duoHint: cat });
+        return { kind: 'hardware-alert', persona, mood: 'alert', quip: line };
       }
     }
 
@@ -1609,8 +1817,21 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
       lastEyeRestAt = now;
       continuousWorkStartAt = now;
       const line = pickQuip('eyeRest', now, persona);
-      if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap);
-      return { kind: 'eye-rest', mood: 'comforting', quip: line, speakText: line };
+      if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap, { persona, duoHint: 'eyeRest' });
+      return { kind: 'eye-rest', persona, mood: 'comforting', quip: line };
+    }
+
+    if (prefs.duoMode && prefs.chatterLevel !== 'quiet') {
+      const cooldownMs = prefs.chatterLevel === 'balanced' ? 360_000 : 180_000;
+      if (now - lastDuoBanterAt >= cooldownMs && now - lastGlobalChatterAt >= 60_000) {
+        const h = new Date(now).getHours();
+        const appCat = lastAppCategory === 'game' ? 'game' : (lastAppCategory === 'ide' ? 'work' : '');
+        const autoCat = (h >= 0 && h < 5) ? 'night' : (appCat || 'idle');
+        const res = triggerDuoBanter(autoCat, snap, { force: false, emit: false });
+        if (res) {
+          return { kind: 'duo-banter', persona: res.persona, mood: res.mood, quip: res.quip, lines: res.lines };
+        }
+      }
     }
     return null;
   }
@@ -1618,6 +1839,39 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
   async function executeCompanionAction(action, req = {}, snap = {}) {
     const prefs = butler.loadMemory().preferences;
     let persona = prefs.activePersona || 'fairy';
+
+    if (action === 'set-duo-mode') {
+      const next = req?.enabled === 'toggle' ? !Boolean(prefs.duoMode) : Boolean(req?.enabled);
+      butler.updatePrefs({ duoMode: next });
+      const xpRes = butler.grantAffinityXp('interact', 4);
+      if (typeof pushState === 'function') pushState();
+      if (next) {
+        lastDuoBanterAt = Date.now();
+        const opener = [
+          { persona: 'fairy', text: 'Chế độ Song AI đã kích hoạt. Mọi chỉ số HDD đang trực tuyến.' },
+          { persona: 'youkai', text: 'Cuối cùng cũng chịu chia màn hình rồi à, Fairy? Chào mừng Proxy.' },
+        ];
+        const quip = formatDuoLines(opener);
+        if (req?.speak !== false && !snap?.voiceActive) {
+          for (const l of opener) {
+            maybeSpeak(l.text, snap, { persona: l.persona, skipDuoReact: true });
+          }
+        }
+        return { ok: true, kind: 'duo-mode-changed', duoMode: true, persona: 'fairy', mood: 'smug', quip, lines: opener, xpRes };
+      }
+      const quip = `— Đã tắt Chế độ Song AI, quay về chế độ đơn nhân vật ${persona === 'youkai' ? 'Youkai' : 'Fairy'}.`;
+      return { ok: true, kind: 'duo-mode-changed', duoMode: false, persona, mood: 'idle', quip, xpRes };
+    }
+
+    if (action === 'duo-banter') {
+      const h = new Date().getHours();
+      const defCat = (h >= 0 && h < 5) ? 'night' : (lastAppCategory === 'game' ? 'game' : 'idle');
+      const cat = String(req?.category || defCat);
+      const res = triggerDuoBanter(cat, snap, { force: req?.speak !== false, emit: false });
+      if (!res) return { ok: false, mood: 'idle', quip: 'Chưa có kịch bản đối đáp phù hợp.' };
+      if (typeof pushState === 'function') pushState();
+      return res;
+    }
 
     if (action === 'set-persona') {
       const target = req?.persona === 'toggle'
@@ -1628,11 +1882,12 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
       const xpRes = butler.grantAffinityXp('interact', 3);
       const quip = pickQuip('switchIn', Date.now(), target);
       if (typeof pushState === 'function') pushState();
-      if (req?.speak !== false) maybeSpeak(quip, snap);
+      if (req?.speak !== false) maybeSpeak(quip, snap, { persona: target });
       return { ok: true, kind: 'persona-changed', persona: target, mood: 'smug', quip, xpRes };
     }
 
     if (action === 'eye-interaction') {
+      const targetPersona = VALID_PERSONAS.includes(req?.persona) ? req.persona : persona;
       const kind = String(req?.kind || 'poke');
       const count = Math.max(1, Number(req?.count) || 1);
       const now = Date.now();
@@ -1662,15 +1917,15 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         chip = `LV.${xpRes.affinity.level} ${xpRes.affinity.title.toUpperCase()}!`;
       }
       const quip = xpRes?.leveledUp
-        ? `${pickQuip(quipKey, now, persona)}\n${pickQuip('levelUp', now, persona)}`
-        : pickQuip(quipKey, now, persona);
+        ? `${pickQuip(quipKey, now, targetPersona)}\n${pickQuip('levelUp', now, targetPersona)}`
+        : pickQuip(quipKey, now, targetPersona);
 
       if (shouldSpeakForInteraction(prefs.chatterLevel, kind, count) && now - lastTouchSpeechAt > 3800) {
         lastTouchSpeechAt = now;
-        maybeSpeak(pickQuip(quipKey, now, persona), snap);
+        maybeSpeak(pickQuip(quipKey, now, targetPersona), snap, { persona: targetPersona, duoHint: kind });
       }
       if (typeof pushState === 'function') pushState();
-      return { ok: true, kind: `touch-${kind}`, mood, quip, chip, xpRes };
+      return { ok: true, kind: `touch-${kind}`, persona: targetPersona, mood, quip, chip, xpRes };
     }
 
     if (action === 'drop-payload') {
@@ -1797,6 +2052,12 @@ module.exports = {
   AFFINITY_LEVELS,
   FAIRY_QUIPS,
   PERSONA_QUIPS,
+  DUO_SCRIPTS,
+  DUO_REACTIONS,
+  otherPersona,
+  classifyDuoCategory,
+  pickDuoReaction,
+  pickDuoScript,
   pickQuip,
   computeAffinityInfo,
   getLocalDateKey,

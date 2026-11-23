@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/desktop-fairy.css">
 </head>
 <body>
-  <div id="layer" class="fz3-layer" data-phase="boot" data-mood="idle" data-persona="fairy" data-drag="1" data-dragging="0" data-chrome="0" data-rate="1" data-dropzone="0" data-dizzy="0" data-wheel="0">
+  <div id="layer" class="fz3-layer" data-phase="boot" data-mood="idle" data-persona="fairy" data-duo="0" data-speaker="" data-drag="1" data-dragging="0" data-chrome="0" data-rate="1" data-dropzone="0" data-dizzy="0" data-wheel="0">
     <!-- Fullscreen Boot & Greet Backdrop (fades to transparent in dock phase) -->
     <div id="screen" class="fz3-screen">
       <div class="fz3-bg"></div>
@@ -85,6 +85,19 @@
       <span id="core-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
     </div>
 
+    <!-- Partner AI Eye Core (shown simultaneously in Duo Mode) -->
+    <div id="core-partner" class="fz3-core fz3-core-partner hidden" data-interactive="1" data-persona="youkai" data-speaking="0" aria-label="Youkai">
+      <div id="partner-eye" class="fz3-eye" data-blink="0">
+        <span id="partner-halo-slot" class="fz3-halo-slot" aria-hidden="true"></span>
+        <span id="partner-pulse-slot" class="fz3-pulse-slot" aria-hidden="true"></span>
+        <span class="fz3-eye-halo" aria-hidden="true"></span>
+        <div id="partner-eye-svg" class="fz3-eye-svg" aria-hidden="true"></div>
+        <span class="fz3-eye-scan" aria-hidden="true"></span>
+        <span class="fz3-eye-flash" aria-hidden="true"></span>
+      </div>
+      <span id="partner-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
+    </div>
+
     <!-- H.D.D Radial Hologram Wheel (Right-click on eye) -->
     <div id="radial-wheel" class="fz3-wheel hidden" role="menu" aria-label="Vòng lệnh Hologram H.D.D">
       <div class="fz3-wheel-ring" aria-hidden="true"></div>
@@ -113,6 +126,7 @@
       <div class="fz3-bubble-head-row">
         <span id="bubble-head" class="fz3-bubble-head">FAIRY III // GIÁM SÁT H.D.D</span>
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
+        <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
         <button id="btn-mode-toggle" type="button" class="fz3-hybrid-badge" data-mode="antigravity" title="Chuyển chế độ: AGY (Antigravity) ↔ TỨC THÌ (Trợ lý Toàn hệ thống)">AGY</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
@@ -178,6 +192,7 @@
       <div id="b-actions" class="fz3-bubble-actions">
         <button id="btn-b-boot" type="button" class="fz3-mini-act">▶ Boot</button>
         <button id="btn-b-greet" type="button" class="fz3-mini-act">◈ Chào</button>
+        <button id="btn-b-duo" type="button" class="fz3-mini-act" title="Cho Fairy và Youkai đối đáp ngay">⚔ Đối đáp</button>
         <button id="btn-b-reset" type="button" class="fz3-mini-act">↺ Vị trí</button>
         <button id="btn-b-settings" type="button" class="fz3-mini-act">⚙ Cài đặt</button>
       </div>
@@ -201,6 +216,17 @@
           <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
             <button type="button" class="fz3-set-segbtn" data-persona-pick="fairy">💠 Fairy III (Xanh dương · Chuẩn xác)</button>
             <button type="button" class="fz3-set-segbtn" data-persona-pick="youkai">🔮 Youkai (Hồng thẫm · Xâm nhập)</button>
+          </div>
+        </div>
+
+        <div class="fz3-set-row">
+          <div>
+            <div class="fz3-set-label">Chế độ Song AI (Fairy + Youkai cùng lúc)</div>
+            <div class="fz3-set-desc">Hiển thị cả hai mắt AI cạnh nhau và tự động bình luận phản hồi chéo khi một AI nói trước</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex:none">
+            <button id="btn-s-duo-banter" type="button" class="fz3-set-btn" title="Phát một lượt đối đáp ngay">⚔ Đối đáp</button>
+            <button id="sw-duo-mode" type="button" class="fz3-set-switch" data-on="0"></button>
           </div>
         </div>
 
