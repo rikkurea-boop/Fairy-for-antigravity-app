@@ -203,196 +203,190 @@
       <div class="fz3-set-card">
         <div class="fz3-set-head">
           <span id="set-eye-slot" class="fz3-set-eye" aria-hidden="true"></span>
-          <div>
-            <div id="set-title-name" class="fz3-set-name">Fairy · III-Type H.D.D</div>
-            <div id="set-title-sub" class="fz3-set-sub">Desktop Overlay · Chuột phải vào mắt để mở Vòng lệnh Hologram</div>
+          <div style="min-width:0">
+            <div id="set-title-name" class="fz3-set-name">Fairy · III-Type HDD</div>
+            <div id="set-title-sub" class="fz3-set-sub">Chuột phải vào mắt để mở Vòng lệnh</div>
           </div>
-          <button id="btn-close-settings" type="button" class="fz3-bubble-x" style="margin-left:auto">✕</button>
+          <button id="btn-close-settings" type="button" class="fz3-bubble-x" style="margin-left:auto" title="Đóng (Esc)">✕</button>
         </div>
 
-        <div class="fz3-set-row fz3-set-stack">
-          <div class="fz3-set-label">Nhân vật H.D.D (Persona)</div>
-          <div class="fz3-set-desc">Chuyển đổi ngay ngoại hình Vector SVG, hoạt ảnh Boot, tính cách &amp; sắc thái giọng AI</div>
-          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
-            <button type="button" class="fz3-set-segbtn" data-persona-pick="fairy">💠 Fairy III (Xanh dương · Chuẩn xác)</button>
-            <button type="button" class="fz3-set-segbtn" data-persona-pick="youkai">🔮 Youkai (Hồng thẫm · Xâm nhập)</button>
-          </div>
+        <div id="set-tabs" class="fz3-set-tabs" role="tablist">
+          <button type="button" class="fz3-set-tab" data-set-tab="main" data-on="1">⚡ Trọng tâm</button>
+          <button type="button" class="fz3-set-tab" data-set-tab="advanced" data-on="0">🛠 Nâng cao</button>
         </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Chế độ Song AI (Fairy + Youkai cùng lúc)</div>
-            <div class="fz3-set-desc">Hiển thị cả hai mắt AI cạnh nhau và tự động bình luận phản hồi chéo khi một AI nói trước</div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex:none">
-            <button id="btn-s-duo-banter" type="button" class="fz3-set-btn" title="Phát một lượt đối đáp ngay">⚔ Đối đáp</button>
-            <button id="sw-duo-mode" type="button" class="fz3-set-switch" data-on="0"></button>
-          </div>
-        </div>
+        <!-- Tab 1: Trọng tâm (Nhân vật, Song AI, Giọng nói, Khởi động) -->
+        <div id="set-pane-main" class="fz3-set-pane">
+          <div class="fz3-set-hero">
+            <div class="fz3-set-section-title">Trợ lý AI &amp; Song đấu</div>
+            <div class="fz3-persona-grid">
+              <button type="button" class="fz3-persona-card" data-persona-pick="fairy" data-on="1">
+                <span class="fz3-persona-ico">💠</span>
+                <span class="fz3-persona-meta">
+                  <b>Fairy III</b>
+                  <i>Xanh lam · Chuẩn xác</i>
+                </span>
+              </button>
+              <button type="button" class="fz3-persona-card" data-persona-pick="youkai" data-on="0">
+                <span class="fz3-persona-ico">🔮</span>
+                <span class="fz3-persona-meta">
+                  <b>Youkai</b>
+                  <i>Hồng thẫm · Xâm nhập</i>
+                </span>
+              </button>
+            </div>
 
-        <div class="fz3-set-row fz3-set-stack">
-          <div class="fz3-set-label">Mức độ chủ động nói ngoài Antigravity</div>
-          <div class="fz3-set-desc">Kiểm soát tần suất AI phản hồi giọng nói khi mở game, YouTube, chạm mắt hoặc nóng GPU (luôn im lặng khi Antigravity Voice Mode đang bật)</div>
-          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
-            <button type="button" class="fz3-set-segbtn" data-chatter-pick="lively">🔥 Sôi nổi</button>
-            <button type="button" class="fz3-set-segbtn" data-chatter-pick="balanced">⚖️ Cân bằng</button>
-            <button type="button" class="fz3-set-segbtn" data-chatter-pick="quiet">🤫 Yên tĩnh</button>
+            <div id="duo-spotlight" class="fz3-duo-spotlight" data-duo="0">
+              <div style="min-width:0">
+                <div class="fz3-set-label"><b>⚔ Chế độ Song AI</b></div>
+                <div class="fz3-set-desc">Fairy + Youkai cùng xuất hiện &amp; tự đối đáp chéo</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:7px;flex:none">
+                <button id="btn-s-duo-banter" type="button" class="fz3-set-btn" title="Phát một lượt đối đáp ngay">Đối đáp</button>
+                <button id="sw-duo-mode" type="button" class="fz3-set-switch" data-on="0"></button>
+              </div>
+            </div>
           </div>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Bình luận theo Ứng dụng &amp; Game</div>
-            <div class="fz3-set-desc">Phản ứng tự nhiên khi ngài mở game, YouTube, Discord hay trang học tập</div>
+          <div class="fz3-set-section-title">Giọng nói &amp; Tương tác</div>
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Giọng đọc AI (Seed-VC V3)</div>
+              <div class="fz3-set-desc">Đọc phản hồi &amp; hội thoại bằng giọng đã khóa</div>
+            </div>
+            <button id="sw-tts" type="button" class="fz3-set-switch" data-on="1"></button>
           </div>
-          <button id="sw-app-banter" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Cảnh báo Phần cứng (GPU / CPU) &amp; Nghỉ mắt</div>
-            <div class="fz3-set-desc">Nhắc khi GPU nóng (&ge;76&deg;C), CPU căng tải hoặc nhìn màn hình liên tục lâu</div>
+          <div class="fz3-set-row">
+            <div class="fz3-set-label">Âm lượng: <b id="vol-label">85%</b></div>
+            <input id="rng-volume" class="fz3-range" type="range" min="0" max="100" value="85">
           </div>
-          <button id="sw-hw-alert" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Tự phát Boot + Âm thanh khi mở app</div>
-            <div class="fz3-set-desc">Chạy video khởi động H.D.D mỗi lần mở Fairy Overlay</div>
+          <div class="fz3-set-row">
+            <div class="fz3-set-label">Chủ động nói</div>
+            <div class="fz3-set-seg">
+              <button type="button" class="fz3-set-segbtn" data-chatter-pick="lively">🔥 Sôi nổi</button>
+              <button type="button" class="fz3-set-segbtn" data-chatter-pick="balanced">⚖️ Cân bằng</button>
+              <button type="button" class="fz3-set-segbtn" data-chatter-pick="quiet">🤫 Tĩnh</button>
+            </div>
           </div>
-          <button id="sw-autoboot" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Khởi động cùng máy (Intro mở máy)</div>
-            <div class="fz3-set-desc">Chạy Fairy H.D.D ngay khi đăng nhập Windows / macOS trước các app khác</div>
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Tự đọc Clipboard ngoài app</div>
+              <div class="fz3-set-desc">Tự đọc khi copy ở trình duyệt / ChatGPT</div>
+            </div>
+            <button id="sw-clipwatch" type="button" class="fz3-set-switch" data-on="0"></button>
           </div>
-          <button id="sw-startup" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Âm lượng Boot: <b id="vol-label">85%</b></div>
-            <div class="fz3-set-desc">Áp dụng cho video khởi động H.D.D</div>
-          </div>
-          <input id="rng-volume" class="fz3-range" type="range" min="0" max="100" value="85">
-        </div>
-
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Đọc phản hồi bằng giọng máy Fairy</div>
-            <div class="fz3-set-desc">Dùng giọng VieNeu-TTS 2 lớp đã chốt để đọc khi Antigravity trả lời xong</div>
-          </div>
-          <button id="sw-tts" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
-
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Tự tắt tiếng Antigravity khi bật Voice Mode</div>
-            <div class="fz3-set-desc">Chỉ tắt tiếng Antigravity trong lúc Voice Mode đang mở để không đè giọng Fairy, tự bật lại tiếng khi đóng Voice Mode để nghe tệp âm thanh bình thường</div>
-          </div>
-          <button id="sw-automute" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
-
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Báo cáo Đầu phiên H.D.D tự động</div>
-            <div class="fz3-set-desc">Tóm tắt nhanh nhánh Git, tệp chưa commit &amp; điện năng hôm nay khi Fairy neo dock</div>
-          </div>
-          <button id="sw-briefing" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
-
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Cảnh báo "Hóa đơn tiền điện" &amp; Trực đêm</div>
-            <div class="fz3-set-desc">Nhắc nhở kiểu Fairy ZZZ khi token chạm 75%/90%/100%, AFK 45p hoặc làm qua nửa đêm</div>
-          </div>
-          <button id="sw-elec-alert" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
-
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Tự đọc Clipboard cho Trình duyệt &amp; App ngoài</div>
-            <div class="fz3-set-desc">Tự động đọc bằng giọng Fairy khi copy văn bản ở ChatGPT, Claude, Gemini Web hoặc trình duyệt</div>
-          </div>
-          <button id="sw-clipwatch" type="button" class="fz3-set-switch" data-on="0"></button>
-        </div>
-
-        <div class="fz3-set-row fz3-set-stack">
-          <div class="fz3-set-label">Định mức Điện năng ngày (H.D.D Local Budget)</div>
-          <div class="fz3-set-desc">Đối chiếu token input+output thực tế trong log Antigravity cục bộ (không phải quota máy chủ)</div>
-          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
-            <button type="button" class="fz3-set-segbtn" data-budget-pick="5000000">5M</button>
-            <button type="button" class="fz3-set-segbtn" data-budget-pick="10000000">10M</button>
-            <button type="button" class="fz3-set-segbtn" data-budget-pick="20000000">20M</button>
-            <button type="button" class="fz3-set-segbtn" data-budget-pick="50000000">50M</button>
-            <button type="button" class="fz3-set-segbtn" data-budget-pick="100000000">100M</button>
+          <div class="fz3-set-section-title">Hệ thống</div>
+          <div class="fz3-set-grid2">
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Mở cùng máy</span>
+              <button id="sw-startup" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Tự phát Boot</span>
+              <button id="sw-autoboot" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
           </div>
         </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Tốc độ hoạt ảnh mắt Fairy</div>
-            <div class="fz3-set-desc">Đồng bộ nhịp thở, sóng xung & xoay viền theo Fairy-DSH</div>
+        <!-- Tab 2: Nâng cao (Cảnh báo, Token, Thao tác & Thử biểu cảm) -->
+        <div id="set-pane-advanced" class="fz3-set-pane hidden">
+          <div class="fz3-set-section-title">Tự động &amp; Cảnh báo</div>
+          <div class="fz3-set-grid2">
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Bình luận App</span>
+              <button id="sw-app-banter" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">GPU &amp; Nghỉ mắt</span>
+              <button id="sw-hw-alert" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Báo cáo phiên</span>
+              <button id="sw-briefing" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Cảnh báo điện</span>
+              <button id="sw-elec-alert" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
           </div>
-          <div class="fz3-set-seg">
-            <button type="button" class="fz3-set-segbtn" data-rate-pick="0.7">0.7×</button>
-            <button type="button" class="fz3-set-segbtn" data-rate-pick="1">1.0×</button>
-            <button type="button" class="fz3-set-segbtn" data-rate-pick="1.5">1.5×</button>
-          </div>
-        </div>
 
-        <div class="fz3-set-row fz3-set-stack">
-          <div class="fz3-set-label">Hành động khi Double-Click mắt Fairy</div>
-          <div class="fz3-set-desc">Kết nối tự động qua cấu trúc DOM (UI Automation) &amp; đồng bộ kênh Voice của Antigravity — không cần định vị thủ công</div>
-          <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:7px">
-            <button type="button" class="fz3-set-segbtn" data-dbl-pick="voice-mode">🔊 Voice Mode</button>
-            <button type="button" class="fz3-set-segbtn" data-dbl-pick="hybrid-chat">🔗 Chat Hybrid</button>
-            <button type="button" class="fz3-set-segbtn" data-dbl-pick="instant-butler">⚡ Trợ lý tức thì</button>
-            <button type="button" class="fz3-set-segbtn" data-dbl-pick="win-voice">🗣️ Win+H</button>
-            <button type="button" class="fz3-set-segbtn" data-dbl-pick="toggle-bubble">📊 Bảng H.D.D</button>
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Tắt tiếng AGY khi mở Voice Mode</div>
+              <div class="fz3-set-desc">Tự bật lại tiếng ngay khi đóng Voice Mode</div>
+            </div>
+            <button id="sw-automute" type="button" class="fz3-set-switch" data-on="1"></button>
           </div>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
-            <div class="fz3-set-label">Kéo thả mắt Fairy (Nhấp giữ 0.22s)</div>
-            <div class="fz3-set-desc">Nhấp giữ chuột trái 0.22 giây rồi kéo để di chuyển vị trí</div>
+          <div class="fz3-set-row fz3-set-stack">
+            <div class="fz3-set-label">Định mức Token ngày</div>
+            <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:6px">
+              <button type="button" class="fz3-set-segbtn" data-budget-pick="5000000">5M</button>
+              <button type="button" class="fz3-set-segbtn" data-budget-pick="10000000">10M</button>
+              <button type="button" class="fz3-set-segbtn" data-budget-pick="20000000">20M</button>
+              <button type="button" class="fz3-set-segbtn" data-budget-pick="50000000">50M</button>
+              <button type="button" class="fz3-set-segbtn" data-budget-pick="100000000">100M</button>
+            </div>
           </div>
-          <button id="sw-drag" type="button" class="fz3-set-switch" data-on="1"></button>
-        </div>
 
-        <div class="fz3-set-row">
-          <div>
+          <div class="fz3-set-section-title">Thao tác &amp; Hiển thị</div>
+          <div class="fz3-set-row fz3-set-stack">
+            <div class="fz3-set-label">Double-Click mắt chính</div>
+            <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:6px">
+              <button type="button" class="fz3-set-segbtn" data-dbl-pick="voice-mode">🔊 Voice Mode</button>
+              <button type="button" class="fz3-set-segbtn" data-dbl-pick="hybrid-chat">🔗 Chat Hybrid</button>
+              <button type="button" class="fz3-set-segbtn" data-dbl-pick="instant-butler">⚡ Tức thì</button>
+              <button type="button" class="fz3-set-segbtn" data-dbl-pick="win-voice">🗣️ Win+H</button>
+              <button type="button" class="fz3-set-segbtn" data-dbl-pick="toggle-bubble">📊 Bảng HDD</button>
+            </div>
+          </div>
+
+          <div class="fz3-set-grid2">
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Kéo thả mắt</span>
+              <button id="sw-drag" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Tốc độ</span>
+              <div class="fz3-set-seg">
+                <button type="button" class="fz3-set-segbtn" data-rate-pick="0.7">0.7×</button>
+                <button type="button" class="fz3-set-segbtn" data-rate-pick="1">1×</button>
+                <button type="button" class="fz3-set-segbtn" data-rate-pick="1.5">1.5×</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="fz3-set-row">
             <div class="fz3-set-label">Giao diện bong bóng</div>
-            <div class="fz3-set-desc">Chọn tông tối H.D.D hoặc sáng cho bảng trạng thái</div>
+            <div class="fz3-set-seg">
+              <button type="button" class="fz3-set-segbtn" data-theme-pick="dark">Tối (HDD)</button>
+              <button type="button" class="fz3-set-segbtn" data-theme-pick="light">Sáng</button>
+            </div>
           </div>
-          <div class="fz3-set-seg">
-            <button type="button" class="fz3-set-segbtn" data-theme-pick="dark">Tối (H.D.D)</button>
-            <button type="button" class="fz3-set-segbtn" data-theme-pick="light">Sáng</button>
-          </div>
-        </div>
 
-        <div class="fz3-set-row fz3-set-stack">
-          <div class="fz3-set-label">8 Biểu cảm & Trạng thái mắt (Thử 6 giây)</div>
-          <div class="fz3-preview-grid">
-            <button type="button" class="fz3-set-btn" data-preview-mood="idle">Quan sát</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="thinking">Suy luận</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="working">Thực thi</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="comforting">Dịu dàng</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="smug">Đắc ý</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="alert">Cảnh báo</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="done">Hoàn tất</button>
-            <button type="button" class="fz3-set-btn" data-preview-mood="sleepy">Trực đêm</button>
+          <div class="fz3-set-row fz3-set-stack">
+            <div class="fz3-set-label">Thử 8 biểu cảm mắt (6s)</div>
+            <div class="fz3-preview-grid">
+              <button type="button" class="fz3-set-btn" data-preview-mood="idle">Quan sát</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="thinking">Suy luận</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="working">Thực thi</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="comforting">Dịu dàng</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="smug">Đắc ý</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="alert">Cảnh báo</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="done">Hoàn tất</button>
+              <button type="button" class="fz3-set-btn" data-preview-mood="sleepy">Trực đêm</button>
+            </div>
           </div>
         </div>
 
         <div class="fz3-set-actions">
-          <button id="btn-s-reboot" type="button" class="fz3-set-btn">▶ Phát lại Boot</button>
-          <button id="btn-s-resetpos" type="button" class="fz3-set-btn">↺ Đặt lại vị trí (25vw / 52vh)</button>
-          <button id="btn-s-quit" type="button" class="fz3-set-btn is-danger">✕ Thoát Overlay</button>
+          <button id="btn-s-reboot" type="button" class="fz3-set-btn">▶ Boot</button>
+          <button id="btn-s-resetpos" type="button" class="fz3-set-btn">↺ Vị trí gốc</button>
+          <button id="btn-s-quit" type="button" class="fz3-set-btn is-danger">✕ Thoát</button>
         </div>
       </div>
     </div>

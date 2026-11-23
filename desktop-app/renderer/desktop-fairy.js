@@ -4546,7 +4546,10 @@
     }
   });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && wheelOpen) closeRadialWheel();
+    if (e.key === 'Escape') {
+      if (wheelOpen) closeRadialWheel();
+      if (!settingsModal.classList.contains('hidden')) closeSettings();
+    }
   });
 
   // ---------- Drag & Drop Hollow Portal (HTML5 + Tauri Native Drop) ----------
@@ -4851,11 +4854,16 @@
     if ($('sw-duo-mode')) {
       $('sw-duo-mode').dataset.on = duoMode ? '1' : '0';
     }
+    if ($('duo-spotlight')) {
+      $('duo-spotlight').dataset.duo = duoMode ? '1' : '0';
+    }
     if ($('wheel-persona-lbl')) {
       $('wheel-persona-lbl').textContent = activePersona === 'youkai' ? 'Fairy' : 'Youkai';
     }
     if ($('set-title-name')) {
-      $('set-title-name').textContent = activePersona === 'youkai' ? 'Youkai · Corruption AI' : 'Fairy · III-Type H.D.D';
+      $('set-title-name').textContent = duoMode
+        ? 'Fairy + Youkai · Song AI'
+        : (activePersona === 'youkai' ? 'Youkai · Corruption AI' : 'Fairy · III-Type HDD');
     }
 
     $('sw-autoboot').dataset.on = prefs.autoBoot ? '1' : '0';
@@ -4904,8 +4912,18 @@
       .catch(() => {});
   }
 
+  function setSettingsTab(tab = 'main') {
+    const activeTab = tab === 'advanced' ? 'advanced' : 'main';
+    document.querySelectorAll('[data-set-tab]').forEach((b) => {
+      b.dataset.on = b.dataset.setTab === activeTab ? '1' : '0';
+    });
+    if ($('set-pane-main')) $('set-pane-main').classList.toggle('hidden', activeTab !== 'main');
+    if ($('set-pane-advanced')) $('set-pane-advanced').classList.toggle('hidden', activeTab !== 'advanced');
+  }
+
   function openSettings() {
     closeBubble();
+    setSettingsTab('main');
     refreshStartupPref();
     settingsModal.classList.remove('hidden');
     setIgnoreMouse(false);
@@ -5132,6 +5150,9 @@
   });
   $('btn-b-settings').addEventListener('click', openSettings);
   $('btn-close-settings').addEventListener('click', closeSettings);
+  document.querySelectorAll('[data-set-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setSettingsTab(btn.dataset.setTab));
+  });
   settingsModal.addEventListener('click', (e) => {
     if (e.target === settingsModal) closeSettings();
   });
