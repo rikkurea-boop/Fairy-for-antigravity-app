@@ -328,7 +328,28 @@ const peerSync = createPeerSyncManager({
       }, 180);
     }
   },
+  onSyncDuoMode: (enabled) => {
+    butler.updatePrefs({ duoMode: Boolean(enabled) });
+    pushStateToRenderer();
+  },
+  onSplitDuoActivated: () => {
+    if (!ttsEnabled || IS_SMOKE_TEST) return;
+    enqueueFairySpeech('Kích hoạt tách đôi Song AI. Fairy trực máy này, Youkai sang trấn giữ máy kia.', {
+      persona: 'fairy',
+    }).catch(() => {});
+    enqueueFairySpeech('Hừm~ Youkai đã tiếp quản màn hình này rồi nhé, Master. Có chuyện gì cứ giao cho tôi.', {
+      persona: 'youkai',
+    }).catch(() => {});
+  },
 });
+
+function resolveLocalDefaultPersona() {
+  const pref = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+  if (peerSync.isPersonaLocal(pref)) return pref;
+  if (peerSync.isPersonaLocal('youkai')) return 'youkai';
+  if (peerSync.isPersonaLocal('fairy')) return 'fairy';
+  return pref;
+}
 
 const handlePeerAction = createPeerActionHandler({
   peerSync,
@@ -2578,7 +2599,7 @@ function startTtsWorker() {
   }
 }
 
-function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
+function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000, personaOverride = '') {
   return new Promise((resolve) => {
     const cleaned = cleanTextForSpeech(text, 680);
     if (!cleaned || IS_SMOKE_TEST) {
@@ -2591,7 +2612,8 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
       return;
     }
     const id = ++ttsReqSeq;
-    const persona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const defaultPersona = resolveLocalDefaultPersona();
+    const persona = (personaOverride === 'youkai' || personaOverride === 'fairy') ? personaOverride : defaultPersona;
     const fileName = `live-${id % 16}.wav`;
     const outPath = join(PLUGIN_ROOT, 'assets', 'voice', fileName);
     let sawChunk = false;
@@ -2633,7 +2655,7 @@ async function enqueueFairySpeech(text, opts = {}) {
   }
   const persona = (opts?.persona === 'youkai' || opts?.persona === 'fairy')
     ? opts.persona
-    : (prefsNow.activePersona === 'youkai' ? 'youkai' : 'fairy');
+    : resolveLocalDefaultPersona();
 
   if (peerSync.shouldUseRemoteTts()) {
     const remoteRes = await peerSync.requestRemoteTts({
@@ -2661,35 +2683,46 @@ async function enqueueFairySpeech(text, opts = {}) {
     }
   }
 
+  const entry = { text: cleaned, persona, replaceQueue: Boolean(opts?.replaceQueue) };
   if (ttsBusy) {
-    const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1] || '';
-    if (tail !== cleaned) {
-      ttsSpeechQueue.push(cleaned);
+    const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1];
+    if (!tail || tail.text !== entry.text || tail.persona !== entry.persona) {
+      ttsSpeechQueue.push(entry);
       if (ttsSpeechQueue.length > 6) ttsSpeechQueue.shift();
     }
     return { ok: true, queued: true };
   }
   ttsBusy = true;
-  let current = cleaned;
+  let current = entry;
   let lastRes = { ok: false };
   try {
-    while (current) {
-      const activeText = current;
-      lastRes = await runTtsSynthesis(activeText, (chunkPayload) => {
-        if (mainWin && !mainWin.isDestroyed() && ttsEnabled) {
-          mainWin.webContents.send('fairy:speak', chunkPayload);
+    while (current && current.text) {
+      const active = current;
+      const isRemoteOwner = peerSync.isConnected() && !peerSync.isPersonaLocal(active.persona);
+      const deliverChunk = (chunkPayload) => {
+        if (!ttsEnabled) return;
+        const fullPayload = {
+          ...chunkPayload,
+          replaceQueue: Boolean(active.replaceQueue && (Number(chunkPayload.chunkIndex) || 0) === 0),
+        };
+        if (isRemoteOwner) {
+          peerSync.sendRemoteSpeakChunk(fullPayload);
+        } else if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send('fairy:speak', fullPayload);
         }
-      });
-      if (lastRes.ok && !lastRes.sawChunk && mainWin && !mainWin.isDestroyed() && ttsEnabled) {
-        mainWin.webContents.send('fairy:speak', {
+      };
+      lastRes = await runTtsSynthesis(active.text, deliverChunk, 60000, active.persona);
+      if (lastRes.ok && !lastRes.sawChunk && ttsEnabled) {
+        deliverChunk({
           reqId: lastRes.reqId || 0,
+          persona: lastRes.persona || active.persona,
           url: lastRes.url,
-          text: lastRes.text || activeText,
+          text: lastRes.text || active.text,
           chunkIndex: 0,
           totalChunks: 1,
         });
       }
-      current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : '';
+      current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : null;
     }
   } finally {
     ttsBusy = false;

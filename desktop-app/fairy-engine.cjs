@@ -460,7 +460,30 @@ const peerSync = createPeerSyncManager({
   },
   synthesizeWavForPeer: synthesizeWavBufferForPeer,
   handleRemoteDrop: handleRemoteDropFromPeer,
+  onSyncDuoMode: (enabled) => {
+    butler.updatePrefs({ duoMode: Boolean(enabled) });
+    pushStateToRenderer();
+  },
+  onSplitDuoActivated: () => {
+    if (!ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return;
+    enqueueFairySpeech('Kích hoạt tách đôi Song AI. Fairy trực máy này, Youkai sang trấn giữ máy kia.', {
+      persona: 'fairy',
+      skipDuoReact: true,
+    }).catch(() => {});
+    enqueueFairySpeech('Hừm~ Youkai đã tiếp quản màn hình này rồi nhé, Master. Có chuyện gì cứ giao cho tôi.', {
+      persona: 'youkai',
+      skipDuoReact: true,
+    }).catch(() => {});
+  },
 });
+
+function resolveLocalDefaultPersona() {
+  const pref = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+  if (peerSync.isPersonaLocal(pref)) return pref;
+  if (peerSync.isPersonaLocal('youkai')) return 'youkai';
+  if (peerSync.isPersonaLocal('fairy')) return 'fairy';
+  return pref;
+}
 
 const handlePeerAction = createPeerActionHandler({
   peerSync,
@@ -2425,7 +2448,7 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 75000, personaOverrid
       return;
     }
     const id = ++ttsReqSeq;
-    const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const defaultPersona = resolveLocalDefaultPersona();
     const persona = (personaOverride === 'youkai' || personaOverride === 'fairy') ? personaOverride : defaultPersona;
     const fileName = `live-${id % 16}.wav`;
     const outPath = join(PLUGIN_ROOT, 'assets', 'voice', fileName);
@@ -2494,7 +2517,7 @@ async function enqueueFairySpeech(text, opts = {}) {
   const cleaned = cleanTextForSpeech(text, maxLen, { maxSentences });
   if (typeof global.__fairyTestEnqueueHook === 'function') {
     if (!cleaned || !ttsEnabled) return { ok: false, skipped: true };
-    const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const defaultPersona = resolveLocalDefaultPersona();
     const reqPersona = (cfg.persona === 'youkai' || cfg.persona === 'fairy') ? cfg.persona : defaultPersona;
     const entry = {
       text: cleaned,

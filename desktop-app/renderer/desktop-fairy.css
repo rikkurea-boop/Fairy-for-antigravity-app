@@ -1163,7 +1163,8 @@ html, body {
     opacity 0.38s ease,
     transform 0.28s ease;
 }
-.fz3-layer[data-phase="dock"][data-duo="1"] .fz3-core-partner {
+.fz3-layer[data-phase="dock"][data-duo="1"] .fz3-core-partner,
+.fz3-layer[data-phase="dock"][data-partner-solo="1"] .fz3-core-partner {
   left: var(--fz3-partner-x);
   top: var(--fz3-partner-y);
   width: var(--fz3-partner-size, 118px);
@@ -1171,10 +1172,15 @@ html, body {
   pointer-events: auto;
   cursor: pointer;
 }
+.fz3-layer[data-phase="dock"][data-partner-solo="1"] .fz3-core-partner {
+  width: var(--fz3-dock-size, 128px);
+  opacity: 1;
+}
 .fz3-layer[data-dragging="1"][data-phase="dock"] .fz3-core-partner {
   transition: opacity 0.2s ease;
 }
-.fz3-layer[data-phase="dock"][data-duo="1"] .fz3-core-partner:hover .fz3-eye-svg {
+.fz3-layer[data-phase="dock"][data-duo="1"] .fz3-core-partner:hover .fz3-eye-svg,
+.fz3-layer[data-phase="dock"][data-partner-solo="1"] .fz3-core-partner:hover .fz3-eye-svg {
   transform: scale(1.06);
 }
 .fz3-core-partner[data-persona="fairy"] {

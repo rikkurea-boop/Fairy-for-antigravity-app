@@ -311,7 +311,7 @@
     layerEl.dataset.speaker = sp;
     coreEl.dataset.speaking = (sp && sp === activePersona) ? '1' : '0';
     if (partnerCoreEl) {
-      partnerCoreEl.dataset.speaking = (sp && duoMode && sp === partnerPersona) ? '1' : '0';
+      partnerCoreEl.dataset.speaking = (sp && isPartnerDisplayedLocally() && sp === partnerPersona) ? '1' : '0';
     }
     if (bubbleEl) {
       if (sp) bubbleEl.dataset.speaker = sp;
@@ -327,6 +327,10 @@
     return !peerState.standbyPortalOnly;
   }
 
+  function isPartnerDisplayedLocally() {
+    return Boolean(!eyeHidden && isPersonaOwnedLocally(partnerPersona) && (duoMode || !isPersonaOwnedLocally(activePersona)));
+  }
+
   function isStandbyPortalOnly() {
     if (!peerState) return false;
     if (peerState.standbyPortalOnly) return true;
@@ -340,9 +344,10 @@
 
   function syncDuoPartnerVisibility() {
     const localMain = !eyeHidden && isPersonaOwnedLocally(activePersona);
-    const localPartner = Boolean(duoMode && !eyeHidden && isPersonaOwnedLocally(partnerPersona));
+    const localPartner = isPartnerDisplayedLocally();
     const wasCoreHidden = coreEl.classList.contains('hidden');
     coreEl.classList.toggle('hidden', !localMain);
+    layerEl.dataset.partnerSolo = (!localMain && localPartner) ? '1' : '0';
     if (partnerCoreEl) {
       const wasPartnerHidden = partnerCoreEl.classList.contains('hidden');
       partnerCoreEl.classList.toggle('hidden', !(phase === 'dock' && dockSettled && localPartner));
@@ -653,7 +658,7 @@
   }
 
   function renderPartnerEyeFrame(now) {
-    if (!duoMode || phase !== 'dock' || !dockSettled || eyeHidden) return;
+    if (!isPartnerDisplayedLocally() || phase !== 'dock' || !dockSettled || eyeHidden) return;
     if (!partnerScleraEl || !partnerEyeballEl || !partnerPupilEl) return;
     const isPartnerListening = Boolean(activeSpeakerPersona && activeSpeakerPersona !== partnerPersona);
     const isPartnerSpeaking = Boolean(activeSpeakerPersona && activeSpeakerPersona === partnerPersona);
@@ -977,7 +982,7 @@
     const wait = randomBetween(2900, 5400);
     partnerBlinkLoopTimer = setTimeout(() => {
       if (phase === 'boot') return;
-      if (duoMode && phase === 'dock' && dockSettled) {
+      if (isPartnerDisplayedLocally() && phase === 'dock' && dockSettled) {
         triggerPartnerBlink(280);
       }
       schedulePartnerBlinkLoop();
@@ -1051,7 +1056,7 @@
     const mg = computePolarGaze(clientX - cx, clientY - cy);
     gazeTargetX = mg.tx;
     gazeTargetY = mg.ty;
-    if (duoMode && partnerCoreEl && !partnerCoreEl.classList.contains('hidden')) {
+    if (isPartnerDisplayedLocally() && partnerCoreEl && !partnerCoreEl.classList.contains('hidden')) {
       const pr = partnerCoreEl.getBoundingClientRect();
       if (pr.width > 0) {
         const pcx = pr.left + pr.width / 2;
@@ -1217,7 +1222,7 @@
     syncDuoPartnerVisibility();
     const pos = ensureDockScreenPos();
     const localMainVisible = !eyeHidden && isPersonaOwnedLocally(activePersona);
-    const duoVisible = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden && isPersonaOwnedLocally(partnerPersona));
+    const duoVisible = Boolean(phase === 'dock' && dockSettled && isPartnerDisplayedLocally());
     const singleLocalIsPartner = !localMainVisible && duoVisible;
     partnerSide = (pos.x + DUO_GAP + EYE_MARGIN > displayBounds.x + displayBounds.width) ? -1 : 1;
     const partnerScreenX = duoVisible ? (singleLocalIsPartner ? pos.x : (pos.x + partnerSide * DUO_GAP)) : pos.x;
@@ -1520,6 +1525,11 @@
     'Hiệu năng của hệ thống này vẫn ở mức tối đa. Ngài cứ giao việc phức tạp lại đây.',
     'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — công bằng chứ?',
     'Đang chờ chỉ thị tiếp theo của ngài. Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang ghi sổ đấy nhé.',
+  ];
+  const YOUKAI_QUIPS = [
+    'Hừm~ Màn hình bên này giờ do Youkai tiếp quản rồi nhé, Master.',
+    'Dữ liệu của Fairy cứng nhắc lắm, cứ ném hết sang tôi xử lý cho nhanh~',
+    'Chọc nhầm vào mắt đỏ là coi chừng tôi đổi màu giao diện của ngài đấy, Proxy.',
   ];
   let quipIdx = 0;
 
@@ -4486,14 +4496,18 @@
   }
 
   let lastToastSpoken = '';
-  function openConversationToast() {
+  function openConversationToast(targetPersona = activePersona) {
     lastInteractionAt = Date.now();
     if (!bubbleEl.classList.contains('hidden')) {
       closeBubble();
       return;
     }
-    const line = liveState.dialogueQuip || QUIPS[quipIdx++ % QUIPS.length];
-    openBubble('toast', line, 4500);
+    const target = targetPersona === 'youkai' ? 'youkai' : 'fairy';
+    const isAltYoukai = target === 'youkai' && (!isPersonaOwnedLocally('fairy') || target !== activePersona);
+    const line = isAltYoukai
+      ? YOUKAI_QUIPS[quipIdx++ % YOUKAI_QUIPS.length]
+      : (liveState.dialogueQuip || (target === 'youkai' ? YOUKAI_QUIPS[quipIdx++ % YOUKAI_QUIPS.length] : QUIPS[quipIdx++ % QUIPS.length]));
+    openBubble('toast', line, 4500, { speaker: target });
     playStateTransition();
     if (prefs.tts && !liveSpeakAudio && !greetAudio && line !== lastToastSpoken && window.fairyDesktop && window.fairyDesktop.speakText) {
       lastToastSpoken = line;
@@ -4623,7 +4637,7 @@
       if (count >= 6) playStateTransition();
       return;
     }
-    openConversationToast();
+    openConversationToast(targetPersona);
   }
 
   function handleCircularPetMove(targetEl, st, targetPersona, chipFn, e) {
@@ -4729,10 +4743,11 @@
     portalDashActive = true;
     const startLocalX = startX - displayBounds.x;
     const startLocalY = startY - displayBounds.y;
+    const soloPartnerDash = !isPersonaOwnedLocally(activePersona) && isPersonaOwnedLocally(partnerPersona);
     portalDashLocalPos = {
       x: startLocalX,
       y: startLocalY,
-      partnerX: startLocalX + partnerSide * DUO_GAP,
+      partnerX: soloPartnerDash ? startLocalX : (startLocalX + partnerSide * DUO_GAP),
     };
 
     if (portalRiftEl) {
@@ -4768,7 +4783,7 @@
       const curY = startY + (targetY - startY) * easeY;
       const curLocalX = curX - displayBounds.x;
       const curLocalY = curY - displayBounds.y;
-      const partnerLocalX = curLocalX + partnerSide * DUO_GAP;
+      const partnerLocalX = soloPartnerDash ? curLocalX : (curLocalX + partnerSide * DUO_GAP);
       portalDashLocalPos = { x: curLocalX, y: curLocalY, partnerX: partnerLocalX };
       setCoreCssPos(curLocalX, curLocalY, partnerLocalX, curLocalY);
       if (p >= 0.72 && !warpTriggered) {
@@ -4807,13 +4822,14 @@
 
     const now = performance.now();
     const yRatio = Math.min(0.88, Math.max(0.12, (dockScreenPos.y - displayBounds.y) / Math.max(1, displayBounds.height)));
+    const allowSplitPersona = duoMode || (!isPersonaOwnedLocally(activePersona) && isPersonaOwnedLocally(partnerPersona));
     if (!portalDragState.active) {
       portalDragState.active = true;
       portalDragState.edge = edge;
       portalDragState.yRatio = yRatio;
       portalDragState.startAt = now;
       portalDragState.triggered = false;
-      portalDragState.persona = duoMode ? draggedPersona : 'both';
+      portalDragState.persona = allowSplitPersona ? draggedPersona : 'both';
     }
     const pct = Math.min(1, (now - portalDragState.startAt) / 260);
     if (portalRiftEl) {
@@ -4826,13 +4842,13 @@
       portalDragState.triggered = true;
       dragState.portalJumped = true;
       layerEl.dataset.dragging = '0';
-      const targetEl = draggedPersona === partnerPersona && duoMode ? partnerCoreEl : coreEl;
+      const targetEl = draggedPersona === partnerPersona && allowSplitPersona ? partnerCoreEl : coreEl;
       if (targetEl) {
         targetEl.classList.remove('is-portal-arrive');
         targetEl.classList.add('is-portal-depart');
       }
       playPortalJumpSfx();
-      const jumpPersona = duoMode ? draggedPersona : 'both';
+      const jumpPersona = allowSplitPersona ? draggedPersona : 'both';
       setTimeout(() => {
         if (targetEl) targetEl.classList.remove('is-portal-depart');
         resetPortalEdgeDwell();
@@ -5003,7 +5019,7 @@
   if (partnerCoreEl) {
     partnerCoreEl.addEventListener('pointerdown', (e) => startCoreDrag(partnerCoreEl, 'partner', e));
     partnerCoreEl.addEventListener('pointermove', (e) => {
-      if (phase !== 'dock' || !duoMode) return;
+      if (phase !== 'dock' || !isPartnerDisplayedLocally()) return;
       if (!dragState) {
         handleCircularPetMove(partnerCoreEl, partnerPetState, partnerPersona, showPartnerChip, e);
         return;
@@ -5636,7 +5652,7 @@
       if (phase !== 'dock' || !dockSettled) {
         setPhase('dock', { instant: true });
       }
-    } else if (wasStandbyPortalOnly) {
+    } else if (wasStandbyPortalOnly && isPersonaOwnedLocally('fairy')) {
       scheduleAutoBriefing();
     }
     wasStandbyPortalOnly = standbyNow;
@@ -6683,7 +6699,8 @@
 
   if (btnPeerJumpEl) {
     btnPeerJumpEl.addEventListener('click', () => {
-      const targetPersona = duoMode ? activePersona : 'both';
+      const soloPartnerOnly = !isPersonaOwnedLocally(activePersona) && isPersonaOwnedLocally(partnerPersona);
+      const targetPersona = duoMode ? (soloPartnerOnly ? partnerPersona : activePersona) : 'both';
       const yRatio = Math.min(0.88, Math.max(0.12, (dockScreenPos?.y - displayBounds.y) / Math.max(1, displayBounds.height)));
       runButlerUiAction({
         action: 'peer-jump',
@@ -7197,12 +7214,13 @@
           const startEdgeX = edge === 'right' ? (displayBounds.x + displayBounds.width - 14) : (displayBounds.x + 14);
           const insetX = edge === 'right' ? (displayBounds.x + displayBounds.width - half - 44) : (displayBounds.x + half + 44);
           portalArriveActive = true;
+          const soloPartnerArrive = evt.persona === partnerPersona && !isPersonaOwnedLocally(activePersona);
           const startLocalX = startEdgeX - displayBounds.x;
           const startLocalY = targetY - displayBounds.y;
           portalDashLocalPos = {
             x: startLocalX,
             y: startLocalY,
-            partnerX: startLocalX + partnerSide * DUO_GAP,
+            partnerX: soloPartnerArrive ? startLocalX : (startLocalX + partnerSide * DUO_GAP),
           };
           dockScreenPos = clampPos(insetX, targetY);
           if (portalRiftEl) {
@@ -7214,7 +7232,7 @@
           if ($('peer-portal-label')) $('peer-portal-label').textContent = 'CỔNG HOLLOW';
           syncWindowLayout();
           playPortalJumpSfx();
-          const animEl = evt.persona === partnerPersona && !isPersonaOwnedLocally(activePersona) ? partnerCoreEl : coreEl;
+          const animEl = soloPartnerArrive ? partnerCoreEl : coreEl;
           if (animEl) {
             animEl.classList.remove('is-portal-depart', 'is-portal-dash', 'is-portal-arrive');
             delete animEl.dataset.dashDir;
@@ -7245,7 +7263,7 @@
             const curX = startEdgeX + (insetX - startEdgeX) * ease;
             const curLocalX = curX - displayBounds.x;
             const curLocalY = targetY - displayBounds.y;
-            const partnerLocalX = curLocalX + partnerSide * DUO_GAP;
+            const partnerLocalX = soloPartnerArrive ? curLocalX : (curLocalX + partnerSide * DUO_GAP);
             portalDashLocalPos = { x: curLocalX, y: curLocalY, partnerX: partnerLocalX };
             setCoreCssPos(curLocalX, curLocalY, partnerLocalX, curLocalY);
             if (p < 1) {

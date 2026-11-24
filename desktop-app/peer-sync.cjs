@@ -475,6 +475,8 @@ function createPeerSyncManager(opts = {}) {
   const downloadsDir = String(opts.downloadsDir || join(os.homedir(), 'Downloads')).trim();
   const repoRoot = String(opts.repoRoot || '').trim();
   const onCodeApplied = typeof opts.onCodeApplied === 'function' ? opts.onCodeApplied : null;
+  const onSyncDuoMode = typeof opts.onSyncDuoMode === 'function' ? opts.onSyncDuoMode : null;
+  const onSplitDuoActivated = typeof opts.onSplitDuoActivated === 'function' ? opts.onSplitDuoActivated : null;
   const codeWatchDebounceMs = Math.max(120, Number(opts.codeWatchDebounceMs) || 650);
   const bindHostOverride = String(opts.bindHost || '').trim();
   const disconnectFailsafeMs = Number(opts.disconnectFailsafeMs) || DISCONNECT_FAILSAFE_MS;
@@ -1680,6 +1682,7 @@ function createPeerSyncManager(opts = {}) {
     const cfg = readCfg();
     if (targetDeviceId === cfg.deviceId) {
       if (ev.type === 'portal-arrive') {
+        if (ev.duoMode === true && onSyncDuoMode) onSyncDuoMode(true);
         emitButlerEvent({
           kind: 'peer-portal-arrive',
           mood: 'smug',
@@ -1687,7 +1690,9 @@ function createPeerSyncManager(opts = {}) {
           entryEdge: ev.entryEdge,
           yRatio: ev.yRatio,
           fromDeviceName: ev.fromDeviceName || 'máy kia',
-          quip: `— Ting~ Đã vượt Cổng Hollow từ ${ev.fromDeviceName || 'máy kia'} sang đây, thưa Master.`,
+          quip: ev.persona === 'youkai'
+            ? 'Hừm~ Youkai đã tiếp quản màn hình này rồi nhé, Master.'
+            : `— Ting~ Đã vượt Cổng Hollow từ ${ev.fromDeviceName || 'máy kia'} sang đây, thưa Master.`,
         });
       } else if (ev.type === 'portal-depart') {
         emitButlerEvent({
@@ -1858,16 +1863,29 @@ function createPeerSyncManager(opts = {}) {
     owners.fairy = fairyDev;
     owners.youkai = youkaiDev;
 
-    broadcastToPeers({ type: 'owners-sync', owners });
+    if (onSyncDuoMode) {
+      try { onSyncDuoMode(true); } catch {}
+    }
+    broadcastToPeers({ type: 'owners-sync', owners, duoMode: true });
     sendPortalEventToDevice(youkaiDev, {
       type: 'portal-arrive',
       persona: 'youkai',
+      duoMode: true,
       entryEdge: youkaiDev === cfg.deviceId ? cfg.peerEdge : (peer.peerEdge || oppositeEdge(cfg.peerEdge)),
       yRatio: 0.52,
       fromDeviceName: fairyDev === cfg.deviceId ? cfg.deviceName : peer.deviceName,
       owners,
     });
     pushState();
+    if (onSplitDuoActivated) {
+      try {
+        onSplitDuoActivated({
+          fairyDeviceId: fairyDev,
+          youkaiDeviceId: youkaiDev,
+          owners: { ...owners },
+        });
+      } catch {}
+    }
     return { ok: true, owners: { ...owners } };
   }
 
@@ -2504,6 +2522,9 @@ function createPeerSyncManager(opts = {}) {
               peerEdge: msg.peerEdge === 'right' ? 'right' : 'left',
             };
             if (msg.owners) owners = { ...msg.owners };
+            if (onSyncDuoMode && owners.fairy && owners.youkai && owners.fairy !== owners.youkai) {
+              try { onSyncDuoMode(true); } catch {}
+            }
             if (msg.hostState) hostStateSnapshot = msg.hostState;
             if (Array.isArray(msg.vaultItems)) {
               vaultItems = msg.vaultItems;
@@ -2567,6 +2588,9 @@ function createPeerSyncManager(opts = {}) {
           }
           if (msg.type === 'owners-sync' && msg.owners) {
             owners = { ...msg.owners };
+            if (msg.duoMode === true && onSyncDuoMode) {
+              try { onSyncDuoMode(true); } catch {}
+            }
             pushState();
             return;
           }
@@ -2577,14 +2601,20 @@ function createPeerSyncManager(opts = {}) {
           }
           if (msg.type === 'portal-arrive') {
             if (msg.owners) owners = { ...msg.owners };
+            if (msg.duoMode === true && onSyncDuoMode) {
+              try { onSyncDuoMode(true); } catch {}
+            }
+            const arrivePersona = msg.persona || 'both';
             emitButlerEvent({
               kind: 'peer-portal-arrive',
               mood: 'smug',
-              persona: msg.persona || 'both',
+              persona: arrivePersona,
               entryEdge: msg.entryEdge || cfg.peerEdge,
               yRatio: Number(msg.yRatio) || 0.5,
               fromDeviceName: msg.fromDeviceName || hubInfo.deviceName || 'PC',
-              quip: `— Ting~ Đã dịch chuyển từ ${msg.fromDeviceName || 'PC'} sang đây, thưa Master.`,
+              quip: arrivePersona === 'youkai'
+                ? 'Hừm~ Youkai đã tiếp quản màn hình này rồi nhé, Master.'
+                : `— Ting~ Đã dịch chuyển từ ${msg.fromDeviceName || 'PC'} sang đây, thưa Master.`,
             });
             pushState();
             return;
