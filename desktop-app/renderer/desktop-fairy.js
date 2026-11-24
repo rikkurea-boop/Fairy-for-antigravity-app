@@ -5033,6 +5033,9 @@
   // ---------- Drag & Drop Split Hollow Portal (Left = Kho Du Lieu H.D.D, Right = Antigravity Chat) ----------
   const CHAT_DIRECT_MAX_BYTES = 25 * 1024 * 1024;
   let lastDropChipAt = 0;
+  let internalVaultDragActive = false;
+  let activeNativeDragFromSettings = false;
+  let activeHtml5DragFromSettings = false;
 
   function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D', targetEl = coreEl, chipFn = showCoreChip, side = 'right') {
     if (on) {
@@ -5228,7 +5231,7 @@
         e.preventDefault();
         e.stopPropagation();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-        lastDropSide = resolveDropHalfSide(e, targetEl, lastDropSide);
+        lastDropSide = internalVaultDragActive ? 'right' : resolveDropHalfSide(e, targetEl, lastDropSide);
         setDropZoneVisual(true, dropHoverLabelForSide(lastDropSide), targetEl, chipFn, lastDropSide);
       });
     });
@@ -5242,7 +5245,7 @@
       if (phase !== 'dock') return;
       e.preventDefault();
       e.stopPropagation();
-      const side = resolveDropHalfSide(e, targetEl, lastDropSide);
+      const side = internalVaultDragActive ? 'right' : resolveDropHalfSide(e, targetEl, lastDropSide);
       setDropZoneVisual(false, '', targetEl, chipFn);
 
       const dt = e.dataTransfer;
@@ -5749,8 +5752,28 @@
     }
     for (const it of items.slice(0, 24)) {
       const kind = inferUiVaultKind(it);
+      const isDataKind = kind === 'link' || kind === 'text';
+      const dragReady = isDataKind ? true : Boolean(it.dragReady && it.localDragPath);
       const row = document.createElement('div');
       row.className = 'fz3-vault-item';
+      row.dataset.vaultId = it.id;
+      row.dataset.vaultKind = kind;
+      row.dataset.dragReady = dragReady ? '1' : '0';
+      row.dataset.localDragPath = it.localDragPath || '';
+      row.dataset.dragUrl = it.url || '';
+      row.dataset.dragText = it.content || it.name || '';
+      row.dataset.dragName = it.name || '';
+      row.dataset.draggable = '1';
+      row.draggable = isDataKind;
+
+      const grip = document.createElement('span');
+      grip.className = 'fz3-vault-grip';
+      grip.textContent = dragReady ? '⋮⋮' : '⏳';
+      grip.title = isDataKind
+        ? 'Giữ và kéo thẳng ra trình duyệt, khung chat hoặc Desktop'
+        : (dragReady
+          ? 'Giữ và kéo thẳng ra Desktop, Explorer/Finder hoặc khung chat'
+          : 'Đang tải đệm hoặc bấm kéo để nạp tệp ra ngoài');
 
       const meta = document.createElement('div');
       meta.className = 'fz3-vault-meta';
@@ -5832,6 +5855,7 @@
       delBtn.title = 'Gỡ khỏi Kho Dữ Liệu (giữ nguyên tệp gốc nếu chưa sao chép)';
       acts.appendChild(delBtn);
 
+      row.appendChild(grip);
       row.appendChild(meta);
       row.appendChild(acts);
       containerEl.appendChild(row);
@@ -5858,7 +5882,7 @@
 
     renderVaultProgress();
 
-    const sig = `${role}:${items.map((it) => `${it.id}:${it.kind || ''}:${it.size}:${it.isManagedCopy ? 1 : 0}`).join('|')}`;
+    const sig = `${role}:${items.map((it) => `${it.id}:${it.kind || ''}:${it.size}:${it.isManagedCopy ? 1 : 0}:${it.dragReady ? 1 : 0}`).join('|')}`;
     if (sig !== lastVaultRenderSig) {
       lastVaultRenderSig = sig;
       renderVaultListContainer(bVaultListEl, items, role);
@@ -6763,9 +6787,177 @@
   bindVaultListClicks(bVaultListEl);
   bindVaultListClicks(setVaultListEl);
 
+  const vaultPrefetchCooldown = new Map();
+  let passthroughTimer = null;
+
+  function endInternalVaultDragVisuals() {
+    internalVaultDragActive = false;
+    clearTimeout(passthroughTimer);
+    passthroughTimer = null;
+    document.querySelectorAll('.fz3-vault-item.is-dragging-out').forEach((el) => el.classList.remove('is-dragging-out'));
+    if (activeHtml5DragFromSettings || activeNativeDragFromSettings) {
+      activeHtml5DragFromSettings = false;
+      activeNativeDragFromSettings = false;
+      if (settingsModal) settingsModal.classList.remove('is-dragging-passthrough');
+      if (!settingsModal.classList.contains('hidden')) {
+        setIgnoreMouse(false);
+        syncWindowLayout();
+      }
+    }
+  }
+
+  function escapeCssHtmlAttr(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function bindVaultListDragOut(el, { fromSettings = false } = {}) {
+    if (!el) return;
+
+    el.addEventListener('pointerover', (e) => {
+      const row = e.target.closest('.fz3-vault-item');
+      if (!row || row.dataset.dragReady === '1') return;
+      const vid = row.dataset.vaultId || '';
+      const kind = row.dataset.vaultKind || 'file';
+      if (!vid || kind === 'link' || kind === 'text') return;
+      const now = Date.now();
+      if (now - (vaultPrefetchCooldown.get(vid) || 0) < 8000) return;
+      vaultPrefetchCooldown.set(vid, now);
+      runButlerUiAction({ action: 'peer-vault-prepare-drag', id: vid }, { openToastIfClosed: false });
+    });
+
+    el.addEventListener('dragstart', (e) => {
+      if (e.target.closest('.fz3-vault-acts, button')) {
+        e.preventDefault();
+        return;
+      }
+      const row = e.target.closest('.fz3-vault-item');
+      if (!row) return;
+      const kind = row.dataset.vaultKind || 'file';
+      if (kind !== 'link' && kind !== 'text') {
+        e.preventDefault();
+        return;
+      }
+      const dt = e.dataTransfer;
+      if (!dt) return;
+      dt.effectAllowed = 'copy';
+      if (kind === 'link') {
+        const dragUrl = row.dataset.dragUrl || '';
+        const dragTitle = row.dataset.dragName || dragUrl;
+        if (!dragUrl) {
+          e.preventDefault();
+          return;
+        }
+        dt.setData('text/uri-list', dragUrl);
+        dt.setData('text/plain', dragUrl);
+        dt.setData('text/html', `<a href="${escapeCssHtmlAttr(dragUrl)}">${escapeCssHtmlAttr(dragTitle)}</a>`);
+      } else {
+        const dragText = row.dataset.dragText || '';
+        if (!dragText) {
+          e.preventDefault();
+          return;
+        }
+        dt.setData('text/plain', dragText);
+      }
+      internalVaultDragActive = true;
+      row.classList.add('is-dragging-out');
+      showCoreChip(kind === 'link' ? '🔗 KÉO LINK RA NGOÀI' : '📝 KÉO CHỮ RA NGOÀI', 2200);
+      if (fromSettings && settingsModal) {
+        activeHtml5DragFromSettings = true;
+        clearTimeout(passthroughTimer);
+        passthroughTimer = setTimeout(() => {
+          if (internalVaultDragActive && activeHtml5DragFromSettings) {
+            settingsModal.classList.add('is-dragging-passthrough');
+            setIgnoreMouse(true);
+          }
+        }, 70);
+      }
+    });
+
+    el.addEventListener('dragend', () => {
+      endInternalVaultDragVisuals();
+    });
+
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || phase !== 'dock') return;
+      if (e.target.closest('.fz3-vault-acts, button')) return;
+      const row = e.target.closest('.fz3-vault-item');
+      if (!row) return;
+      const kind = row.dataset.vaultKind || 'file';
+      if (kind === 'link' || kind === 'text') return;
+
+      const vid = row.dataset.vaultId || '';
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let triggered = false;
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onUp, true);
+      };
+
+      const onUp = () => cleanup();
+
+      const onMove = (ev) => {
+        if (triggered) return;
+        if ((ev.buttons & 1) === 0) {
+          cleanup();
+          return;
+        }
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
+        triggered = true;
+        cleanup();
+
+        const curRow = Array.from(el.querySelectorAll('.fz3-vault-item')).find((n) => n.dataset.vaultId === vid) || row;
+        const localPath = curRow.dataset.localDragPath || '';
+        if (localPath && window.fairyDesktop && typeof window.fairyDesktop.startNativeDrag === 'function') {
+          internalVaultDragActive = true;
+          curRow.classList.add('is-dragging-out');
+          showCoreChip('🖐 KÉO THẢ RA NGOÀI', 2500);
+          if (fromSettings && settingsModal) {
+            activeNativeDragFromSettings = true;
+            settingsModal.classList.add('is-dragging-passthrough');
+          }
+          Promise.resolve(window.fairyDesktop.startNativeDrag([localPath]))
+            .then((res) => {
+              if (!res || !res.ok) {
+                endInternalVaultDragVisuals();
+                showCoreChip('⚠ KHÔNG KÉO ĐƯỢC', 2000);
+              }
+            })
+            .catch(() => endInternalVaultDragVisuals());
+          return;
+        }
+
+        showCoreChip('⏳ ĐANG TẢI ĐỆM ĐỂ KÉO...', 4000);
+        runButlerUiAction({ action: 'peer-vault-prepare-drag', id: vid }, { openToastIfClosed: false })
+          .then((res) => {
+            if (res?.ok && res.filePath) {
+              showCoreChip('✅ SẴN SÀNG · KÉO LẠI NGAY!', 3000);
+            } else {
+              showCoreChip('⚠ CHƯA TẢI ĐỆM ĐƯỢC', 2400);
+            }
+          })
+          .catch(() => {});
+      };
+
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onUp, true);
+    });
+  }
+
+  bindVaultListDragOut(bVaultListEl, { fromSettings: false });
+  bindVaultListDragOut(setVaultListEl, { fromSettings: true });
+
   if (bVaultBoxEl) {
     ['dragenter', 'dragover'].forEach((evName) => {
       bVaultBoxEl.addEventListener(evName, (e) => {
+        if (internalVaultDragActive) return;
         e.preventDefault();
         e.stopPropagation();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
@@ -6777,9 +6969,10 @@
       delete bVaultBoxEl.dataset.dropHover;
     });
     bVaultBoxEl.addEventListener('drop', async (e) => {
+      delete bVaultBoxEl.dataset.dropHover;
+      if (internalVaultDragActive) return;
       e.preventDefault();
       e.stopPropagation();
-      delete bVaultBoxEl.dataset.dropHover;
       await storeDropToVault(e.dataTransfer, showCoreChip);
     });
   }
@@ -6803,6 +6996,14 @@
   // ---------- Electron IPC ----------
   if (window.fairyDesktop) {
     window.fairyDesktop.onState(applyIncomingState);
+    if (window.fairyDesktop.onNativeDragEnd) {
+      window.fairyDesktop.onNativeDragEnd((ev) => {
+        endInternalVaultDragVisuals();
+        if (ev && ev.result === 'dropped') {
+          showCoreChip('✅ ĐÃ THẢ RA NGOÀI', 2200);
+        }
+      });
+    }
     if (window.fairyDesktop.onSpeak) {
       window.fairyDesktop.onSpeak(playLiveSpeakAudio);
     }

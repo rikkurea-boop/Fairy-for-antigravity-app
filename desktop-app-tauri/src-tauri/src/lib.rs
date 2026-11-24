@@ -44,6 +44,7 @@ pub struct AppState {
     pub smoke_test: bool,
     pub overlay_phase: StdMutex<String>,
     pub ignore_mouse: AtomicBool,
+    pub native_drag_active: AtomicBool,
     pub interactive_rects: StdMutex<Vec<LogicalRect>>,
     pub pending_control_cmd: StdMutex<Option<String>>,
     pub last_rect_key: StdMutex<String>,
@@ -481,6 +482,115 @@ async fn set_butler_prefs(
 }
 
 #[tauri::command]
+fn start_native_drag(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    paths: Vec<String>,
+) -> Result<Value, String> {
+    if state.smoke_test {
+        return Ok(json!({ "ok": false, "error": "smoke_test" }));
+    }
+    let valid_paths: Vec<PathBuf> = paths
+        .into_iter()
+        .take(8)
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| p.is_absolute() && p.is_file())
+        .collect();
+    if valid_paths.is_empty() {
+        return Ok(json!({ "ok": false, "error": "no_valid_files" }));
+    }
+    if state
+        .native_drag_active
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(json!({ "ok": false, "error": "drag_in_progress" }));
+    }
+
+    let app_for_main = app.clone();
+    if app
+        .run_on_main_thread(move || {
+            let state_ref = app_for_main.state::<AppState>();
+            let Some(win) = app_for_main.get_webview_window("main") else {
+                state_ref.native_drag_active.store(false, Ordering::SeqCst);
+                let _ = app_for_main.emit(
+                    "fairy:native-drag-end",
+                    json!({ "result": "error", "error": "window_not_found" }),
+                );
+                return;
+            };
+            let prev_ignore = state_ref.ignore_mouse.load(Ordering::Relaxed);
+            #[cfg(windows)]
+            {
+                state_ref.ignore_mouse.store(true, Ordering::Relaxed);
+                let _ = win.set_ignore_cursor_events(true);
+            }
+
+            let app_cb = app_for_main.clone();
+            let win_cb = win.clone();
+            let settled = Arc::new(AtomicBool::new(false));
+            let settled_cb = Arc::clone(&settled);
+            let item = drag::DragItem::Files(valid_paths);
+            let icon = drag::Image::Raw(include_bytes!("../icons/drag-icon.png").to_vec());
+            let opts = drag::Options {
+                mode: drag::DragMode::Copy,
+                ..Default::default()
+            };
+
+            let res = drag::start_drag(
+                &win,
+                item,
+                icon,
+                move |drag_res, _pos| {
+                    if settled_cb.swap(true, Ordering::SeqCst) {
+                        return;
+                    }
+                    let st = app_cb.state::<AppState>();
+                    st.native_drag_active.store(false, Ordering::SeqCst);
+                    st.ignore_mouse.store(prev_ignore, Ordering::Relaxed);
+                    let _ = win_cb.set_ignore_cursor_events(prev_ignore);
+                    let outcome = match drag_res {
+                        drag::DragResult::Dropped => "dropped",
+                        drag::DragResult::Cancel => "cancel",
+                    };
+                    let _ = app_cb.emit("fairy:native-drag-end", json!({ "result": outcome }));
+                },
+                opts,
+            );
+
+            match res {
+                Ok(()) => {
+                    #[cfg(not(windows))]
+                    {
+                        if !settled.load(Ordering::SeqCst) {
+                            state_ref.ignore_mouse.store(true, Ordering::Relaxed);
+                            let _ = win.set_ignore_cursor_events(true);
+                        }
+                    }
+                }
+                Err(err) => {
+                    if !settled.swap(true, Ordering::SeqCst) {
+                        state_ref.native_drag_active.store(false, Ordering::SeqCst);
+                        state_ref.ignore_mouse.store(prev_ignore, Ordering::Relaxed);
+                        let _ = win.set_ignore_cursor_events(prev_ignore);
+                        let _ = app_for_main.emit(
+                            "fairy:native-drag-end",
+                            json!({ "result": "error", "error": err.to_string() }),
+                        );
+                    }
+                }
+            }
+        })
+        .is_err()
+    {
+        state.native_drag_active.store(false, Ordering::SeqCst);
+        return Ok(json!({ "ok": false, "error": "main_thread_dispatch_failed" }));
+    }
+
+    Ok(json!({ "ok": true, "started": true }))
+}
+
+#[tauri::command]
 async fn quit_app(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(), String> {
     stop_boot_topmost_loop(&state);
     let _ = tokio::time::timeout(
@@ -692,7 +802,7 @@ fn start_hover_recovery_loop(app: AppHandle) {
                 );
             }
 
-            if state.ignore_mouse.load(Ordering::Relaxed) {
+            if state.ignore_mouse.load(Ordering::Relaxed) && !state.native_drag_active.load(Ordering::Relaxed) {
                 let hit = state
                     .interactive_rects
                     .lock()
@@ -790,6 +900,7 @@ pub fn run() {
                 smoke_test,
                 overlay_phase: StdMutex::new("boot".to_string()),
                 ignore_mouse: AtomicBool::new(false),
+                native_drag_active: AtomicBool::new(false),
                 interactive_rects: StdMutex::new(Vec::new()),
                 pending_control_cmd: StdMutex::new(initial_pending.clone()),
                 last_rect_key: StdMutex::new(String::new()),
@@ -876,6 +987,7 @@ pub fn run() {
             hybrid_action,
             butler_action,
             set_butler_prefs,
+            start_native_drag,
             quit_app,
         ])
         .run(tauri::generate_context!())

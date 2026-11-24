@@ -108,6 +108,10 @@
     hybridAction: (req) => tauriInvoke('hybrid_action', { req: req || {} }),
     butlerAction: (req) => tauriInvoke('butler_action', { req: req || {} }),
     setButlerPrefs: (patch) => tauriInvoke('set_butler_prefs', { patch: patch || {} }),
+    startNativeDrag: (paths) => tauriInvoke('start_native_drag', {
+      paths: Array.isArray(paths) ? paths : (paths ? [paths] : []),
+    }),
+    onNativeDragEnd: (cb) => tauriListen('fairy:native-drag-end', cb),
     onButlerEvent: (cb) => tauriListen('fairy:butler-event', (evt) => {
       cb(evt);
       syncInteractiveRectsSoon();

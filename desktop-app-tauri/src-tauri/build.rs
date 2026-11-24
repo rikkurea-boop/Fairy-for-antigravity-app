@@ -20,6 +20,7 @@ fn main() {
                 "hybrid_action",
                 "butler_action",
                 "set_butler_prefs",
+                "start_native_drag",
                 "quit_app",
             ]),
         ),

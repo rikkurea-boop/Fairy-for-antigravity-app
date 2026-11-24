@@ -11,7 +11,7 @@
  */
 const { execFile } = require('node:child_process');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
-const { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
+const { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const { basename, extname, join, resolve, sep } = require('node:path');
@@ -33,6 +33,8 @@ const SATELLITE_HANDSHAKE_MS = 2_500;
 const SATELLITE_GRACE_MS = 3_500;
 const SUMMON_TRANSIT_MS = 380;
 const VAULT_MAX_ITEMS = 60;
+const VAULT_PRECACHE_MAX_BYTES = 30 * 1024 * 1024;
+const VAULT_DRAG_CACHE_MAX_BYTES = 200 * 1024 * 1024;
 const VAULT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.avif']);
 const VAULT_VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.wmv', '.flv']);
 
@@ -516,13 +518,282 @@ function createPeerSyncManager(opts = {}) {
   let owners = { fairy: '', youkai: '' };
   let hubInfo = { deviceId: '', deviceName: '', peerEdge: 'left' };
 
-  // Tailscale File Vault ("Kho Tệp H.D.D") state
+  // Tailscale File Vault ("Kho Dữ Liệu H.D.D") state
+  const dragCacheDir = join(vaultDir, 'drag-cache');
   let vaultItems = [];
   const vaultPathMap = new Map();
+  const satDragCacheMap = new Map();
+  const satDragCacheInFlight = new Map();
+  const satPrecacheQueue = [];
+  let satPrecacheRunning = false;
   let hubVaultLoaded = false;
   let activeTransfer = null;
   let lastTransferPushAt = 0;
   let lastTransferPct = -1;
+
+  function sanitizeVaultIdSegment(id) {
+    return String(id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  }
+
+  function resolveSatDragCachePath(item) {
+    if (!item || item.kind === 'link' || item.kind === 'text') return '';
+    const safeId = sanitizeVaultIdSegment(item.id);
+    if (!safeId) return '';
+    const mapped = satDragCacheMap.get(item.id);
+    if (mapped && existsSync(mapped)) {
+      try {
+        const st = statSync(mapped);
+        if (st.isFile() && (!item.size || st.size === Number(item.size))) return mapped;
+      } catch {}
+    }
+    const candidate = join(dragCacheDir, safeId, sanitizeVaultFileName(item.name));
+    if (existsSync(candidate)) {
+      try {
+        const st = statSync(candidate);
+        if (st.isFile() && (!item.size || st.size === Number(item.size))) {
+          satDragCacheMap.set(item.id, candidate);
+          return candidate;
+        }
+      } catch {}
+    }
+    return '';
+  }
+
+  function removeSatDragCacheItem(id) {
+    const safeId = sanitizeVaultIdSegment(id);
+    satDragCacheMap.delete(id);
+    if (!safeId) return;
+    try {
+      rmSync(join(dragCacheDir, safeId), { recursive: true, force: true });
+    } catch {}
+  }
+
+  function cleanupSatDragCacheForItems(items) {
+    const validIds = new Set((Array.isArray(items) ? items : []).map((it) => sanitizeVaultIdSegment(it?.id)).filter(Boolean));
+    for (const k of Array.from(satDragCacheMap.keys())) {
+      if (!validIds.has(sanitizeVaultIdSegment(k))) {
+        satDragCacheMap.delete(k);
+      }
+    }
+    if (!existsSync(dragCacheDir)) return;
+    try {
+      for (const ent of readdirSync(dragCacheDir, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        if (!validIds.has(ent.name)) {
+          try { rmSync(join(dragCacheDir, ent.name), { recursive: true, force: true }); } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  function pruneSatDragCache() {
+    if (!existsSync(dragCacheDir)) return;
+    try {
+      const entries = [];
+      let totalSize = 0;
+      for (const ent of readdirSync(dragCacheDir, { withFileTypes: true })) {
+        if (!ent.isDirectory()) continue;
+        const dirPath = join(dragCacheDir, ent.name);
+        let dirSize = 0;
+        let oldestMtime = Infinity;
+        for (const f of readdirSync(dirPath, { withFileTypes: true })) {
+          if (!f.isFile() || f.name.endsWith('.part')) continue;
+          try {
+            const st = statSync(join(dirPath, f.name));
+            dirSize += st.size;
+            if (st.mtimeMs < oldestMtime) oldestMtime = st.mtimeMs;
+          } catch {}
+        }
+        totalSize += dirSize;
+        entries.push({ id: ent.name, dirPath, size: dirSize, mtimeMs: oldestMtime });
+      }
+      if (totalSize <= VAULT_DRAG_CACHE_MAX_BYTES) return;
+      entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+      for (const e of entries) {
+        if (totalSize <= VAULT_DRAG_CACHE_MAX_BYTES) break;
+        try {
+          rmSync(e.dirPath, { recursive: true, force: true });
+          satDragCacheMap.delete(e.id);
+          totalSize -= e.size;
+        } catch {}
+      }
+    } catch {}
+  }
+
+  function downloadFromHubStream({ host, port, token, targetId, destPath, displayName, expectedSize = 0, silent = false }) {
+    const partPath = `${destPath}.part`;
+    return new Promise((resolvePromise) => {
+      let settled = false;
+      const done = (out) => {
+        if (settled) return;
+        settled = true;
+        if (!silent) updateTransferProgress(null);
+        resolvePromise(out);
+      };
+      const req = http.request({
+        host,
+        port,
+        path: `/api/peer/vault/download/${encodeURIComponent(targetId)}`,
+        method: 'GET',
+        headers: { 'X-HDD-Token': token },
+        timeout: 0,
+      }, (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          done({ ok: false, error: `http_${res.statusCode || 0}` });
+          return;
+        }
+        const totalBytes = Number(res.headers['content-length'] || expectedSize || 0) || 0;
+        try {
+          mkdirSync(resolve(destPath, '..'), { recursive: true });
+        } catch {}
+        let ws;
+        try {
+          ws = createWriteStream(partPath);
+        } catch (err) {
+          res.resume();
+          done({ ok: false, error: err?.message || 'open_part_failed' });
+          return;
+        }
+        let bytesDone = 0;
+        let resEnded = false;
+        const abortDl = (errMsg) => {
+          try { res.unpipe(ws); } catch {}
+          try { ws.destroy(); } catch {}
+          try { if (existsSync(partPath)) unlinkSync(partPath); } catch {}
+          done({ ok: false, error: errMsg });
+        };
+        if (!silent) {
+          updateTransferProgress({
+            id: targetId,
+            name: displayName,
+            direction: 'download',
+            bytesDone: 0,
+            bytesTotal: totalBytes,
+          }, true);
+        }
+        res.on('data', (chunk) => {
+          bytesDone += chunk.length;
+          if (!silent) {
+            updateTransferProgress({
+              id: targetId,
+              name: displayName,
+              direction: 'download',
+              bytesDone,
+              bytesTotal: totalBytes || bytesDone,
+            });
+          }
+        });
+        res.on('end', () => { resEnded = true; });
+        res.on('aborted', () => abortDl('download_aborted'));
+        res.on('close', () => {
+          if (!resEnded && !settled) abortDl('download_closed');
+        });
+        res.on('error', (err) => abortDl(err?.message || 'stream_error'));
+        ws.on('error', (err) => abortDl(err?.message || 'write_error'));
+        ws.on('finish', () => {
+          if (settled) return;
+          if (!resEnded || (totalBytes > 0 && bytesDone < totalBytes)) {
+            abortDl('download_incomplete');
+            return;
+          }
+          try {
+            renameSync(partPath, destPath);
+          } catch (err) {
+            abortDl(err?.message || 'rename_failed');
+            return;
+          }
+          done({ ok: true, filePath: destPath, bytesDone });
+        });
+        res.pipe(ws);
+      });
+      req.setTimeout(0);
+      req.on('error', (err) => done({ ok: false, error: err?.message || 'network_error' }));
+      req.end();
+    });
+  }
+
+  async function ensureSatDragCached(item, { silent = true } = {}) {
+    if (!item || !item.id || item.kind === 'link' || item.kind === 'text') {
+      return { ok: false, error: 'not_a_file' };
+    }
+    const existing = resolveSatDragCachePath(item);
+    if (existing) return { ok: true, filePath: existing, item, cached: true };
+    if (satDragCacheInFlight.has(item.id)) {
+      return satDragCacheInFlight.get(item.id);
+    }
+    const cfg = readCfg();
+    if (!cfg.hubHost || !cfg.pairToken) {
+      return { ok: false, error: 'missing_hub_config' };
+    }
+    const safeId = sanitizeVaultIdSegment(item.id);
+    const safeName = sanitizeVaultFileName(item.name);
+    if (!safeId) return { ok: false, error: 'invalid_id' };
+    const destPath = join(dragCacheDir, safeId, safeName);
+
+    const task = (async () => {
+      const res = await downloadFromHubStream({
+        host: cfg.hubHost,
+        port: cfg.port,
+        token: cfg.pairToken,
+        targetId: item.id,
+        destPath,
+        displayName: item.name || safeName,
+        expectedSize: item.size || 0,
+        silent,
+      });
+      if (res?.ok && res.filePath && existsSync(res.filePath)) {
+        satDragCacheMap.set(item.id, res.filePath);
+        pruneSatDragCache();
+        pushState();
+        return { ok: true, filePath: res.filePath, item, cached: false };
+      }
+      return { ok: false, error: res?.error || 'precache_failed' };
+    })().finally(() => {
+      satDragCacheInFlight.delete(item.id);
+    });
+
+    satDragCacheInFlight.set(item.id, task);
+    return task;
+  }
+
+  function drainSatPrecacheQueue() {
+    if (satPrecacheRunning) return;
+    satPrecacheRunning = true;
+    (async () => {
+      try {
+        while (satPrecacheQueue.length > 0) {
+          const cfg = readCfg();
+          if (!started || !cfg.enabled || cfg.role !== 'satellite' || !cfg.hubHost || !cfg.pairToken) break;
+          const nextItem = satPrecacheQueue.shift();
+          if (!nextItem) continue;
+          if (!vaultItems.some((it) => it.id === nextItem.id)) continue;
+          if (resolveSatDragCachePath(nextItem)) continue;
+          await ensureSatDragCached(nextItem, { silent: true });
+        }
+      } finally {
+        satPrecacheRunning = false;
+      }
+    })();
+  }
+
+  function scheduleSatPrecache(items) {
+    const cfg = readCfg();
+    const list = Array.isArray(items) ? items : [];
+    cleanupSatDragCacheForItems(list);
+    if (!started || !cfg.enabled || cfg.role !== 'satellite' || !cfg.hubHost || !cfg.pairToken) return;
+    for (const it of list) {
+      if (!it || !it.id || it.kind === 'link' || it.kind === 'text') continue;
+      if (Number(it.size || 0) <= 0 || Number(it.size || 0) > VAULT_PRECACHE_MAX_BYTES) continue;
+      if (resolveSatDragCachePath(it)) continue;
+      if (!satPrecacheQueue.some((q) => q.id === it.id)) {
+        satPrecacheQueue.push(it);
+      }
+    }
+    if (satPrecacheQueue.length > 0) {
+      drainSatPrecacheQueue();
+    }
+  }
 
   // Bidirectional code hot-sync state
   let codeWatcher = null;
@@ -2234,7 +2505,10 @@ function createPeerSyncManager(opts = {}) {
             };
             if (msg.owners) owners = { ...msg.owners };
             if (msg.hostState) hostStateSnapshot = msg.hostState;
-            if (Array.isArray(msg.vaultItems)) vaultItems = msg.vaultItems;
+            if (Array.isArray(msg.vaultItems)) {
+              vaultItems = msg.vaultItems;
+              scheduleSatPrecache(vaultItems);
+            }
             ws.sendJson({ type: 'ping-rtt', ts: Date.now() });
             if (msg.codeManifest) {
               handlePeerManifest({ manifest: msg.codeManifest, isReply: true }, ws);
@@ -2246,12 +2520,14 @@ function createPeerSyncManager(opts = {}) {
           if (handleCodeSyncWsMessage(msg, ws)) return;
           if (msg.type === 'vault-sync' && Array.isArray(msg.items)) {
             vaultItems = msg.items;
+            scheduleSatPrecache(vaultItems);
             pushState();
             return;
           }
           if (msg.type === 'vault-new' && msg.item) {
             const existsIdx = vaultItems.findIndex((it) => it.id === msg.item.id);
             if (existsIdx < 0) vaultItems.unshift(msg.item);
+            scheduleSatPrecache([msg.item]);
             if (msg.item.fromDeviceId && msg.item.fromDeviceId !== readCfg().deviceId) {
               const kind = msg.item.kind || 'file';
               const noun = kind === 'link'
@@ -2460,6 +2736,8 @@ function createPeerSyncManager(opts = {}) {
     hubVaultLoaded = false;
     activeTransfer = null;
     lastTransferPct = -1;
+    satPrecacheQueue.length = 0;
+    satPrecacheRunning = false;
     vaultItems = [];
     vaultPathMap.clear();
   }
@@ -2889,99 +3167,54 @@ function createPeerSyncManager(opts = {}) {
     }
     const displayName = foundItem?.name || `${targetId || 'vault-file'}.bin`;
     const destPath = pickUniqueDestPath(targetDir, displayName);
-    const partPath = `${destPath}.part`;
-
-    return new Promise((resolvePromise) => {
-      let settled = false;
-      const done = (out) => {
-        if (settled) return;
-        settled = true;
-        updateTransferProgress(null);
-        resolvePromise(out);
-      };
-      const req = http.request({
-        host: cfg.hubHost,
-        port: cfg.port,
-        path: `/api/peer/vault/download/${encodeURIComponent(targetId)}`,
-        method: 'GET',
-        headers: { 'X-HDD-Token': cfg.pairToken },
-        timeout: 0,
-      }, (res) => {
-        if (res.statusCode !== 200) {
-          res.resume();
-          done({ ok: false, error: `http_${res.statusCode || 0}` });
-          return;
-        }
-        const totalBytes = Number(res.headers['content-length'] || foundItem?.size || 0) || 0;
-        let ws;
-        try {
-          ws = createWriteStream(partPath);
-        } catch (err) {
-          res.resume();
-          done({ ok: false, error: err?.message || 'open_part_failed' });
-          return;
-        }
-        let bytesDone = 0;
-        let resEnded = false;
-        const abortDl = (errMsg) => {
-          try { res.unpipe(ws); } catch {}
-          try { ws.destroy(); } catch {}
-          try { if (existsSync(partPath)) unlinkSync(partPath); } catch {}
-          done({ ok: false, error: errMsg });
-        };
-        updateTransferProgress({
-          id: targetId,
-          name: displayName,
-          direction: 'download',
-          bytesDone: 0,
-          bytesTotal: totalBytes,
-        }, true);
-        res.on('data', (chunk) => {
-          bytesDone += chunk.length;
-          updateTransferProgress({
-            id: targetId,
-            name: displayName,
-            direction: 'download',
-            bytesDone,
-            bytesTotal: totalBytes || bytesDone,
-          });
-        });
-        res.on('end', () => { resEnded = true; });
-        res.on('aborted', () => abortDl('download_aborted'));
-        res.on('close', () => {
-          if (!resEnded && !settled) abortDl('download_closed');
-        });
-        res.on('error', (err) => abortDl(err?.message || 'stream_error'));
-        ws.on('error', (err) => abortDl(err?.message || 'write_error'));
-        ws.on('finish', () => {
-          if (settled) return;
-          if (!resEnded || (totalBytes > 0 && bytesDone < totalBytes)) {
-            abortDl('download_incomplete');
-            return;
-          }
-          try {
-            renameSync(partPath, destPath);
-          } catch (err) {
-            abortDl(err?.message || 'rename_failed');
-            return;
-          }
-          const finalItem = foundItem || { id: targetId, name: displayName, size: bytesDone };
-          emitButlerEvent({
-            kind: 'peer-vault-downloaded',
-            mood: 'done',
-            item: finalItem,
-            filePath: destPath,
-            quip: `— Ting~ Đã tải ${finalItem.name} (${formatVaultBytes(bytesDone)}) về ${basename(targetDir)}.`,
-            chip: '✅ ĐÃ TẢI',
-          });
-          done({ ok: true, filePath: destPath, item: finalItem });
-        });
-        res.pipe(ws);
-      });
-      req.setTimeout(0);
-      req.on('error', (err) => done({ ok: false, error: err?.message || 'network_error' }));
-      req.end();
+    const dlRes = await downloadFromHubStream({
+      host: cfg.hubHost,
+      port: cfg.port,
+      token: cfg.pairToken,
+      targetId,
+      destPath,
+      displayName,
+      expectedSize: foundItem?.size || 0,
+      silent: false,
     });
+    if (!dlRes?.ok) {
+      return { ok: false, error: dlRes?.error || 'download_failed' };
+    }
+    const finalItem = foundItem || { id: targetId, name: displayName, size: dlRes.bytesDone || 0 };
+    emitButlerEvent({
+      kind: 'peer-vault-downloaded',
+      mood: 'done',
+      item: finalItem,
+      filePath: dlRes.filePath,
+      quip: `— Ting~ Đã tải ${finalItem.name} (${formatVaultBytes(dlRes.bytesDone || 0)}) về ${basename(targetDir)}.`,
+      chip: '✅ ĐÃ TẢI',
+    });
+    return { ok: true, filePath: dlRes.filePath, item: finalItem };
+  }
+
+  async function prepareVaultDragFile(id) {
+    const cfg = readCfg();
+    const targetId = String(id || '').trim();
+    if (!targetId) return { ok: false, error: 'missing_id' };
+    if (cfg.role === 'hub') {
+      ensureHubVaultLoaded();
+      const item = vaultItems.find((it) => it.id === targetId) || null;
+      if (!item) return { ok: false, error: 'vault_item_not_found' };
+      if (item.kind === 'link' || item.kind === 'text') return { ok: true, item, isData: true, cached: true };
+      const localPath = vaultPathMap.get(targetId) || '';
+      if (!localPath || !existsSync(localPath)) return { ok: false, error: 'vault_file_missing' };
+      return { ok: true, filePath: localPath, item, cached: true };
+    }
+    let item = vaultItems.find((it) => it.id === targetId) || null;
+    if (!item) {
+      await refreshVaultList();
+      item = vaultItems.find((it) => it.id === targetId) || null;
+    }
+    if (!item) return { ok: false, error: 'vault_item_not_found' };
+    if (item.kind === 'link' || item.kind === 'text') {
+      return { ok: true, item, isData: true, cached: true };
+    }
+    return ensureSatDragCached(item, { silent: false });
   }
 
   async function removeVaultItem(id) {
@@ -2992,6 +3225,7 @@ function createPeerSyncManager(opts = {}) {
     const res = await httpJsonOrBinary('DELETE', `/api/peer/vault/${encodeURIComponent(targetId)}`, null, 12_000);
     if (res.status >= 200 && res.status < 300) {
       vaultItems = vaultItems.filter((it) => it.id !== targetId);
+      removeSatDragCacheItem(targetId);
       pushState();
       try {
         return JSON.parse(res.buffer.toString('utf8'));
@@ -3065,6 +3299,7 @@ function createPeerSyncManager(opts = {}) {
         const parsed = JSON.parse(res.buffer.toString('utf8'));
         if (Array.isArray(parsed?.items)) {
           vaultItems = parsed.items;
+          scheduleSatPrecache(vaultItems);
           pushState();
         }
         return { ok: true, items: vaultItems };
@@ -3118,6 +3353,23 @@ function createPeerSyncManager(opts = {}) {
     return { ok: true, mode: 'auto', localRevision: localM?.revisionHash || '' };
   }
 
+  function localVaultSnapshotList() {
+    const cfg = readCfg();
+    const list = publicVaultList();
+    return list.map((it) => {
+      if (it.kind === 'link' || it.kind === 'text') {
+        return { ...it, dragReady: true, localDragPath: '' };
+      }
+      if (cfg.role === 'hub') {
+        const p = vaultPathMap.get(it.id) || '';
+        const ready = Boolean(p && existsSync(p));
+        return { ...it, dragReady: ready, localDragPath: ready ? p : '' };
+      }
+      const p = resolveSatDragCachePath(it);
+      return { ...it, dragReady: Boolean(p), localDragPath: p || '' };
+    });
+  }
+
   function getStatusSnapshot() {
     const cfg = readCfg();
     ensureDefaultOwners();
@@ -3132,7 +3384,7 @@ function createPeerSyncManager(opts = {}) {
       connected ||
       (satConfigured && (!satHandshaked || satelliteGraceActive))
     );
-    const currentVault = publicVaultList();
+    const currentVault = localVaultSnapshotList();
     if (repoRoot && !localCodeManifest) refreshLocalCodeManifest();
     const localRev = localCodeManifest?.revisionHash || '';
     const peerRev = connected ? peerCodeRevision : '';
@@ -3203,6 +3455,7 @@ function createPeerSyncManager(opts = {}) {
     shareLocalFileToVault,
     saveDataToVault,
     getVaultItemForChat,
+    prepareVaultDragFile,
     downloadVaultItem,
     removeVaultItem,
     refreshVaultList,
@@ -3277,7 +3530,9 @@ function computePeerStatusSig(ps) {
   if (!ps) return '';
   const lp = ps.localPersonas || {};
   const hs = ps.hostState ? `${ps.hostState.mood}|${ps.hostState.voiceActive ? 1 : 0}|${ps.hostState.dialogueQuip}` : '';
-  const vaultSig = Array.isArray(ps.vaultItems) ? ps.vaultItems.map((v) => v.id).join(',') : '';
+  const vaultSig = Array.isArray(ps.vaultItems)
+    ? ps.vaultItems.map((v) => `${v.id}:${v.kind || ''}:${v.dragReady ? 1 : 0}`).join(',')
+    : '';
   const xferSig = ps.activeTransfer
     ? `${ps.activeTransfer.id}:${ps.activeTransfer.direction}:${ps.activeTransfer.percent}`
     : '';
@@ -3608,6 +3863,22 @@ function createPeerActionHandler({
         persona: req?.persona,
         conversationId: req?.conversationId || '',
       });
+    }
+
+    if (action === 'peer-vault-prepare-drag') {
+      const prep = await peerSync.prepareVaultDragFile(req?.id);
+      if (typeof pushState === 'function') pushState();
+      return {
+        ok: Boolean(prep?.ok),
+        kind: 'peer-vault-prepare-drag',
+        ...prep,
+        peerSync: peerSync.getStatusSnapshot(),
+        mood: prep?.ok ? 'smug' : 'alert',
+        quip: prep?.ok
+          ? (prep.isData || prep.cached ? '' : `— Đã tải đệm ${prep.item?.name || 'tệp'}, sẵn sàng kéo thả ra ngoài.`)
+          : `Chưa thể chuẩn bị kéo tệp (${prep?.error || 'lỗi'}).`,
+        chip: prep?.ok ? '✅ SẴN SÀNG KÉO' : 'LỖI ĐỆM',
+      };
     }
 
     if (action === 'peer-update-config') {

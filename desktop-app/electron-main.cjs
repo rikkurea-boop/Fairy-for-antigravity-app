@@ -3432,6 +3432,29 @@ ipcMain.on('fairy:ready', () => {
   }
 });
 
+ipcMain.handle('fairy:start-native-drag', (ev, paths) => {
+  const list = (Array.isArray(paths) ? paths : [paths])
+    .map((p) => String(p || '').trim())
+    .filter((p) => p && existsSync(p));
+  if (!list.length) return { ok: false, error: 'no_valid_files' };
+  try {
+    const iconPath = join(ROOT_DIR, '..', 'desktop-app-tauri', 'src-tauri', 'icons', 'drag-icon.png');
+    ev.sender.startDrag({
+      file: list[0],
+      files: list,
+      icon: existsSync(iconPath) ? iconPath : join(ROOT_DIR, 'fairy.ico'),
+    });
+    setTimeout(() => {
+      if (mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('fairy:native-drag-end', { result: 'dropped' });
+      }
+    }, 80);
+    return { ok: true, started: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'drag_failed' };
+  }
+});
+
 ipcMain.on('fairy:quit', () => app.quit());
 
 app.whenReady().then(async () => {

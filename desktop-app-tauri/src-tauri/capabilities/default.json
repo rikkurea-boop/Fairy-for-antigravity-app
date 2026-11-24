@@ -30,6 +30,7 @@
     "allow-hybrid-action",
     "allow-butler-action",
     "allow-set-butler-prefs",
+    "allow-start-native-drag",
     "allow-quit-app"
   ]
 }

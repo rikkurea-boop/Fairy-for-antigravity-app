@@ -1628,6 +1628,11 @@ html, body {
   background: rgba(3, 6, 18, 0.45);
   backdrop-filter: blur(4px);
   pointer-events: auto;
+  transition: opacity 0.14s ease;
+}
+.fz3-settings-backdrop.is-dragging-passthrough {
+  opacity: 0.08;
+  pointer-events: none;
 }
 
 .fz3-set-card {
@@ -2071,6 +2076,35 @@ html, body {
   border-radius: 8px;
   border: 1px solid rgba(110, 175, 255, 0.22);
   background: rgba(18, 32, 58, 0.72);
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.14s ease;
+}
+.fz3-vault-item[data-draggable="1"] {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.fz3-vault-item[data-draggable="1"]:hover {
+  border-color: rgba(87, 232, 255, 0.56);
+  background: rgba(22, 42, 74, 0.86);
+}
+.fz3-vault-item.is-dragging-out {
+  cursor: grabbing;
+  opacity: 0.78;
+  border-color: #4dffca;
+  background: rgba(16, 68, 72, 0.78);
+  box-shadow: 0 0 12px rgba(77, 255, 202, 0.32);
+}
+.fz3-vault-grip {
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  color: rgba(138, 188, 230, 0.55);
+  letter-spacing: -1px;
+  padding: 0 1px;
+  user-select: none;
+}
+.fz3-vault-item[data-draggable="1"]:hover .fz3-vault-grip {
+  color: #57e8ff;
 }
 .fz3-vault-meta {
   min-width: 0;

@@ -49,6 +49,12 @@ contextBridge.exposeInMainWorld('fairyDesktop', {
   hybridAction: (req) => ipcRenderer.invoke('fairy:hybrid-action', req),
   butlerAction: (req) => ipcRenderer.invoke('fairy:butler-action', req),
   setButlerPrefs: (patch) => ipcRenderer.invoke('fairy:set-butler-prefs', patch),
+  startNativeDrag: (paths) => ipcRenderer.invoke('fairy:start-native-drag', Array.isArray(paths) ? paths : (paths ? [paths] : [])),
+  onNativeDragEnd: (cb) => {
+    const handler = (_event, payload) => cb(payload);
+    ipcRenderer.on('fairy:native-drag-end', handler);
+    return () => ipcRenderer.removeListener('fairy:native-drag-end', handler);
+  },
   onButlerEvent: (cb) => {
     const handler = (_event, payload) => cb(payload);
     ipcRenderer.on('fairy:butler-event', handler);
