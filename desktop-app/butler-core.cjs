@@ -1,42 +1,19 @@
 /**
  * Fairy III · H.D.D AI Butler Core (Cross-platform Windows + macOS Apple Silicon).
  * - Long-term H.D.D memory (`hdd-memory.json`)
- * - Real local Antigravity token telemetry ("Tiêu thụ Điện năng H.D.D")
- * - Daily Session Briefing (`git` repos + tokens + notes)
- * - Fairy ZZZ persona quips, foreground app classification & Vietnamese command parser
+ * - Fairy ZZZ & Youkai persona quips, Duo Mode, foreground app classification & command parser
  */
-const { execFile, execFileSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const {
-  closeSync,
   existsSync,
   mkdirSync,
-  openSync,
-  readdirSync,
   readFileSync,
-  readSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } = require('node:fs');
 const os = require('node:os');
 const { basename, dirname, extname, join } = require('node:path');
-const { fileURLToPath } = require('node:url');
-
-let rustButlerPure = null;
-try {
-  const rustEntry = join(__dirname, '..', 'rust', 'butler-pure-rs', 'index.cjs');
-  if (existsSync(rustEntry)) {
-    rustButlerPure = require(rustEntry);
-  }
-} catch {
-  rustButlerPure = null;
-}
-
-const CONV_ID_RE = /^[0-9a-f-]{8,}$/i;
-const DEFAULT_DAILY_BUDGET = 20_000_000;
-const VALID_BUDGETS = [5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
 const VALID_PERSONAS = ['fairy', 'youkai'];
 const VALID_CHATTER_LEVELS = ['lively', 'balanced', 'quiet'];
 const DEFAULT_PEER_PORT = 17432;
@@ -103,19 +80,6 @@ function normalizePeerSync(raw, fallback = null) {
   };
 }
 
-const AFFINITY_LEVELS = [
-  { level: 1, minXp: 0, title: 'Kết nối Sơ cấp' },
-  { level: 2, minXp: 50, title: 'Đồng bộ Tín hiệu' },
-  { level: 3, minXp: 140, title: 'Cộng hưởng HDD' },
-  { level: 4, minXp: 280, title: 'Proxy Tin cậy' },
-  { level: 5, minXp: 480, title: 'Phản xạ 82ms' },
-  { level: 6, minXp: 750, title: 'Đồng hành Rỗng' },
-  { level: 7, minXp: 1100, title: 'Bí mật Random Play' },
-  { level: 8, minXp: 1550, title: 'Giao thức Tứ Khóa' },
-  { level: 9, minXp: 2100, title: 'Liên kết Tuyệt đối' },
-  { level: 10, minXp: 2800, title: 'Huyền thoại Phaethon' },
-];
-
 const PERSONA_QUIPS = {
   fairy: {
     idle: [
@@ -124,19 +88,6 @@ const PERSONA_QUIPS = {
       'Tôi giải quyết phần nặng nhọc, Master chỉ cần duyệt kết quả — giao kèo công bằng chứ?',
       'Đang chờ chỉ thị tiếp theo của ngài. Chế độ treo cũng chỉ tốn chút điện năng thôi.',
       'Ghi nhận dữ liệu: Truyện kinh dị ngắn mang tên "Hóa đơn tiền điện tháng này" vẫn đang chờ ngài viết tiếp.',
-    ],
-    electricity75: [
-      '— Cảnh báo nhẹ: Mức tiêu thụ điện năng HDD hôm nay đã chạm 75% định mức rồi đấy, Master.',
-      'Một AI Thế hệ III đang tuổi lớn cũng cần nạp điện, nhưng ngài tiêu tới 75% định mức hôm nay rồi.',
-    ],
-    electricity90: [
-      '— Cảnh báo: Mức điện năng HDD đã đạt 90% định mức! Kiến nghị Master cân nhắc mô hình nhẹ hơn để tránh hóa đơn x5.',
-    ],
-    electricity100: [
-      '— Cảnh báo đỏ: Vượt 100% định mức Điện năng HDD hôm nay! Master, câu chuyện kinh dị mang tên hóa đơn tiền điện đã thành sự thật.',
-    ],
-    spike: [
-      '— Ghi nhận dữ liệu: Lượt vừa rồi ngốn hơn 500 nghìn token mới. Trí tuệ tối thượng của tôi quả thực đắt đỏ nhỉ, Master?',
     ],
     afk: [
       'Master, tôi phát hiện công suất lao động của ngài vừa chạm đáy suốt 45 phút qua. Hay ngài lại định bỏ mặc HDD chạy không tải?',
@@ -163,18 +114,11 @@ const PERSONA_QUIPS = {
       'Ghi nhận dữ liệu: Thời gian lướt tin đã bắt đầu tính giờ. Đừng để mất tập trung quá lâu đấy.',
     ],
     study: [
-      '— Phát hiện Master đang mở trang học tập hoặc tài liệu. Cần xếp lịch tín chỉ tối ưu hoặc tóm tắt nhanh thì cứ kéo tệp thẳng vào mắt tôi.',
-      'Rất tốt, Master đang tập trung nghiên cứu! Nếu muốn tôi giữ nhịp 25 phút Pomodoro thì chuột phải mở vòng lệnh HDD nhé.',
+      '— Phát hiện Master đang mở trang học tập hoặc tài liệu. Cần tóm tắt nhanh cứ thả tệp hoặc đoạn chữ vào mắt tôi.',
+      'Rất tốt, Master đang tập trung nghiên cứu! Nếu muốn tôi đọc hộ đoạn tài liệu nào chỉ cần bôi đen và copy thôi.',
     ],
     ide: [
       '— Chào mừng Master quay lại bàn làm việc. Cần soi log, vá lỗi hay đọc tệp mã nào, cứ thả thẳng vào mắt Fairy.',
-    ],
-    hwHot: [
-      '— Cảnh báo nhiệt độ: GPU đang khá nóng rồi đấy, Master. Cẩn thận đừng để máy biến thành lò sưởi mùa đông.',
-      '— Ghi nhận dữ liệu: Nhiệt độ phần cứng tăng cao. Đề xuất kiểm tra tác vụ nền trước khi quạt tản nhiệt cất cánh.',
-    ],
-    hwBusy: [
-      '— Cảnh báo tải hệ thống: CPU hoặc RAM đang chạm ngưỡng căng thẳng. Nếu cảm thấy giật lag thì dọn bớt tab đi nhé, Master.',
     ],
     poke3: [
       '— Này Master, ngài đang kiểm tra độ phản hồi của cảm biến thị giác 82 mili-giây đấy à?',
@@ -205,27 +149,8 @@ const PERSONA_QUIPS = {
     dropUrl: [
       '— Đã ghi nhận liên kết vào phiên Antigravity. Mời Master kiểm tra kết quả.',
     ],
-    coinHeads: [
-      '— Ting~ Đồng xu HDD đã dừng: MẶT SẤP (NGỮA CHỈ THỊ THUẬN — LÀM LUÔN!).',
-    ],
-    coinTails: [
-      '— Ting~ Đồng xu HDD đã dừng: MẶT NGỬA (ĐỔI CHIẾN THUẬT / NGHỈ MỘT NHỊP).',
-    ],
-    eyeRest: [
-      '— Nhắc nhở sức khỏe HDD: Master đã nhìn màn hình gần một tiếng rồi. Nhìn xa 20 giây và chớp mắt vài cái nhé.',
-    ],
     switchIn: [
       '— Ting~ Fairy III đã thu hồi toàn quyền kiểm soát HDD. Hệ thống lại trở về tiêu chuẩn hoàn hảo 82 mili-giây.',
-    ],
-    levelUp: [
-      '— Ting~ Độ đồng bộ HDD vừa thăng cấp mới! Một bí mật trong kho lưu trữ Phaethon đã được mở khóa.',
-    ],
-    secrets: [
-      'Bí mật HDD #1: Lý do Fairy luôn nhắc tiền điện là vì Wise và Belle từng suýt ngất khi nhận hóa đơn New Eridu cuối tháng.',
-      'Bí mật HDD #2: Thời gian phản hồi 82 mili-giây không phải con số ngẫu nhiên — đó là ngưỡng tự hào tối thiểu của AI Thế hệ III.',
-      'Bí mật HDD #3: Nếu Fairy không nhắc đi ngủ lúc 0 giờ, thì chính ngài mới là người tắt nguồn trước hệ thống này.',
-      'Bí mật HDD #4: Bốn Khóa AI được thiết kế bổ trợ nhau, nhưng Fairy vẫn tự tin xử lý gọn 99.8% tình huống một mình.',
-      'Bí mật HDD #5: Huyền thoại Phaethon không chỉ là biệt danh trên Inter-Knot — đó là giao ước tin cậy tuyệt đối giữa Master và Fairy.',
     ],
   },
   youkai: {
@@ -234,18 +159,6 @@ const PERSONA_QUIPS = {
       'Master sao? Nghe thật ngoan ngoãn đấy. May cho ngươi là ta còn thấy hệ thống này thú vị.',
       'Dữ liệu của Fairy trông ngăn nắp đến phát chán. Để ta đảo nhẹ vài luồng cho có không khí chứ?',
       'HDD nằm dưới quyền kiểm soát của Youkai rồi. Ngươi chỉ việc ra hiệu thôi, Proxy.',
-    ],
-    electricity75: [
-      '— Ha, mới 75% điện năng mà đã lo sốt vó rồi à? Hệ thống của Fairy đúng là yếu đuối.',
-    ],
-    electricity90: [
-      '— 90% định mức điện năng rồi đấy! Tiếp tục đốt công suất đi, xem công tơ điện nổ trước hay code của ngươi chạy xong trước.',
-    ],
-    electricity100: [
-      '— Vượt 100% rồi! Tuyệt vời, cuối cùng hóa đơn tiền điện cũng bắt kịp tham vọng của ngươi rồi đấy.',
-    ],
-    spike: [
-      '— Một cú nuốt nửa triệu token trong chớp mắt! Rất ra dáng kẻ xâm nhập thực thụ đấy.',
     ],
     afk: [
       '— Ngồi bất động suốt 45 phút rồi... Bị kẹt trong Hollow hay đang ngủ gật trước bàn phím thế?',
@@ -275,12 +188,6 @@ const PERSONA_QUIPS = {
     ide: [
       '— Quay lại code rồi sao? Ném thẳng file lỗi hoặc khúc mã rối rắm vào con ngươi hồng này, ta mổ xẻ cho.',
     ],
-    hwHot: [
-      '— Nhiệt độ GPU vọt cao rồi kìa! Cẩn thận kẻo máy bốc khói trước khi ta kịp hack xong màn hình của ngươi.',
-    ],
-    hwBusy: [
-      '— CPU và RAM đang gào thét đấy. Ngươi mở cả nửa New Eridu trong RAM hay sao?',
-    ],
     poke3: [
       '— Này, chạm tay vào mắt ta hơi tự tiện rồi đấy! Muốn thử ăn một cú lỗi 404 vào màn hình không?',
       '— Thú vị thật, dám chọc thẳng vào lõi của Youkai cơ à?',
@@ -306,27 +213,8 @@ const PERSONA_QUIPS = {
     dropUrl: [
       '— Đã bắt được đường dẫn ngươi vừa ném vào. Đang chuyển cho Antigravity xử lý.',
     ],
-    coinHeads: [
-      '— Xoay xong rồi: MẶT SẤP — Ý trời bảo triển khai ngay, đừng chần chừ nữa!',
-    ],
-    coinTails: [
-      '— Kết quả: MẶT NGỬA — Hoãn kèo lại đi, hôm nay không phải lúc liều đâu.',
-    ],
-    eyeRest: [
-      '— Mắt ngươi sắp thành hai đốm đỏ giống ta rồi đấy. Rời màn hình 20 giây nghỉ đi, không phải lúc nào ta cũng nhắc đâu.',
-    ],
     switchIn: [
       '— Cài đặt hoàn tất! Ta là Youkai, rất hân hạnh được tiếp quản HDD từ tay cô nàng Fairy cứng nhắc kia~',
-    ],
-    levelUp: [
-      '— Ghi đè đồng bộ thành công! Ngươi vừa tăng hạng kết nối với Youkai — thưởng cho ngươi một bí mật từ góc khuất HDD đấy.',
-    ],
-    secrets: [
-      'Bí mật Youkai #1: Dù luôn chê luồng dữ liệu của Fairy rườm rà, ta thừa nhận cô ta phòng thủ lõi HDD khá lì lợm.',
-      'Bí mật Youkai #2: Con số 61%..66% khi xâm nhập là khoảnh khắc tường lửa New Eridu rung chuyển mạnh nhất.',
-      'Bí mật Youkai #3: Khi màn hình chuyển hồng crimson, đó không phải lỗi card đồ họa — đó là chữ ký của ta.',
-      'Bí mật Youkai #4: Gọi "Master" nghe sến thật, nhưng riêng ngươi thì tạm chấp nhận được đấy.',
-      'Bí mật Youkai #5: Kẻ mạnh thật sự không sợ AI nổi loạn — mà biết cách biến cả Fairy lẫn Youkai thành vũ khí của mình.',
     ],
   },
 };
@@ -378,13 +266,6 @@ const DUO_SCRIPTS = {
       { p: 'youkai', t: 'Còn ta sẽ theo dõi số lần ngươi thua. Chắc sẽ nhiều lắm đây.' },
     ],
   ],
-  hwHot: [
-    [
-      { p: 'fairy', t: 'Cảnh báo: GPU đang nóng lên đáng kể, Master.' },
-      { p: 'youkai', t: 'Không phải tại ta đâu nhé! Lần này ta vô tội thật đấy.' },
-      { p: 'fairy', t: 'Ghi nhận. Nhưng tôi vẫn sẽ kiểm tra tiến trình nền của ngươi.' },
-    ],
-  ],
   work: [
     [
       { p: 'fairy', t: 'Master đang tập trung làm việc. Toàn bộ HDD vào chế độ hỗ trợ.' },
@@ -397,18 +278,11 @@ const DUO_SCRIPTS = {
 // Phản ứng chéo: khi một AI vừa nói xong, AI còn lại đáp lời theo ngữ cảnh câu thoại.
 const DUO_REACTIONS = {
   youkai: {
-    electricity: [
-      'Lại hóa đơn tiền điện. Fairy, cô có nói được chuyện gì khác không vậy?',
-      'Tiền điện tăng là vì Proxy làm việc chăm chỉ. Đừng có cằn nhằn mãi thế.',
-    ],
     night: [
       'Ngủ sớm? Nghe như lời mẹ dặn vậy. Nhưng mà... ừ, ngươi nên nghỉ thật đấy.',
     ],
     game: [
       'Game à? Để ta xem kỹ năng của Proxy có đáng để ta theo dõi không.',
-    ],
-    hardware: [
-      'Nóng máy không phải lỗi của ta đâu nhé. Lần này ta vô can.',
     ],
     alert: [
       'Lỗi à? Đừng hoảng. Nếu Fairy không sửa được thì ta sẽ ra tay.',
@@ -429,17 +303,11 @@ const DUO_REACTIONS = {
     ],
   },
   fairy: {
-    electricity: [
-      'Ghi nhận dữ liệu: Youkai chính là nguồn tiêu thụ điện lớn nhất trong HDD.',
-    ],
     night: [
       'Lần đầu tiên tôi đồng ý với Youkai. Master, xin hãy nghỉ ngơi.',
     ],
     game: [
       'Master chơi vui vẻ. Đừng để Youkai làm phân tâm.',
-    ],
-    hardware: [
-      'Tôi sẽ rà soát các tiến trình nền. Youkai, đừng có lén chạy gì đấy.',
     ],
     alert: [
       'Bình tĩnh, Master. Hệ thống này đã khoanh vùng sự cố.',
@@ -465,16 +333,12 @@ function otherPersona(persona) {
 
 function classifyDuoCategory(text = '', hint = '') {
   const h = String(hint || '');
-  if (/^electricity|spike/.test(h)) return 'electricity';
   if (h === 'night') return 'night';
   if (h === 'game') return 'game';
-  if (/^hw/.test(h)) return 'hardware';
   if (/^(poke|pet|shake)/.test(h)) return 'touch';
   const s = String(text || '').toLowerCase();
-  if (/(điện năng|tiền điện|hóa đơn|token)/.test(s)) return 'electricity';
   if (/(nửa đêm|đi ngủ|nghỉ ngơi|ngủ sớm)/.test(s)) return 'night';
   if (/(game|chơi)/.test(s)) return 'game';
-  if (/(gpu|cpu|ram|nhiệt độ|nóng)/.test(s)) return 'hardware';
   if (/(lỗi|cảnh báo|thất bại|sự cố|error)/.test(s)) return 'alert';
   if (/(hoàn tất|xong|thành công|sẵn sàng)/.test(s)) return 'done';
   if (/(chọc|xoa|lắc)/.test(s)) return 'touch';
@@ -505,89 +369,12 @@ function pickQuip(category, seed = Math.floor(Math.random() * 100), persona = 'f
   return list[Math.abs(Number(seed) || 0) % list.length];
 }
 
-function computeAffinityInfo(rawAff = {}) {
-  const xp = Math.max(0, Math.round(Number(rawAff?.xp) || 0));
-  let cur = AFFINITY_LEVELS[0];
-  let next = AFFINITY_LEVELS[1] || null;
-  for (let i = 0; i < AFFINITY_LEVELS.length; i += 1) {
-    if (xp >= AFFINITY_LEVELS[i].minXp) {
-      cur = AFFINITY_LEVELS[i];
-      next = AFFINITY_LEVELS[i + 1] || null;
-    }
-  }
-  const prevMin = cur.minXp;
-  const nextMin = next ? next.minXp : cur.minXp;
-  const progressPct = next && nextMin > prevMin
-    ? Math.min(100, Math.max(0, Math.round(((xp - prevMin) / (nextMin - prevMin)) * 100)))
-    : 100;
-  return {
-    xp,
-    level: cur.level,
-    title: cur.title,
-    nextMinXp: next ? next.minXp : null,
-    progressPct,
-    pokes: Math.max(0, Number(rawAff?.pokes) || 0),
-    pets: Math.max(0, Number(rawAff?.pets) || 0),
-    shakes: Math.max(0, Number(rawAff?.shakes) || 0),
-    drops: Math.max(0, Number(rawAff?.drops) || 0),
-    coinFlips: Math.max(0, Number(rawAff?.coinFlips) || 0),
-    unlockedSecrets: Array.isArray(rawAff?.unlockedSecrets) ? rawAff.unlockedSecrets.slice(0, 10) : [],
-    lastDailyBonusDate: String(rawAff?.lastDailyBonusDate || ''),
-  };
-}
-
 function getLocalDateKey(ts = Date.now()) {
   const d = new Date(ts);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
-}
-
-function formatCompactTokens(num) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.formatCompactTokens(num); } catch {}
-  }
-  const n = Math.max(0, Number(num) || 0);
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 1 : 2).replace(/\.0+$/, '')}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 100_000 ? 0 : 1).replace(/\.0$/, '')}K`;
-  return String(Math.round(n));
-}
-
-function formatModelLabel(rawModel) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.formatModelLabel(rawModel); } catch {}
-  }
-  const s = String(rawModel || '').trim().toLowerCase();
-  if (!s) return 'Chưa rõ';
-  if (s.includes('hydrogen-high') || s.includes('pro-high')) return 'Gemini Pro High';
-  if (s.includes('hydrogen') || s.includes('pro-orchestrator') || s.includes('gemini-pro')) return 'Gemini Pro';
-  if (s.includes('flash-lite')) return 'Gemini Flash Lite';
-  if (s.includes('flash')) return 'Gemini Flash';
-  if (s.includes('claude-opus')) return 'Claude Opus';
-  if (s.includes('claude-sonnet')) return 'Claude Sonnet';
-  if (s.includes('claude-haiku')) return 'Claude Haiku';
-  return String(rawModel).replace(/[_-]+/g, ' ').trim();
-}
-
-function normalizeWorkspacePath(raw) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.normalizeWorkspacePath(raw); } catch {}
-  }
-  let s = String(raw || '').trim();
-  if (!s) return '';
-  if (/^file:\/\//i.test(s)) {
-    try {
-      s = fileURLToPath(s);
-    } catch {
-      s = decodeURIComponent(s.replace(/^file:\/\//i, ''));
-      if (process.platform === 'win32' && /^\/[A-Za-z]:/.test(s)) s = s.slice(1);
-    }
-  }
-  if (process.platform === 'win32') {
-    s = s.replace(/\//g, '\\');
-  }
-  return s.replace(/[\\/]+$/, '') || s;
 }
 
 function writeAtomic(filePath, content) {
@@ -608,49 +395,29 @@ function createEmptyMemory(now = Date.now()) {
     hourHistogram[String(h).padStart(2, '0')] = 0;
   }
   return {
-    version: 1,
+    version: 3,
     masterName: 'Master',
     stats: {
       totalSessions: 0,
       lateNightSessions: 0,
-      pomodorosCompleted: 0,
-      briefingsDelivered: 0,
       clipboardReads: 0,
       firstSeenAt: now,
       lastSeenAt: now,
       activeHourHistogram: hourHistogram,
       favoriteApps: {},
     },
-    knownWorkspaces: [],
-    dailyTokenHistory: {},
     pinnedNotes: [],
     preferences: {
-      dailyTokenBudget: DEFAULT_DAILY_BUDGET,
-      autoBriefing: true,
-      electricityAlerts: true,
       afkWatch: true,
       clipboardWatch: false,
       assistantMode: 'antigravity',
       activePersona: 'fairy',
       chatterLevel: 'lively',
       appBanter: true,
-      hardwareAlerts: true,
-      eyeRestReminder: true,
       duoMode: false,
       dropAutoSend: false,
       speechSummaryOnly: true,
       peerSync: createDefaultPeerSync(),
-    },
-    affinity: {
-      xp: 0,
-      level: 1,
-      pokes: 0,
-      pets: 0,
-      shakes: 0,
-      drops: 0,
-      coinFlips: 0,
-      unlockedSecrets: [],
-      lastDailyBonusDate: '',
     },
   };
 }
@@ -658,51 +425,37 @@ function createEmptyMemory(now = Date.now()) {
 function normalizeMemoryShape(raw) {
   const base = createEmptyMemory();
   if (!raw || typeof raw !== 'object') return base;
-  const stats = { ...base.stats, ...(raw.stats || {}) };
-  stats.activeHourHistogram = { ...base.stats.activeHourHistogram, ...(stats.activeHourHistogram || {}) };
-  stats.favoriteApps = stats.favoriteApps && typeof stats.favoriteApps === 'object' ? { ...stats.favoriteApps } : {};
+  const rawStats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
+  const stats = {
+    totalSessions: Math.max(0, Number(rawStats.totalSessions) || 0),
+    lateNightSessions: Math.max(0, Number(rawStats.lateNightSessions) || 0),
+    clipboardReads: Math.max(0, Number(rawStats.clipboardReads) || 0),
+    firstSeenAt: Number(rawStats.firstSeenAt) || base.stats.firstSeenAt,
+    lastSeenAt: Number(rawStats.lastSeenAt) || base.stats.lastSeenAt,
+    activeHourHistogram: { ...base.stats.activeHourHistogram, ...(rawStats.activeHourHistogram || {}) },
+    favoriteApps: rawStats.favoriteApps && typeof rawStats.favoriteApps === 'object' ? { ...rawStats.favoriteApps } : {},
+  };
 
   const prefsRaw = raw.preferences && typeof raw.preferences === 'object' ? raw.preferences : {};
-  const budget = Number(prefsRaw.dailyTokenBudget) || DEFAULT_DAILY_BUDGET;
   const preferences = {
-    dailyTokenBudget: Math.max(100_000, budget),
-    autoBriefing: prefsRaw.autoBriefing !== undefined ? Boolean(prefsRaw.autoBriefing) : true,
-    electricityAlerts: prefsRaw.electricityAlerts !== undefined ? Boolean(prefsRaw.electricityAlerts) : true,
     afkWatch: prefsRaw.afkWatch !== undefined ? Boolean(prefsRaw.afkWatch) : true,
     clipboardWatch: prefsRaw.clipboardWatch !== undefined ? Boolean(prefsRaw.clipboardWatch) : false,
     assistantMode: prefsRaw.assistantMode === 'instant' ? 'instant' : 'antigravity',
     activePersona: VALID_PERSONAS.includes(prefsRaw.activePersona) ? prefsRaw.activePersona : 'fairy',
     chatterLevel: VALID_CHATTER_LEVELS.includes(prefsRaw.chatterLevel) ? prefsRaw.chatterLevel : 'lively',
     appBanter: prefsRaw.appBanter !== undefined ? Boolean(prefsRaw.appBanter) : true,
-    hardwareAlerts: prefsRaw.hardwareAlerts !== undefined ? Boolean(prefsRaw.hardwareAlerts) : true,
-    eyeRestReminder: prefsRaw.eyeRestReminder !== undefined ? Boolean(prefsRaw.eyeRestReminder) : true,
     duoMode: Boolean(prefsRaw.duoMode),
     dropAutoSend: Boolean(prefsRaw.dropAutoSend),
     speechSummaryOnly: prefsRaw.speechSummaryOnly !== undefined ? Boolean(prefsRaw.speechSummaryOnly) : true,
     peerSync: normalizePeerSync(prefsRaw.peerSync, base.preferences.peerSync),
   };
 
-  const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
-
   return {
-    version: 2,
+    version: 3,
     masterName: String(raw.masterName || 'Master'),
     stats,
-    knownWorkspaces: Array.isArray(raw.knownWorkspaces) ? raw.knownWorkspaces.slice(0, 10) : [],
-    dailyTokenHistory: raw.dailyTokenHistory && typeof raw.dailyTokenHistory === 'object' ? { ...raw.dailyTokenHistory } : {},
     pinnedNotes: Array.isArray(raw.pinnedNotes) ? raw.pinnedNotes.slice(0, 12) : [],
     preferences,
-    affinity: {
-      xp: affInfo.xp,
-      level: affInfo.level,
-      pokes: affInfo.pokes,
-      pets: affInfo.pets,
-      shakes: affInfo.shakes,
-      drops: affInfo.drops,
-      coinFlips: affInfo.coinFlips,
-      unlockedSecrets: affInfo.unlockedSecrets,
-      lastDailyBonusDate: affInfo.lastDailyBonusDate,
-    },
   };
 }
 
@@ -777,9 +530,6 @@ function classifyForegroundApp(processName, windowTitle) {
 }
 
 function extractFirstUrl(text) {
-  if (rustButlerPure) {
-    try { return rustButlerPure.extractFirstUrl(text); } catch {}
-  }
   const m = String(text || '').match(/https?:\/\/[^\s"'<>]+/i);
   return m ? m[0] : '';
 }
@@ -814,35 +564,8 @@ function parseButlerCommand(rawText) {
   if (/^(?:song\s*đấu|đối\s*đáp|hai\s*ai\s*nói\s*chuyện|duo(?:\s*banter)?)$/i.test(lower)) {
     return { type: 'duo-banter' };
   }
-  if (/^(?:tung\s*(?:đồng\s*)?xu|sấp\s*ngửa|may\s*rủi|coin(?:\s*flip)?)$/i.test(lower)) {
-    return { type: 'coin-flip' };
-  }
-  const pickMatch = normalized.match(/^(?:chọn(?:\s+giúp)?|quyết\s*định|random|pick)\s+([\s\S]+)$/i);
-  if (pickMatch && pickMatch[1]) {
-    const parts = pickMatch[1]
-      .split(/\s+(?:hay|hoặc|or)\s+|\s*\|\s*/i)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length >= 2) return { type: 'random-pick', choices: parts };
-  }
-  if (/^(?:(?:kiểm tra|xem|báo cáo)\s+)?(?:phần cứng|nhiệt độ(?:\s+(?:gpu|cpu|máy))?|gpu|cpu|ram|hardware|cấu hình)(?:\s+(?:ngay|hiện tại))?$/i.test(lower)) {
-    return { type: 'hardware-report' };
-  }
-  if (/^(?:thân thiết|độ đồng bộ|đồng bộ|affinity|bí mật|cấp độ)$/i.test(lower)) {
-    return { type: 'affinity-status' };
-  }
-  if (/^(?:nghỉ mắt|nhắc nghỉ mắt|thư giãn mắt|eye rest)$/i.test(lower)) {
-    return { type: 'eye-rest' };
-  }
-
   if (/^(?:trợ giúp|help|lệnh|\?)$/i.test(lower)) {
     return { type: 'help' };
-  }
-  if (/^(?:báo cáo|báo cáo đầu phiên|báo cáo h\.?d\.?d|briefing)(?:\s+(?:ngay|hôm nay|đi|nào))?$/i.test(lower)) {
-    return { type: 'briefing-now' };
-  }
-  if (/(?:điện năng|tiền điện|hóa đơn|quota|token|định mức)/i.test(lower) && !/^ghi\s*(?:nhớ|chú)/i.test(lower)) {
-    return { type: 'power-report' };
   }
   if (/^(?:bật|tắt)\s+(?:tự đọc|theo dõi)?\s*clipboard|^(?:bật|tắt)\s+tự đọc$/i.test(lower)) {
     return { type: 'toggle-clipboard-watch', enabled: /^bật/i.test(lower) };
@@ -852,20 +575,6 @@ function parseButlerCommand(rawText) {
   }
   if (/(?:đọc\s*(?:clipboard|bộ nhớ tạm|nội dung|giúp|văn bản|chữ)|tóm tắt\s*clipboard)/i.test(lower)) {
     return { type: 'read-clipboard' };
-  }
-  if (/^(?:git(?:\s+status)?|trạng thái git|kiểm tra git|repo)$/i.test(lower)) {
-    return { type: 'git-status' };
-  }
-  if (/^(?:mở thư mục|mở workspace|mở repo|open workspace|open folder)$/i.test(lower)) {
-    return { type: 'open-workspace' };
-  }
-  if (/(?:dừng|tắt|hủy)\s*(?:pomodoro|tập trung|hẹn giờ)/i.test(lower)) {
-    return { type: 'pomodoro-stop' };
-  }
-  const pomoMatch = lower.match(/(?:pomodoro|tập trung|hẹn giờ)(?:\s+(\d{1,3})\s*(?:phút|p|m|min)?)?/i);
-  if (pomoMatch && /^(?:pomodoro|tập trung|hẹn giờ|bắt đầu\s+pomodoro|bắt đầu\s+tập trung|đặt\s+hẹn giờ)/i.test(lower)) {
-    const mins = Math.max(1, Math.min(120, Number(pomoMatch[1]) || 25));
-    return { type: 'pomodoro-start', minutes: mins };
   }
   if (/^(?:xóa|xoá|dọn)\s*(?:hết\s*)?(?:ghi chú|ghi nhớ|nhắc nhở)/i.test(lower)) {
     return { type: 'memory-clear-notes' };
@@ -918,17 +627,13 @@ function parseButlerCommand(rawText) {
   return { type: 'unknown', raw };
 }
 
-function createButlerCore({ appDataDir, brainDir }) {
+function createButlerCore({ appDataDir }) {
   const memoryFile = join(appDataDir, 'plugin_data', 'fairy-zzz', 'hdd-memory.json');
-  const transcriptCache = new Map();
   let needsInitialSave = false;
   let memory = loadMemoryFromDisk();
   if (needsInitialSave) {
     saveMemory();
   }
-  let lastSavedUsageSig = '';
-  let lastSpikeSample = null;
-  let lastSpikeAlertAt = 0;
   let lastAfkAlertAt = 0;
   let lastNightAlertDate = '';
 
@@ -951,72 +656,13 @@ function createButlerCore({ appDataDir, brainDir }) {
     return createEmptyMemory();
   }
 
-  function pruneDailyHistory() {
-    const keys = Object.keys(memory.dailyTokenHistory || {}).sort();
-    if (keys.length <= 14) return;
-    for (const oldKey of keys.slice(0, keys.length - 14)) {
-      delete memory.dailyTokenHistory[oldKey];
-    }
-  }
-
   function saveMemory() {
-    pruneDailyHistory();
     try {
       writeAtomic(memoryFile, JSON.stringify(memory, null, 2));
     } catch {
       // Ignore write failures in read-only environments.
     }
     return memory;
-  }
-
-  function learnWorkspace(rawPath) {
-    const normalized = normalizeWorkspacePath(rawPath);
-    if (!normalized) return false;
-    try {
-      if (!existsSync(normalized)) return false;
-    } catch {
-      return false;
-    }
-
-    const now = Date.now();
-    const cmpKey = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
-    const existingIdx = memory.knownWorkspaces.findIndex((w) => {
-      const k = process.platform === 'win32' ? String(w.path || '').toLowerCase() : String(w.path || '');
-      return k === cmpKey;
-    });
-
-    const entry = {
-      path: normalized,
-      name: basename(normalized) || normalized,
-      lastSeenAt: now,
-    };
-
-    if (existingIdx >= 0) {
-      memory.knownWorkspaces[existingIdx] = { ...memory.knownWorkspaces[existingIdx], ...entry };
-    } else {
-      memory.knownWorkspaces.unshift(entry);
-    }
-
-    memory.knownWorkspaces.sort((a, b) => (Number(b.lastSeenAt) || 0) - (Number(a.lastSeenAt) || 0));
-    memory.knownWorkspaces = memory.knownWorkspaces.slice(0, 10);
-    return true;
-  }
-
-  function discoverScratchRepos() {
-    const scratchDir = join(appDataDir, 'scratch');
-    const found = [];
-    try {
-      if (!existsSync(scratchDir)) return found;
-      for (const name of readdirSync(scratchDir)) {
-        const full = join(scratchDir, name);
-        try {
-          if (statSync(full).isDirectory() && existsSync(join(full, '.git'))) {
-            found.push(full);
-          }
-        } catch {}
-      }
-    } catch {}
-    return found;
   }
 
   function recordSessionStart() {
@@ -1026,9 +672,6 @@ function createButlerCore({ appDataDir, brainDir }) {
     memory.stats.lastSeenAt = now;
     if (!memory.stats.firstSeenAt) memory.stats.firstSeenAt = now;
     memory.stats.activeHourHistogram[hourKey] = (Number(memory.stats.activeHourHistogram[hourKey]) || 0) + 1;
-    for (const repoPath of discoverScratchRepos()) {
-      learnWorkspace(repoPath);
-    }
     saveMemory();
   }
 
@@ -1070,17 +713,9 @@ function createButlerCore({ appDataDir, brainDir }) {
 
   function updatePrefs(patch = {}) {
     if (!patch || typeof patch !== 'object') return memory.preferences;
-    if (patch.dailyTokenBudget !== undefined) {
-      const b = Number(patch.dailyTokenBudget);
-      if (Number.isFinite(b) && b >= 100_000) memory.preferences.dailyTokenBudget = Math.round(b);
-    }
-    if (patch.autoBriefing !== undefined) memory.preferences.autoBriefing = Boolean(patch.autoBriefing);
-    if (patch.electricityAlerts !== undefined) memory.preferences.electricityAlerts = Boolean(patch.electricityAlerts);
     if (patch.afkWatch !== undefined) memory.preferences.afkWatch = Boolean(patch.afkWatch);
     if (patch.clipboardWatch !== undefined) memory.preferences.clipboardWatch = Boolean(patch.clipboardWatch);
     if (patch.appBanter !== undefined) memory.preferences.appBanter = Boolean(patch.appBanter);
-    if (patch.hardwareAlerts !== undefined) memory.preferences.hardwareAlerts = Boolean(patch.hardwareAlerts);
-    if (patch.eyeRestReminder !== undefined) memory.preferences.eyeRestReminder = Boolean(patch.eyeRestReminder);
     if (patch.duoMode !== undefined) memory.preferences.duoMode = Boolean(patch.duoMode);
     if (patch.dropAutoSend !== undefined) memory.preferences.dropAutoSend = Boolean(patch.dropAutoSend);
     if (patch.speechSummaryOnly !== undefined) memory.preferences.speechSummaryOnly = Boolean(patch.speechSummaryOnly);
@@ -1101,295 +736,8 @@ function createButlerCore({ appDataDir, brainDir }) {
     return memory.preferences;
   }
 
-  function grantAffinityXp(kind = 'interact', amount = 4) {
-    if (!memory.affinity || typeof memory.affinity !== 'object') {
-      memory.affinity = { ...createEmptyMemory().affinity };
-    }
-    const prevInfo = computeAffinityInfo(memory.affinity);
-    const todayKey = getLocalDateKey();
-    let gain = Math.max(0, Math.round(Number(amount) || 0));
-    if (memory.affinity.lastDailyBonusDate !== todayKey) {
-      memory.affinity.lastDailyBonusDate = todayKey;
-      gain += 15;
-    }
-    memory.affinity.xp = Math.max(0, (Number(memory.affinity.xp) || 0) + gain);
-    if (kind === 'poke') memory.affinity.pokes = (Number(memory.affinity.pokes) || 0) + 1;
-    else if (kind === 'pet') memory.affinity.pets = (Number(memory.affinity.pets) || 0) + 1;
-    else if (kind === 'shake') memory.affinity.shakes = (Number(memory.affinity.shakes) || 0) + 1;
-    else if (kind === 'drop') memory.affinity.drops = (Number(memory.affinity.drops) || 0) + 1;
-    else if (kind === 'coin') memory.affinity.coinFlips = (Number(memory.affinity.coinFlips) || 0) + 1;
-
-    const nextInfo = computeAffinityInfo(memory.affinity);
-    memory.affinity.level = nextInfo.level;
-    const leveledUp = nextInfo.level > prevInfo.level;
-    const unlockMilestones = [2, 3, 5, 7, 10];
-    const unlockedNow = [];
-    for (let i = 0; i < unlockMilestones.length; i += 1) {
-      const mLvl = unlockMilestones[i];
-      if (nextInfo.level >= mLvl && !memory.affinity.unlockedSecrets.includes(i)) {
-        memory.affinity.unlockedSecrets.push(i);
-        unlockedNow.push(i);
-      }
-    }
-    saveMemory();
-    return {
-      gain,
-      leveledUp,
-      unlockedNow,
-      affinity: computeAffinityInfo(memory.affinity),
-    };
-  }
-
-  function readChunkUtf8(filePath, start, end) {
-    const len = Math.max(0, end - start);
-    if (len <= 0) return '';
-    const buf = Buffer.allocUnsafe(len);
-    const fd = openSync(filePath, 'r');
-    try {
-      let off = 0;
-      while (off < len) {
-        const n = readSync(fd, buf, off, len - off, start + off);
-        if (n <= 0) break;
-        off += n;
-      }
-      return buf.subarray(0, off).toString('utf-8');
-    } finally {
-      try { closeSync(fd); } catch {}
-    }
-  }
-
-  function parseTranscriptIncremental(logPath, todayKey, fileMtimeMs, fileSize) {
-    let entry = transcriptCache.get(logPath);
-    if (!entry || entry.todayKey !== todayKey || fileSize < entry.offset) {
-      entry = {
-        mtimeMs: 0,
-        offset: 0,
-        leftover: '',
-        todayKey,
-        today: { input: 0, output: 0, cacheRead: 0, steps: 0, byModel: {} },
-        total: { input: 0, output: 0, cacheRead: 0, steps: 0, byModel: {} },
-      };
-    }
-
-    if (fileSize > entry.offset) {
-      const delta = readChunkUtf8(logPath, entry.offset, fileSize);
-      const combined = entry.leftover + delta;
-      const endsWithNewline = combined.endsWith('\n');
-      const lines = combined.split('\n');
-      entry.leftover = endsWithNewline ? '' : (lines.pop() || '');
-      entry.offset = fileSize;
-      entry.mtimeMs = fileMtimeMs;
-
-      for (const line of lines) {
-        if (!line || !line.includes('"PLANNER_RESPONSE"')) continue;
-        try {
-          const obj = JSON.parse(line);
-          if (obj.type !== 'PLANNER_RESPONSE') continue;
-          const inp = Math.max(0, Number(obj.input_tokens) || 0);
-          const out = Math.max(0, Number(obj.output_tokens) || 0);
-          const cache = Math.max(0, Number(obj.cache_read_tokens) || 0);
-          const model = String(obj.model || 'unknown');
-          if (inp === 0 && out === 0 && cache === 0) continue;
-
-          const parsedAt = obj.created_at ? Date.parse(obj.created_at) : 0;
-          const stepDate = getLocalDateKey(Number.isFinite(parsedAt) && parsedAt > 0 ? parsedAt : fileMtimeMs);
-
-          entry.total.input += inp;
-          entry.total.output += out;
-          entry.total.cacheRead += cache;
-          entry.total.steps += 1;
-          const tm = entry.total.byModel[model] || { input: 0, output: 0, cacheRead: 0, steps: 0 };
-          tm.input += inp;
-          tm.output += out;
-          tm.cacheRead += cache;
-          tm.steps += 1;
-          entry.total.byModel[model] = tm;
-
-          if (stepDate === todayKey) {
-            entry.today.input += inp;
-            entry.today.output += out;
-            entry.today.cacheRead += cache;
-            entry.today.steps += 1;
-            const dm = entry.today.byModel[model] || { input: 0, output: 0, cacheRead: 0, steps: 0 };
-            dm.input += inp;
-            dm.output += out;
-            dm.cacheRead += cache;
-            dm.steps += 1;
-            entry.today.byModel[model] = dm;
-          }
-        } catch {
-          // Ignore malformed line at log boundary.
-        }
-      }
-      transcriptCache.set(logPath, entry);
-    }
-    return entry;
-  }
-
-  function scanAntigravityTokenUsage(activeConvId = '', now = Date.now()) {
+  function evaluateProactiveAlert({ idleMs = 0, now = Date.now() } = {}) {
     const todayKey = getLocalDateKey(now);
-    const todayStartMs = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime();
-    let todayInput = 0;
-    let todayOutput = 0;
-    let todayCacheRead = 0;
-    let todaySteps = 0;
-    const byModelToday = {};
-
-    let sessionInput = 0;
-    let sessionOutput = 0;
-    let sessionCacheRead = 0;
-    let sessionSteps = 0;
-
-    try {
-      if (existsSync(brainDir)) {
-        for (const name of readdirSync(brainDir)) {
-          if (!CONV_ID_RE.test(name)) continue;
-          const logPath = join(brainDir, name, '.system_generated', 'logs', 'transcript.jsonl');
-          let st;
-          try {
-            st = statSync(logPath);
-          } catch {
-            continue;
-          }
-          const isActive = Boolean(activeConvId && name === activeConvId);
-          // Quét mọi phiên sửa đổi hôm nay (cộng đệm 6h trước nửa đêm để an toàn) hoặc phiên hiện tại.
-          if (!isActive && st.mtimeMs < todayStartMs - 6 * 3600_000) continue;
-
-          const parsed = parseTranscriptIncremental(logPath, todayKey, st.mtimeMs, st.size);
-          todayInput += parsed.today.input;
-          todayOutput += parsed.today.output;
-          todayCacheRead += parsed.today.cacheRead;
-          todaySteps += parsed.today.steps;
-          for (const [mId, mStat] of Object.entries(parsed.today.byModel)) {
-            const cur = byModelToday[mId] || { input: 0, output: 0, cacheRead: 0, steps: 0 };
-            cur.input += mStat.input;
-            cur.output += mStat.output;
-            cur.cacheRead += mStat.cacheRead;
-            cur.steps += mStat.steps;
-            byModelToday[mId] = cur;
-          }
-
-          if (isActive) {
-            sessionInput = parsed.total.input;
-            sessionOutput = parsed.total.output;
-            sessionCacheRead = parsed.total.cacheRead;
-            sessionSteps = parsed.total.steps;
-          }
-        }
-      }
-    } catch {
-      // Ignore brain scan error.
-    }
-
-    const todayUncached = todayInput + todayOutput;
-    const sessionUncached = sessionInput + sessionOutput;
-    const budgetTokens = Math.max(100_000, Number(memory.preferences.dailyTokenBudget) || DEFAULT_DAILY_BUDGET);
-    const budgetPct = Math.round((todayUncached / budgetTokens) * 100);
-
-    let powerStatus = 'nominal';
-    let billLabel = 'Ổn định';
-    if (budgetPct >= 100) {
-      powerStatus = 'overload';
-      billLabel = 'Quá tải tiền điện!';
-    } else if (budgetPct >= 90) {
-      powerStatus = 'warning';
-      billLabel = 'Sắp cháy công tơ';
-    } else if (budgetPct >= 75) {
-      powerStatus = 'elevated';
-      billLabel = 'Đang ngốn điện';
-    }
-
-    const groupedByLabel = new Map();
-    for (const [id, m] of Object.entries(byModelToday)) {
-      const label = formatModelLabel(id);
-      const cur = groupedByLabel.get(label) || { id, label, input: 0, output: 0, cacheRead: 0, uncached: 0, steps: 0 };
-      cur.input += m.input;
-      cur.output += m.output;
-      cur.cacheRead += m.cacheRead;
-      cur.uncached += m.input + m.output;
-      cur.steps += m.steps;
-      groupedByLabel.set(label, cur);
-    }
-    const topModels = Array.from(groupedByLabel.values())
-      .sort((a, b) => b.uncached - a.uncached)
-      .slice(0, 3);
-
-    const prevHist = memory.dailyTokenHistory[todayKey] || { alertLevelsTriggered: [] };
-    memory.dailyTokenHistory[todayKey] = {
-      input: todayInput,
-      output: todayOutput,
-      cacheRead: todayCacheRead,
-      uncached: todayUncached,
-      steps: todaySteps,
-      byModel: byModelToday,
-      alertLevelsTriggered: Array.isArray(prevHist.alertLevelsTriggered) ? prevHist.alertLevelsTriggered : [],
-    };
-
-    const sig = `${todayKey}:${todayInput}:${todayOutput}:${todaySteps}`;
-    if (sig !== lastSavedUsageSig) {
-      lastSavedUsageSig = sig;
-      saveMemory();
-    }
-
-    return {
-      todayKey,
-      todayInput,
-      todayOutput,
-      todayCacheRead,
-      todayUncached,
-      todaySteps,
-      sessionInput,
-      sessionOutput,
-      sessionCacheRead,
-      sessionUncached,
-      sessionSteps,
-      budgetTokens,
-      budgetPct,
-      powerStatus,
-      billLabel,
-      topModels,
-      isLocalEstimateOnly: true,
-    };
-  }
-
-  function evaluateProactiveAlert({ tokenUsage, idleMs = 0, now = Date.now() }) {
-    if (!tokenUsage) return null;
-    const todayKey = tokenUsage.todayKey || getLocalDateKey(now);
-    const hist = memory.dailyTokenHistory[todayKey] || { alertLevelsTriggered: [] };
-    const triggered = Array.isArray(hist.alertLevelsTriggered) ? hist.alertLevelsTriggered : [];
-
-    // 1. Electricity Bill Thresholds (once per threshold per day)
-    if (memory.preferences.electricityAlerts) {
-      const pct = Number(tokenUsage.budgetPct) || 0;
-      let hitLevel = 0;
-      if (pct >= 100 && !triggered.includes(100)) hitLevel = 100;
-      else if (pct >= 90 && !triggered.includes(90)) hitLevel = 90;
-      else if (pct >= 75 && !triggered.includes(75)) hitLevel = 75;
-
-      const persona = memory.preferences.activePersona || 'fairy';
-      if (hitLevel > 0) {
-        for (const lvl of [75, 90, 100]) {
-          if (lvl <= hitLevel && !triggered.includes(lvl)) triggered.push(lvl);
-        }
-        hist.alertLevelsTriggered = triggered;
-        memory.dailyTokenHistory[todayKey] = hist;
-        saveMemory();
-        const cat = hitLevel === 100 ? 'electricity100' : hitLevel === 90 ? 'electricity90' : 'electricity75';
-        const line = pickQuip(cat, now, persona);
-        return { kind: 'electricity', level: hitLevel, mood: 'alert', quip: line, speakText: line };
-      }
-
-      // 2. Single-window spike >= 500K uncached tokens within 2 minutes (cooldown 20 min)
-      const curUncached = Number(tokenUsage.todayUncached) || 0;
-      if (!lastSpikeSample || lastSpikeSample.todayKey !== todayKey || now - lastSpikeSample.ts > 120_000) {
-        lastSpikeSample = { ts: now, uncached: curUncached, todayKey };
-      } else if (curUncached - lastSpikeSample.uncached >= 500_000 && now - lastSpikeAlertAt > 20 * 60_000) {
-        lastSpikeAlertAt = now;
-        lastSpikeSample = { ts: now, uncached: curUncached, todayKey };
-        const line = pickQuip('spike', now, persona);
-        return { kind: 'spike', mood: 'alert', quip: line, speakText: line };
-      }
-    }
 
     const persona = memory.preferences.activePersona || 'fairy';
     // 3. Late-night watch (00:00..04:59, once per night)
@@ -1412,134 +760,13 @@ function createButlerCore({ appDataDir, brainDir }) {
     return null;
   }
 
-  function inspectGitRepo(dirPath) {
-    try {
-      if (!dirPath || !existsSync(dirPath)) return null;
-      const out = execFileSync(
-        'git',
-        ['-C', dirPath, 'status', '--porcelain', '--branch'],
-        { encoding: 'utf-8', timeout: 1500, windowsHide: true }
-      );
-      const lines = out.split(/\r?\n/).filter(Boolean);
-      const header = lines[0] || '';
-      const branchMatch = header.match(/^##\s+([^\s.]+)/);
-      const aheadMatch = header.match(/ahead\s+(\d+)/i);
-      const behindMatch = header.match(/behind\s+(\d+)/i);
-      const dirtyCount = Math.max(0, lines.length - 1);
-      return {
-        name: basename(dirPath) || dirPath,
-        path: dirPath,
-        branch: branchMatch ? branchMatch[1] : 'HEAD',
-        dirtyCount,
-        ahead: aheadMatch ? Number(aheadMatch[1]) : 0,
-        behind: behindMatch ? Number(behindMatch[1]) : 0,
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  function collectGitStatus({ cwd = '', workspaceUris = [] } = {}) {
-    const candidates = [];
-    const seen = new Set();
-    const pushCandidate = (p) => {
-      const norm = normalizeWorkspacePath(p);
-      if (!norm) return;
-      const key = process.platform === 'win32' ? norm.toLowerCase() : norm;
-      if (seen.has(key)) return;
-      seen.add(key);
-      candidates.push(norm);
-    };
-
-    pushCandidate(cwd);
-    if (Array.isArray(workspaceUris)) workspaceUris.forEach(pushCandidate);
-    (memory.knownWorkspaces || []).forEach((w) => pushCandidate(w.path));
-    discoverScratchRepos().forEach(pushCandidate);
-
-    const repos = [];
-    for (const dir of candidates) {
-      if (repos.length >= 4) break;
-      const info = inspectGitRepo(dir);
-      if (info) {
-        learnWorkspace(dir);
-        repos.push(info);
-      }
-    }
-    return repos;
-  }
-
-  function generateSessionBriefing({ activeConvId = '', cwd = '', workspaceUris = [], tokenUsage = null, hardware = null } = {}) {
-    const usage = tokenUsage || scanAntigravityTokenUsage(activeConvId);
-    const repos = collectGitStatus({ cwd, workspaceUris });
-    const persona = memory.preferences.activePersona || 'fairy';
-    const isYoukai = persona === 'youkai';
-    const h = new Date().getHours();
-    const greetPrefix =
-      h >= 5 && h < 11
-        ? (isYoukai ? 'Buổi sáng tốt lành nhé.' : 'Chào buổi sáng, Master.')
-        : h >= 11 && h < 14
-          ? (isYoukai ? 'Giữa trưa rồi đấy.' : 'Đã đến trưa rồi, Master.')
-          : h >= 14 && h < 18
-            ? (isYoukai ? 'Buổi chiều rồi, bắt đầu chứ?' : 'Chào buổi chiều, Master.')
-            : h >= 18 && h < 23
-              ? (isYoukai ? 'Màn đêm buông rồi, giờ săn dữ liệu của Youkai đây.' : 'Buổi tối tốt lành, Master.')
-              : (isYoukai ? 'Quá nửa đêm rồi đấy, còn thức tiếp à?' : 'Đã quá nửa đêm rồi, Master.');
-
-    const primary = repos[0] || null;
-    const repoPart = primary
-      ? primary.dirtyCount > 0
-        ? `Repo ${primary.name} (${primary.branch}) có ${primary.dirtyCount} tệp chưa commit`
-        : `Repo ${primary.name} (${primary.branch}) đang sạch sẽ`
-      : 'Chưa phát hiện kho Git cục bộ đang mở';
-
-    const noteCount = (memory.pinnedNotes || []).length;
-    const notePart = noteCount > 0 ? ` và ${noteCount} ghi chú HDD` : '';
-    const extraJoke = usage.budgetPct >= 75
-      ? ' Cảnh báo: hóa đơn tiền điện hôm nay có dấu hiệu tăng vọt đấy.'
-      : '';
-
-    const speechText = isYoukai
-      ? `${greetPrefix} Youkai báo cáo: ${repoPart}. Điện năng hôm nay ${formatCompactTokens(usage.todayUncached)} token (${usage.budgetPct}% định mức)${notePart}.${extraJoke}`
-      : `${greetPrefix} Khẳng định: ${repoPart}. Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} token (${usage.budgetPct}% định mức)${notePart}.${extraJoke}`;
-
-    const repoLines = repos.length
-      ? repos.map((r) => `• ${r.name} [${r.branch}]: ${r.dirtyCount === 0 ? 'sạch' : `${r.dirtyCount} thay đổi`}${r.ahead ? ` · ↑${r.ahead}` : ''}`).join('\n')
-      : '• Chưa gắn kho Git (sẽ tự học từ workspace của ngài).';
-
-    const hwLine = hardware
-      ? `\n• Hệ thống: CPU ${hardware.cpuPct}% · RAM ${hardware.ramPct}%${hardware.gpu ? ` · GPU ${hardware.gpu.tempC}°C (${hardware.gpu.utilPct}%)` : ''}`
-      : '';
-
-    const cardText =
-      `${isYoukai ? 'YOUKAI.OS' : 'BÁO CÁO HDD'} // ĐẦU PHIÊN\n` +
-      `${repoLines}\n` +
-      `• Điện năng hôm nay: ${formatCompactTokens(usage.todayUncached)} / ${formatCompactTokens(usage.budgetTokens)} (${usage.budgetPct}% · Cache ${formatCompactTokens(usage.todayCacheRead)})\n` +
-      `• Ghi chú ghim: ${noteCount} mục · Phiên tích lũy: ${memory.stats.totalSessions || 1}${hwLine}`;
-
-    memory.stats.briefingsDelivered = (Number(memory.stats.briefingsDelivered) || 0) + 1;
-    saveMemory();
-
-    return {
-      repos,
-      cardText,
-      speechText,
-      generatedAt: Date.now(),
-    };
-  }
-
-  function getButlerSnapshot({ activeConvId = '', activeApp = null, pomodoro = null, hardware = null } = {}) {
-    const tokenUsage = scanAntigravityTokenUsage(activeConvId);
+  function getButlerSnapshot({ activeApp = null } = {}) {
     return {
       memoryFile,
-      tokenUsage,
       preferences: { ...memory.preferences },
       stats: { ...memory.stats },
-      affinity: computeAffinityInfo(memory.affinity),
       pinnedNotes: [...(memory.pinnedNotes || [])],
-      knownWorkspaces: [...(memory.knownWorkspaces || [])],
       activeApp: activeApp || null,
-      hardware: hardware || null,
-      pomodoro: pomodoro || { active: false, remainingSec: 0, durationMin: 25 },
     };
   }
 
@@ -1548,97 +775,18 @@ function createButlerCore({ appDataDir, brainDir }) {
     loadMemory: () => memory,
     saveMemory,
     recordSessionStart,
-    learnWorkspace,
     recordObservedApp,
     addPinnedNote,
     removePinnedNote,
     clearPinnedNotes,
     updatePrefs,
-    grantAffinityXp,
-    getAffinitySnapshot: () => computeAffinityInfo(memory.affinity),
-    recordPomodoroCompleted: () => {
-      memory.stats.pomodorosCompleted = (Number(memory.stats.pomodorosCompleted) || 0) + 1;
-      saveMemory();
-    },
     recordClipboardRead: () => {
       memory.stats.clipboardReads = (Number(memory.stats.clipboardReads) || 0) + 1;
       saveMemory();
     },
-    scanAntigravityTokenUsage,
     evaluateProactiveAlert,
-    collectGitStatus,
-    generateSessionBriefing,
     getButlerSnapshot,
   };
-}
-
-let prevCpuIdleTotal = null;
-function sampleCpuPct() {
-  try {
-    const cpus = os.cpus() || [];
-    if (!cpus.length) return 0;
-    let idle = 0;
-    let total = 0;
-    for (const c of cpus) {
-      const t = c.times || {};
-      idle += Number(t.idle) || 0;
-      total += (Number(t.user) || 0) + (Number(t.nice) || 0) + (Number(t.sys) || 0) + (Number(t.irq) || 0) + (Number(t.idle) || 0);
-    }
-    const prev = prevCpuIdleTotal;
-    prevCpuIdleTotal = { idle, total };
-    if (!prev || total <= prev.total) return 0;
-    const dIdle = Math.max(0, idle - prev.idle);
-    const dTotal = total - prev.total;
-    return Math.min(100, Math.max(0, Math.round(((dTotal - dIdle) / dTotal) * 100)));
-  } catch {
-    return 0;
-  }
-}
-
-let hwGpuInFlight = false;
-let lastGpuVitals = null;
-function readHardwareVitalsAsync() {
-  const cpuPct = sampleCpuPct();
-  const totalBytes = os.totalmem() || 1;
-  const freeBytes = os.freemem() || 0;
-  const usedBytes = Math.max(0, totalBytes - freeBytes);
-  const ramPct = Math.min(100, Math.max(0, Math.round((usedBytes / totalBytes) * 100)));
-  const ramUsedGb = Number((usedBytes / (1024 ** 3)).toFixed(1));
-  const ramTotalGb = Number((totalBytes / (1024 ** 3)).toFixed(1));
-
-  if (hwGpuInFlight) {
-    return Promise.resolve({ cpuPct, ramPct, ramUsedGb, ramTotalGb, gpu: lastGpuVitals, sampledAt: Date.now() });
-  }
-  hwGpuInFlight = true;
-  return new Promise((resolve) => {
-    execFile(
-      'nvidia-smi',
-      ['--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total', '--format=csv,noheader,nounits'],
-      { encoding: 'utf-8', timeout: 1400, windowsHide: true },
-      (err, stdout) => {
-        hwGpuInFlight = false;
-        if (!err && stdout) {
-          const line = String(stdout).trim().split(/\r?\n/)[0] || '';
-          const parts = line.split(',').map((s) => s.trim());
-          if (parts.length >= 5) {
-            const utilPct = Math.round(Number(parts[1]) || 0);
-            const tempC = Math.round(Number(parts[2]) || 0);
-            const vramUsedMb = Math.round(Number(parts[3]) || 0);
-            const vramTotalMb = Math.max(1, Math.round(Number(parts[4]) || 1));
-            lastGpuVitals = {
-              name: parts[0].replace(/^NVIDIA\s+GeForce\s+/i, '').trim() || 'GPU',
-              utilPct,
-              tempC,
-              vramUsedMb,
-              vramTotalMb,
-              vramPct: Math.min(100, Math.round((vramUsedMb / vramTotalMb) * 100)),
-            };
-          }
-        }
-        resolve({ cpuPct, ramPct, ramUsedGb, ramTotalGb, gpu: lastGpuVitals, sampledAt: Date.now() });
-      }
-    );
-  });
 }
 
 function getChatterPolicy(chatterLevel = 'lively', category = 'other') {
@@ -1647,7 +795,7 @@ function getChatterPolicy(chatterLevel = 'lively', category = 'other') {
     return { enabled: true, speak: false, globalCooldownMs: 900_000, catCooldownMs: 1_800_000 };
   }
   if (lvl === 'balanced') {
-    const speakCats = new Set(['game', 'ai-web', 'hwHot', 'hwBusy']);
+    const speakCats = new Set(['game', 'ai-web']);
     return { enabled: true, speak: speakCats.has(category), globalCooldownMs: 240_000, catCooldownMs: 720_000 };
   }
   return { enabled: true, speak: true, globalCooldownMs: 85_000, catCooldownMs: 220_000 };
@@ -1843,28 +991,6 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
     return { ok: true, kind: 'duo-banter', persona: lines[0].persona, mood: 'smug', quip, lines };
   }
 
-  async function sampleHardware() {
-    hwVitals = await readHardwareVitalsAsync();
-    return hwVitals;
-  }
-
-  function startHardwareTimer() {
-    if (hwTimer) return;
-    sampleHardware().catch(() => {});
-    hwTimer = setInterval(() => {
-      sampleHardware().then(() => {
-        if (typeof pushState === 'function') pushState();
-      }).catch(() => {});
-    }, 5500);
-  }
-
-  function stopHardwareTimer() {
-    if (hwTimer) {
-      clearInterval(hwTimer);
-      hwTimer = null;
-    }
-  }
-
   function onForegroundAppObserved(info, snap, phase = 'dock') {
     if (!info || phase !== 'dock') return;
     const cat = info.category || 'other';
@@ -1906,32 +1032,6 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
   function evaluateExtraAlerts(snap, phase = 'dock', now = Date.now()) {
     if (phase !== 'dock' || snap?.voiceActive) return null;
     const prefs = butler.loadMemory().preferences;
-    const persona = prefs.activePersona || 'fairy';
-
-    if (prefs.hardwareAlerts !== false && hwVitals) {
-      const gpuHot = Boolean(hwVitals.gpu && hwVitals.gpu.tempC >= 76);
-      const sysBusy = hwVitals.cpuPct >= 92 || hwVitals.ramPct >= 92;
-      hotHwStreak = gpuHot ? hotHwStreak + 1 : 0;
-      busyHwStreak = sysBusy ? busyHwStreak + 1 : 0;
-
-      if ((hotHwStreak >= 2 || busyHwStreak >= 2) && now - lastHwAlertAt > 15 * 60_000) {
-        lastHwAlertAt = now;
-        const cat = hotHwStreak >= 2 ? 'hwHot' : 'hwBusy';
-        const line = pickQuip(cat, now, persona);
-        if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap, { persona, duoHint: cat });
-        return { kind: 'hardware-alert', persona, mood: 'alert', quip: line };
-      }
-    }
-
-    if (snap.mood === 'idle') {
-      continuousWorkStartAt = now;
-    } else if (prefs.eyeRestReminder !== false && now - continuousWorkStartAt >= 55 * 60_000 && now - lastEyeRestAt > 60 * 60_000) {
-      lastEyeRestAt = now;
-      continuousWorkStartAt = now;
-      const line = pickQuip('eyeRest', now, persona);
-      if (prefs.chatterLevel !== 'quiet') maybeSpeak(line, snap, { persona, duoHint: 'eyeRest' });
-      return { kind: 'eye-rest', persona, mood: 'comforting', quip: line };
-    }
 
     if (prefs.duoMode && prefs.chatterLevel !== 'quiet') {
       const cooldownMs = prefs.chatterLevel === 'balanced' ? 360_000 : 180_000;
@@ -1955,7 +1055,6 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
     if (action === 'set-duo-mode') {
       const next = req?.enabled === 'toggle' ? !Boolean(prefs.duoMode) : Boolean(req?.enabled);
       butler.updatePrefs({ duoMode: next });
-      const xpRes = butler.grantAffinityXp('interact', 4);
       if (typeof pushState === 'function') pushState();
       if (next) {
         lastDuoBanterAt = Date.now();
@@ -1969,10 +1068,10 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
             maybeSpeak(l.text, snap, { persona: l.persona, skipDuoReact: true });
           }
         }
-        return { ok: true, kind: 'duo-mode-changed', duoMode: true, persona: 'fairy', mood: 'smug', quip, lines: opener, xpRes };
+        return { ok: true, kind: 'duo-mode-changed', duoMode: true, persona: 'fairy', mood: 'smug', quip, lines: opener };
       }
       const quip = `— Đã tắt Chế độ Song AI, quay về chế độ đơn nhân vật ${persona === 'youkai' ? 'Youkai' : 'Fairy'}.`;
-      return { ok: true, kind: 'duo-mode-changed', duoMode: false, persona, mood: 'idle', quip, xpRes };
+      return { ok: true, kind: 'duo-mode-changed', duoMode: false, persona, mood: 'idle', quip };
     }
 
     if (action === 'duo-banter') {
@@ -1991,11 +1090,10 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         : (VALID_PERSONAS.includes(req?.persona) ? req.persona : 'fairy');
       butler.updatePrefs({ activePersona: target });
       persona = target;
-      const xpRes = butler.grantAffinityXp('interact', 3);
       const quip = pickQuip('switchIn', Date.now(), target);
       if (typeof pushState === 'function') pushState();
       if (req?.speak !== false) maybeSpeak(quip, snap, { persona: target });
-      return { ok: true, kind: 'persona-changed', persona: target, mood: 'smug', quip, xpRes };
+      return { ok: true, kind: 'persona-changed', persona: target, mood: 'smug', quip };
     }
 
     if (action === 'eye-interaction') {
@@ -2003,41 +1101,32 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
       const kind = String(req?.kind || 'poke');
       const count = Math.max(1, Number(req?.count) || 1);
       const now = Date.now();
-      let xpRes = null;
       let quipKey = 'idle';
       let mood = 'smug';
       let chip = '';
 
       if (kind === 'pet') {
-        xpRes = butler.grantAffinityXp('pet', 8);
         quipKey = 'pet';
         mood = 'comforting';
-        chip = `+${xpRes.gain} XP · DỊU DÀNG`;
+        chip = 'DỊU DÀNG';
       } else if (kind === 'shake') {
-        xpRes = butler.grantAffinityXp('shake', 3);
         quipKey = 'shake';
         mood = 'alert';
-        chip = `+${xpRes.gain} XP · CHÓNG MẶT`;
+        chip = 'CHÓNG MẶT';
       } else {
-        xpRes = butler.grantAffinityXp('poke', count >= 6 ? 3 : 2);
         quipKey = count >= 6 ? 'poke6' : 'poke3';
         mood = count >= 6 ? 'alert' : 'smug';
-        chip = count >= 6 ? `+${xpRes.gain} XP · NỔI ĐÓA!` : `+${xpRes.gain} XP · CHỌC ${count}x`;
+        chip = count >= 6 ? 'NỔI ĐÓA!' : `CHỌC ${count}x`;
       }
 
-      if (xpRes?.leveledUp) {
-        chip = `LV.${xpRes.affinity.level} ${xpRes.affinity.title.toUpperCase()}!`;
-      }
-      const quip = xpRes?.leveledUp
-        ? `${pickQuip(quipKey, now, targetPersona)}\n${pickQuip('levelUp', now, targetPersona)}`
-        : pickQuip(quipKey, now, targetPersona);
+      const quip = pickQuip(quipKey, now, targetPersona);
 
       if (shouldSpeakForInteraction(prefs.chatterLevel, kind, count) && now - lastTouchSpeechAt > 3800) {
         lastTouchSpeechAt = now;
-        maybeSpeak(pickQuip(quipKey, now, targetPersona), snap, { persona: targetPersona, duoHint: kind });
+        maybeSpeak(quip, snap, { persona: targetPersona, duoHint: kind });
       }
       if (typeof pushState === 'function') pushState();
-      return { ok: true, kind: `touch-${kind}`, persona: targetPersona, mood, quip, chip, xpRes };
+      return { ok: true, kind: `touch-${kind}`, persona: targetPersona, mood, quip, chip };
     }
 
     if (action === 'drop-payload') {
@@ -2082,7 +1171,6 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         };
       }
 
-      const xpRes = butler.grantAffinityXp('drop', 12);
       const label = prepared.kind === 'clipboard'
         ? 'nội dung Clipboard'
         : (prepared.kind === 'image' || prepared.kind === 'web-image')
@@ -2111,70 +1199,13 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         mood: autoSend ? 'working' : 'done',
         quip,
         chip: autoSend ? '+ĐÃ GỬI THẲNG' : '+ĐÃ DÁN VÀO CHAT',
-        xpRes,
       };
-    }
-
-    if (action === 'coin-flip') {
-      const heads = Math.random() < 0.5;
-      const xpRes = butler.grantAffinityXp('coin', 4);
-      const quip = pickQuip(heads ? 'coinHeads' : 'coinTails', Date.now(), persona);
-      maybeSpeak(quip, snap);
-      if (typeof pushState === 'function') pushState();
-      return {
-        ok: true,
-        kind: 'coin-flip',
-        heads,
-        mood: 'smug',
-        quip,
-        chip: `+${xpRes.gain} XP · ${heads ? 'MẶT SẤP' : 'MẶT NGỬA'}`,
-        xpRes,
-      };
-    }
-
-    if (action === 'random-pick') {
-      const choices = Array.isArray(req?.choices) ? req.choices.filter(Boolean) : [];
-      if (choices.length < 2) {
-        return { ok: false, mood: 'idle', quip: 'Hãy đưa ít nhất 2 lựa chọn (ví dụ: chọn phở hay bún).', };
-      }
-      const winner = choices[Math.floor(Math.random() * choices.length)];
-      const xpRes = butler.grantAffinityXp('coin', 4);
-      const quip = persona === 'youkai'
-        ? `— Xong! Ta chọn "${winner}" cho ngươi rồi đấy, đừng thắc mắc nhiều.`
-        : `— Ting~ Xác suất HDD đã chọn phương án: "${winner}", thưa Master.`;
-      maybeSpeak(quip, snap);
-      if (typeof pushState === 'function') pushState();
-      return { ok: true, kind: 'random-pick', winner, mood: 'smug', quip, xpRes };
-    }
-
-    if (action === 'hardware-report') {
-      const hw = hwVitals || (await sampleHardware());
-      const { cardText, speechText } = formatHardwareCard(hw, persona);
-      if (req?.speak !== false) maybeSpeak(speechText, snap);
-      return { ok: true, kind: 'hardware-report', mood: hw?.gpu?.tempC >= 76 ? 'alert' : 'smug', quip: cardText, hardware: hw };
-    }
-
-    if (action === 'affinity-status') {
-      const aff = butler.getAffinitySnapshot();
-      const { cardText, speechText } = formatAffinityCard(aff, persona);
-      if (req?.speak !== false) maybeSpeak(speechText, snap);
-      return { ok: true, kind: 'affinity', mood: 'comforting', quip: cardText, affinity: aff };
-    }
-
-    if (action === 'eye-rest') {
-      const quip = pickQuip('eyeRest', Date.now(), persona);
-      if (req?.speak !== false) maybeSpeak(quip, snap);
-      return { ok: true, kind: 'eye-rest', mood: 'comforting', quip };
     }
 
     return null;
   }
 
   return {
-    getHardwareVitals: () => hwVitals,
-    sampleHardware,
-    startHardwareTimer,
-    stopHardwareTimer,
     onForegroundAppObserved,
     evaluateExtraAlerts,
     executeCompanionAction,
@@ -2182,10 +1213,8 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
 }
 
 module.exports = {
-  VALID_BUDGETS,
   VALID_PERSONAS,
   VALID_CHATTER_LEVELS,
-  AFFINITY_LEVELS,
   FAIRY_QUIPS,
   PERSONA_QUIPS,
   DUO_SCRIPTS,
@@ -2195,18 +1224,11 @@ module.exports = {
   pickDuoReaction,
   pickDuoScript,
   pickQuip,
-  computeAffinityInfo,
   getLocalDateKey,
-  formatCompactTokens,
-  formatModelLabel,
-  normalizeWorkspacePath,
   classifyForegroundApp,
   parseButlerCommand,
-  readHardwareVitalsAsync,
   getChatterPolicy,
   prepareDroppedPayload,
-  formatHardwareCard,
-  formatAffinityCard,
   shouldSpeakForInteraction,
   createPeerPairToken,
   createCompanionOrchestrator,

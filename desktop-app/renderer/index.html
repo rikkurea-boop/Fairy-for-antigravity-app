@@ -158,10 +158,6 @@
           <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
         </div>
       </div>
-      <div id="b-context-row" class="fz3-context-pill hidden">
-        <span id="b-context-key">Pomodoro</span>
-        <span id="b-context-val">25:00</span>
-      </div>
       <div id="b-quip" class="fz3-bubble-sub"></div>
       <div id="b-notes-box" class="fz3-notes-box fz3-bubble-detail hidden"></div>
       <div id="b-vault-box" class="fz3-vault-box hidden">
@@ -302,26 +298,15 @@
           </div>
         </div>
 
-        <!-- Tab 2: Nâng cao (Cảnh báo, Token, Thao tác & Thử biểu cảm) -->
+        <!-- Tab 2: Nâng cao (Tự động, Thao tác & Thử biểu cảm) -->
         <div id="set-pane-advanced" class="fz3-set-pane hidden">
-          <div class="fz3-set-section-title">Tự động &amp; Cảnh báo</div>
-          <div class="fz3-set-grid2">
-            <div class="fz3-set-tile">
-              <span class="fz3-set-label">Bình luận App</span>
-              <button id="sw-app-banter" type="button" class="fz3-set-switch" data-on="1"></button>
+          <div class="fz3-set-section-title">Tự động &amp; Âm thanh</div>
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Bình luận ứng dụng đang mở</div>
+              <div class="fz3-set-desc">Tự nhận xét nhanh khi chuyển sang game, IDE hoặc tài liệu</div>
             </div>
-            <div class="fz3-set-tile">
-              <span class="fz3-set-label">GPU &amp; Nghỉ mắt</span>
-              <button id="sw-hw-alert" type="button" class="fz3-set-switch" data-on="1"></button>
-            </div>
-            <div class="fz3-set-tile">
-              <span class="fz3-set-label">Báo cáo phiên</span>
-              <button id="sw-briefing" type="button" class="fz3-set-switch" data-on="1"></button>
-            </div>
-            <div class="fz3-set-tile">
-              <span class="fz3-set-label">Cảnh báo điện</span>
-              <button id="sw-elec-alert" type="button" class="fz3-set-switch" data-on="1"></button>
-            </div>
+            <button id="sw-app-banter" type="button" class="fz3-set-switch" data-on="1"></button>
           </div>
 
           <div class="fz3-set-row">
@@ -330,17 +315,6 @@
               <div class="fz3-set-desc">Tự bật lại tiếng ngay khi đóng Voice Mode</div>
             </div>
             <button id="sw-automute" type="button" class="fz3-set-switch" data-on="1"></button>
-          </div>
-
-          <div class="fz3-set-row fz3-set-stack">
-            <div class="fz3-set-label">Định mức Token ngày</div>
-            <div class="fz3-set-seg fz3-set-seg-wrap" style="margin-top:6px">
-              <button type="button" class="fz3-set-segbtn" data-budget-pick="5000000">5M</button>
-              <button type="button" class="fz3-set-segbtn" data-budget-pick="10000000">10M</button>
-              <button type="button" class="fz3-set-segbtn" data-budget-pick="20000000">20M</button>
-              <button type="button" class="fz3-set-segbtn" data-budget-pick="50000000">50M</button>
-              <button type="button" class="fz3-set-segbtn" data-budget-pick="100000000">100M</button>
-            </div>
           </div>
 
           <div class="fz3-set-section-title">Thao tác &amp; Hiển thị</div>

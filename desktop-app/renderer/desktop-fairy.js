@@ -127,24 +127,18 @@
   let previewMood = '';
   let previewTimer = null;
   let lastInteractionAt = Date.now();
-  let autoBriefingDone = false;
   let assistantMode = 'antigravity';
   let activePersona = readPref(KEYS.persona, 'fairy') === 'youkai' ? 'youkai' : 'fairy';
   let duoMode = false;
   let partnerPersona = activePersona === 'youkai' ? 'fairy' : 'youkai';
   let activeSpeakerPersona = '';
   let butlerPrefs = {
-    dailyTokenBudget: 20000000,
-    autoBriefing: true,
-    electricityAlerts: true,
     afkWatch: true,
     clipboardWatch: false,
     assistantMode: 'antigravity',
     activePersona: 'fairy',
     chatterLevel: 'lively',
     appBanter: true,
-    hardwareAlerts: true,
-    eyeRestReminder: true,
     duoMode: false,
     dropAutoSend: false,
     speechSummaryOnly: true,
@@ -620,6 +614,7 @@
   function renderEyeFrame(now) {
     if (!scleraEl || !eyeballEl || !pupilEl) return;
     if (now >= dizzyUntil && layerEl.dataset.dizzy === '1') layerEl.dataset.dizzy = '0';
+    if (eyeHidden || !isPersonaOwnedLocally(activePersona)) return;
     if (now - lastGlobalCursorAt > 8000) {
       gazeTargetX *= 0.96;
       gazeTargetY *= 0.96;
@@ -694,18 +689,33 @@
     partnerLidMood = res.lidMood;
   }
 
+  function shouldRunMotionLoop() {
+    return phase !== 'boot' && !eyeHidden && !isStandbyPortalOnly();
+  }
+
+  function stopMotionLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+  }
+
   function startMotionLoop() {
-    if (rafId) return;
+    if (rafId || !shouldRunMotionLoop()) return;
     schedulePartnerBlinkLoop();
     const tick = (now) => {
       rafId = 0;
-      if (phase !== 'boot') {
-        renderEyeFrame(now);
-        renderPartnerEyeFrame(now);
-      }
+      if (!shouldRunMotionLoop()) return;
+      renderEyeFrame(now);
+      renderPartnerEyeFrame(now);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
+  }
+
+  function syncMotionLoopState() {
+    if (shouldRunMotionLoop()) startMotionLoop();
+    else stopMotionLoop();
   }
 
   // Chế độ dock dùng cửa sổ OS nhỏ gọn di chuyển trực tiếp theo tọa độ màn hình (không SetWindowRgn)
@@ -938,9 +948,9 @@
 
   function scheduleFlickerLoop() {
     clearTimeout(flickerLoopTimer);
-    if (phase === 'boot') return;
+    if (!shouldRunMotionLoop()) return;
     flickerLoopTimer = setTimeout(() => {
-      if (phase === 'boot') return;
+      if (!shouldRunMotionLoop()) return;
       const dur = randomBetween(155, 255);
       imageEl.style.setProperty('--fz3-flicker-dur', `${dur.toFixed(0)}ms`);
       imageEl.style.setProperty('--fz3-flicker-op1', randomBetween(0.026, 0.05).toFixed(3));
@@ -978,10 +988,10 @@
 
   function schedulePartnerBlinkLoop() {
     clearTimeout(partnerBlinkLoopTimer);
-    if (phase === 'boot') return;
+    if (!shouldRunMotionLoop()) return;
     const wait = randomBetween(2900, 5400);
     partnerBlinkLoopTimer = setTimeout(() => {
-      if (phase === 'boot') return;
+      if (!shouldRunMotionLoop()) return;
       if (isPartnerDisplayedLocally() && phase === 'dock' && dockSettled) {
         triggerPartnerBlink(280);
       }
@@ -991,13 +1001,13 @@
 
   function scheduleBlinkLoop() {
     clearTimeout(blinkLoopTimer);
-    if (phase === 'boot') return;
+    if (!shouldRunMotionLoop()) return;
     const mood = currentMood();
     if (mood === 'thinking' || mood === 'working' || mood === 'alert') return;
     const isSleepy = mood === 'sleepy';
     const wait = isSleepy ? randomBetween(2600, 4400) : randomBetween(3400, 5600);
     blinkLoopTimer = setTimeout(() => {
-      if (phase === 'boot') return;
+      if (!shouldRunMotionLoop()) return;
       triggerBlink(isSleepy ? 640 : 300);
       if (!isSleepy && Math.random() < 0.24) {
         setTimeout(() => triggerBlink(260), 470);
@@ -1024,7 +1034,7 @@
   }
 
   setInterval(() => {
-    if (phase === 'dock') syncMoodPresentation(true);
+    if (phase === 'dock' && !eyeHidden && !isStandbyPortalOnly()) syncMoodPresentation(true);
   }, 3000);
 
   // ---------- Smart Click-Through & Interactive Hit Testing ----------
@@ -4303,30 +4313,6 @@
     audio.play().catch(() => {});
   }
 
-  function scheduleAutoBriefing() {
-    if (autoBriefingDone || butlerPrefs.autoBriefing === false || isStandbyPortalOnly()) return;
-    autoBriefingDone = true;
-    setTimeout(async () => {
-      if (phase !== 'dock' || !dockSettled || isStandbyPortalOnly() || !window.fairyDesktop || !window.fairyDesktop.butlerAction) return;
-      if (greetAudio && !greetAudio.ended) {
-        setTimeout(() => {
-          window.fairyDesktop.butlerAction({ action: 'briefing-now', auto: true }).then((res) => {
-            if (res && res.ok && res.quip && bubbleEl.classList.contains('hidden')) {
-              openBubble('toast', res.quip, 11000);
-            }
-          }).catch(() => {});
-        }, 2500);
-        return;
-      }
-      try {
-        const res = await window.fairyDesktop.butlerAction({ action: 'briefing-now', auto: true });
-        if (res && res.ok && res.quip && bubbleEl.classList.contains('hidden')) {
-          openBubble('toast', res.quip, 11000);
-        }
-      } catch {}
-    }, 2400);
-  }
-
   function setPhase(nextPhase, opts = {}) {
     if ((nextPhase === 'boot' || nextPhase === 'greet') && isStandbyPortalOnly() && !opts?.force) {
       nextPhase = 'dock';
@@ -4347,6 +4333,7 @@
     }
 
     if (nextPhase === 'boot') {
+      stopMotionLoop();
       dockSettled = false;
       layerEl.dataset.settled = '0';
       closeBubble();
@@ -4377,20 +4364,24 @@
       $('greet-line').textContent = greetingByTime();
       $('btn-skip-greet').classList.remove('hidden');
       setIgnoreMouse(false);
-      startMotionLoop();
-      scheduleBlinkLoop();
-      scheduleGlitchLoop();
-      scheduleFlickerLoop();
+      syncMotionLoopState();
+      if (shouldRunMotionLoop()) {
+        scheduleBlinkLoop();
+        scheduleGlitchLoop();
+        scheduleFlickerLoop();
+      }
       greetTimer = setTimeout(() => setPhase('dock'), 5200);
       playGreetingVoice();
     } else {
       stopYoukaiBoot();
       try { bootVideo.pause(); } catch {}
       $('btn-skip-greet').classList.add('hidden');
-      startMotionLoop();
-      scheduleBlinkLoop();
-      scheduleGlitchLoop();
-      scheduleFlickerLoop();
+      syncMotionLoopState();
+      if (shouldRunMotionLoop()) {
+        scheduleBlinkLoop();
+        scheduleGlitchLoop();
+        scheduleFlickerLoop();
+      }
       const shouldAnimateDock = !opts?.instant && !isStandbyPortalOnly() && (prevPhase === 'boot' || prevPhase === 'greet');
       if (shouldAnimateDock) {
         dockSettled = false;
@@ -4408,14 +4399,12 @@
             pendingSpeakQueue = [];
             for (const item of items) playLiveSpeakAudio(item);
           }
-          scheduleAutoBriefing();
         }, 1400);
       } else {
         dockSettled = true;
         layerEl.dataset.settled = '1';
         bootStageEl.classList.add('hidden');
         setIgnoreMouse(true);
-        scheduleAutoBriefing();
       }
     }
     syncWindowLayout();
@@ -4524,7 +4513,7 @@
       if (window.fairyDesktop && window.fairyDesktop.butlerAction) {
         window.fairyDesktop.butlerAction({ action: 'set-assistant-mode', mode: 'instant' }).catch(() => {});
       }
-      openBubble('hybrid', '— Trợ lý Tức thì HDD sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt", "pomodoro 25") hoặc bấm nút nhanh.');
+      openBubble('hybrid', '— Trợ lý Tức thì HDD sẵn sàng. Gõ lệnh ("help", "đọc clipboard", "mở chatgpt") hoặc bấm nút nhanh.');
       setIgnoreMouse(false);
       chatInputActive = true;
       syncWindowFocusability();
@@ -5462,7 +5451,7 @@
         text: payload.text,
         imageUrl: payload.imageUrl,
         imageDataUrl: payload.imageDataUrl,
-        conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+        conversationId: liveState.conversationId || '',
       }, { openToastIfClosed: true, durationMs: 8500 });
       if (res?.chip && chipFn) chipFn(res.chip, 2400);
     });
@@ -5481,7 +5470,7 @@
         target: 'chat',
         fromClipboard: true,
         persona: targetPersona,
-        conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+        conversationId: liveState.conversationId || '',
       }, { openToastIfClosed: true, durationMs: 8500 });
       if (res?.chip && chipFn) chipFn(res.chip, 2400);
     });
@@ -5496,27 +5485,12 @@
   window.addEventListener('dragend', clearAllEyeDropZones);
   window.addEventListener('blur', clearAllEyeDropZones);
 
-  function formatCompactTokens(num) {
-    const n = Math.max(0, Number(num) || 0);
-    if (n >= 1000000) return `${(n / 1000000).toFixed(n >= 10000000 ? 1 : 2).replace(/\.0+$/, '')}M`;
-    if (n >= 1000) return `${(n / 1000).toFixed(n >= 100000 ? 0 : 1).replace(/\.0$/, '')}K`;
-    return String(Math.round(n));
-  }
-
-  function formatSecMMSS(sec) {
-    const s = Math.max(0, Math.round(Number(sec) || 0));
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  }
-
   // ---------- Bubble & Incoming State ----------
-  let lastConvSig = '';
   let lastNotesSig = '';
   function syncHybridControls() {
     if ($('b-chat-input')) {
       $('b-chat-input').placeholder = assistantMode === 'instant'
-        ? 'Lệnh tức thì (help, đọc clipboard, pomodoro 25)...'
+        ? 'Lệnh tức thì (help, đọc clipboard, mở chatgpt)...'
         : 'Nhắn hoặc gửi lệnh...';
     }
     if ($('btn-b-mic')) {
@@ -5525,77 +5499,13 @@
         ? 'Đọc ngay nội dung Clipboard bằng giọng Fairy'
         : 'Bật Voice Mode (Đàm thoại trực tiếp)';
     }
-
-    const sel = $('b-conv-select');
-    if (!sel || document.activeElement === sel) return;
-    const list = Array.isArray(liveState.recentConversations) ? liveState.recentConversations : [];
-    const sig = `${liveState.conversationId || ''}|${list.map((c) => `${c.id}:${c.preview}`).join('||')}`;
-    if (sig === lastConvSig) return;
-    lastConvSig = sig;
-    sel.innerHTML = '';
-    if (!list.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Chưa có phiên Antigravity';
-      sel.appendChild(opt);
-      return;
-    }
-    for (const c of list) {
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = c.preview || `${c.id.slice(0, 8)}...`;
-      if (c.id === liveState.conversationId) opt.selected = true;
-      sel.appendChild(opt);
-    }
   }
 
   function renderButlerUI() {
     const b = liveState.butler || {};
-    const tu = b.tokenUsage || {};
-    const pomo = b.pomodoro || {};
     const notes = Array.isArray(b.pinnedNotes) ? b.pinnedNotes : [];
 
     bubbleEl.dataset.assistant = assistantMode;
-
-    if ($('b-power-val')) {
-      const used = formatCompactTokens(tu.todayUncached || 0);
-      const budget = formatCompactTokens(tu.budgetTokens || butlerPrefs.dailyTokenBudget || 20000000);
-      const pct = Number(tu.budgetPct) || 0;
-      $('b-power-val').textContent = `${used} / ${budget} (${pct}%)`;
-    }
-    if ($('b-power-bar')) {
-      const pct = Math.min(100, Math.max(0, Number(tu.budgetPct) || 0));
-      $('b-power-bar').style.width = `${pct}%`;
-      $('b-power-bar').dataset.level = tu.powerStatus || 'nominal';
-    }
-
-    if ($('b-hw-val')) {
-      const hw = b.hardware;
-      if (hw) {
-        const gpuText = hw.gpu ? ` · GPU ${hw.gpu.tempC}°C` : '';
-        $('b-hw-val').textContent = `CPU ${hw.cpuPct}% · RAM ${hw.ramPct}%${gpuText}`;
-      } else {
-        $('b-hw-val').textContent = 'Đang đo cảm biến...';
-      }
-    }
-
-    const activePomo = Boolean(pomo.active && pomo.remainingSec > 0);
-    if ($('b-context-row') && $('b-context-key') && $('b-context-val')) {
-      $('b-context-row').classList.toggle('hidden', !activePomo);
-      if (activePomo) {
-        $('b-context-key').textContent = 'Pomodoro';
-        $('b-context-val').textContent = `⏱ ${formatSecMMSS(pomo.remainingSec)}`;
-      }
-    }
-
-    if ($('btn-butler-watch')) {
-      $('btn-butler-watch').dataset.on = butlerPrefs.clipboardWatch ? '1' : '0';
-    }
-    if ($('btn-butler-pomo')) {
-      const activePomo = Boolean(pomo.active && pomo.remainingSec > 0);
-      $('btn-butler-pomo').dataset.on = activePomo ? '1' : '0';
-      $('btn-butler-pomo').textContent = activePomo ? `⏱ ${formatSecMMSS(pomo.remainingSec)}` : '⏱ 25p';
-    }
 
     const notesBox = $('b-notes-box');
     if (notesBox) {
@@ -5652,8 +5562,15 @@
       if (phase !== 'dock' || !dockSettled) {
         setPhase('dock', { instant: true });
       }
-    } else if (wasStandbyPortalOnly && isPersonaOwnedLocally('fairy')) {
-      scheduleAutoBriefing();
+      stopMotionLoop();
+    } else if (wasStandbyPortalOnly) {
+      wasStandbyPortalOnly = false;
+      syncMotionLoopState();
+      if (shouldRunMotionLoop()) {
+        scheduleBlinkLoop();
+        scheduleGlitchLoop();
+        scheduleFlickerLoop();
+      }
     }
     wasStandbyPortalOnly = standbyNow;
     if (peerState && peerState.role === 'satellite' && peerState.connected && peerState.hostState && (!snap.source || snap.source === 'none')) {
@@ -5755,9 +5672,6 @@
       $('btn-persona-toggle').dataset.persona = activePersona;
       $('btn-persona-toggle').textContent = activePersona === 'youkai' ? 'YOUKAI' : 'FAIRY';
     }
-    if ($('btn-duo-toggle')) {
-      $('btn-duo-toggle').dataset.on = duoMode ? '1' : '0';
-    }
     if ($('sw-duo-mode')) {
       $('sw-duo-mode').dataset.on = duoMode ? '1' : '0';
     }
@@ -5778,14 +5692,10 @@
     $('sw-drag').dataset.on = prefs.drag ? '1' : '0';
     if ($('sw-tts')) $('sw-tts').dataset.on = prefs.tts ? '1' : '0';
     if ($('sw-automute')) $('sw-automute').dataset.on = prefs.autoMute ? '1' : '0';
-    if ($('sw-chrome')) $('sw-chrome').dataset.on = prefs.chrome ? '1' : '0';
-    if ($('sw-briefing')) $('sw-briefing').dataset.on = butlerPrefs.autoBriefing !== false ? '1' : '0';
-    if ($('sw-elec-alert')) $('sw-elec-alert').dataset.on = butlerPrefs.electricityAlerts !== false ? '1' : '0';
     if ($('sw-clipwatch')) $('sw-clipwatch').dataset.on = butlerPrefs.clipboardWatch ? '1' : '0';
     if ($('sw-drop-autosend')) $('sw-drop-autosend').dataset.on = butlerPrefs.dropAutoSend ? '1' : '0';
     if ($('sw-speech-summary')) $('sw-speech-summary').dataset.on = butlerPrefs.speechSummaryOnly !== false ? '1' : '0';
     if ($('sw-app-banter')) $('sw-app-banter').dataset.on = butlerPrefs.appBanter !== false ? '1' : '0';
-    if ($('sw-hw-alert')) $('sw-hw-alert').dataset.on = butlerPrefs.hardwareAlerts !== false ? '1' : '0';
     $('rng-volume').value = String(prefs.volume);
     $('vol-label').textContent = `${prefs.volume}%`;
     document.querySelectorAll('[data-persona-pick]').forEach((b) => {
@@ -5802,9 +5712,6 @@
     });
     document.querySelectorAll('[data-dbl-pick]').forEach((b) => {
       b.dataset.on = b.dataset.dblPick === prefs.dblAction ? '1' : '0';
-    });
-    document.querySelectorAll('[data-budget-pick]').forEach((b) => {
-      b.dataset.on = Number(b.dataset.budgetPick) === Number(butlerPrefs.dailyTokenBudget || 20000000) ? '1' : '0';
     });
     document.querySelectorAll('[data-preview-mood]').forEach((b) => {
       b.dataset.active = previewMood === b.dataset.previewMood ? '1' : '0';
@@ -6311,14 +6218,6 @@
     delete bubbleEl.dataset.richLock;
     closeBubble({ disarmPasteFocus: true });
   });
-  if ($('btn-expand-bubble')) {
-    $('btn-expand-bubble').addEventListener('click', () => {
-      delete bubbleEl.dataset.richLock;
-      const cur = bubbleEl.dataset.mode;
-      const next = cur === 'toast' ? 'hybrid' : cur === 'hybrid' ? 'usage' : 'hybrid';
-      openBubble(next);
-    });
-  }
 
   if ($('b-notes-box')) {
     $('b-notes-box').addEventListener('click', async (e) => {
@@ -6344,7 +6243,7 @@
           await runButlerUiAction({
             action: 'run-command-text',
             text: message,
-            conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+            conversationId: liveState.conversationId || '',
             speak: true,
           });
           input.value = '';
@@ -6363,7 +6262,7 @@
       const prevMood = activeDisplayMood;
       layerEl.dataset.mood = 'thinking';
       try {
-        const targetConv = ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '';
+        const targetConv = liveState.conversationId || '';
         const res = await window.fairyDesktop.hybridAction({
           action: 'send-message',
           conversationId: targetConv,
@@ -6407,53 +6306,6 @@
     });
   }
 
-  if ($('btn-butler-brief')) $('btn-butler-brief').addEventListener('click', () => runButlerUiAction({ action: 'briefing-now', speak: true }));
-  if ($('btn-butler-clip')) $('btn-butler-clip').addEventListener('click', () => runButlerUiAction({ action: 'read-clipboard' }));
-  if ($('btn-butler-watch')) $('btn-butler-watch').addEventListener('click', () => runButlerUiAction({ action: 'toggle-clipboard-watch' }));
-  if ($('btn-butler-pomo')) {
-    $('btn-butler-pomo').addEventListener('click', () => {
-      const running = Boolean(liveState.butler?.pomodoro?.active && liveState.butler?.pomodoro?.remainingSec > 0);
-      runButlerUiAction({ action: running ? 'pomodoro-stop' : 'pomodoro-start', minutes: 25 });
-    });
-  }
-  if ($('btn-butler-folder')) $('btn-butler-folder').addEventListener('click', () => runButlerUiAction({ action: 'open-workspace' }));
-  if ($('btn-butler-git')) $('btn-butler-git').addEventListener('click', () => runButlerUiAction({ action: 'git-status' }));
-
-  if ($('b-conv-select')) {
-    $('b-conv-select').addEventListener('change', async () => {
-      const targetConv = $('b-conv-select').value;
-      if (!targetConv || !window.fairyDesktop || !window.fairyDesktop.hybridAction) return;
-      await window.fairyDesktop.hybridAction({
-        action: 'switch-conversation',
-        conversationId: targetConv,
-      });
-      $('b-quip').textContent = '— Đang yêu cầu Plugin chuyển khung chat Antigravity sang phiên đã chọn.';
-    });
-  }
-
-  if ($('btn-b-newconv')) {
-    $('btn-b-newconv').addEventListener('click', async () => {
-      if (!window.fairyDesktop || !window.fairyDesktop.hybridAction) return;
-      const input = $('b-chat-input');
-      const promptMsg = input && input.value.trim() ? input.value.trim() : 'Xin chào Fairy, bắt đầu phiên làm việc mới.';
-      const res = await window.fairyDesktop.hybridAction({
-        action: 'new-conversation',
-        message: promptMsg,
-      });
-      if (input && input.value.trim()) input.value = '';
-      $('b-quip').textContent = res && res.executedDirect
-        ? '— Ting~ Đã mở phiên hội thoại Antigravity mới qua Plugin API.'
-        : '— Đã gửi yêu cầu tạo phiên mới qua Plugin Bridge.';
-    });
-  }
-  if ($('btn-b-duo')) {
-    $('btn-b-duo').addEventListener('click', async () => {
-      if (!duoMode) {
-        await runButlerUiAction({ action: 'set-duo-mode', enabled: true, speak: false }, { openToastIfClosed: false });
-      }
-      await runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
-    });
-  }
   if ($('btn-b-settings')) $('btn-b-settings').addEventListener('click', openSettings);
   $('btn-close-settings').addEventListener('click', closeSettings);
   document.querySelectorAll('[data-set-tab]').forEach((btn) => {
@@ -6466,11 +6318,6 @@
   if ($('btn-persona-toggle')) {
     $('btn-persona-toggle').addEventListener('click', () => {
       runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
-    });
-  }
-  if ($('btn-duo-toggle')) {
-    $('btn-duo-toggle').addEventListener('click', () => {
-      runButlerUiAction({ action: 'set-duo-mode', enabled: 'toggle' }, { openToastIfClosed: true, durationMs: 9000 });
     });
   }
   if ($('sw-duo-mode')) {
@@ -6511,16 +6358,6 @@
       syncPrefsUI();
       if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
         await window.fairyDesktop.setButlerPrefs({ appBanter: next }).catch(() => {});
-      }
-    });
-  }
-  if ($('sw-hw-alert')) {
-    $('sw-hw-alert').addEventListener('click', async () => {
-      const next = butlerPrefs.hardwareAlerts === false;
-      butlerPrefs.hardwareAlerts = next;
-      syncPrefsUI();
-      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
-        await window.fairyDesktop.setButlerPrefs({ hardwareAlerts: next, eyeRestReminder: next }).catch(() => {});
       }
     });
   }
@@ -6575,26 +6412,6 @@
       syncPrefsUI();
     });
   }
-  if ($('sw-briefing')) {
-    $('sw-briefing').addEventListener('click', async () => {
-      const next = butlerPrefs.autoBriefing === false;
-      butlerPrefs.autoBriefing = next;
-      syncPrefsUI();
-      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
-        await window.fairyDesktop.setButlerPrefs({ autoBriefing: next }).catch(() => {});
-      }
-    });
-  }
-  if ($('sw-elec-alert')) {
-    $('sw-elec-alert').addEventListener('click', async () => {
-      const next = butlerPrefs.electricityAlerts === false;
-      butlerPrefs.electricityAlerts = next;
-      syncPrefsUI();
-      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
-        await window.fairyDesktop.setButlerPrefs({ electricityAlerts: next }).catch(() => {});
-      }
-    });
-  }
   if ($('sw-clipwatch')) {
     $('sw-clipwatch').addEventListener('click', async () => {
       const next = !butlerPrefs.clipboardWatch;
@@ -6623,24 +6440,6 @@
       if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
         await window.fairyDesktop.setButlerPrefs({ speechSummaryOnly: next }).catch(() => {});
       }
-    });
-  }
-  document.querySelectorAll('[data-budget-pick]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const val = Number(btn.dataset.budgetPick);
-      if (!val) return;
-      butlerPrefs.dailyTokenBudget = val;
-      syncPrefsUI();
-      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
-        await window.fairyDesktop.setButlerPrefs({ dailyTokenBudget: val }).catch(() => {});
-      }
-    });
-  });
-  if ($('sw-chrome')) {
-    $('sw-chrome').addEventListener('click', () => {
-      prefs.chrome = !prefs.chrome;
-      writePref(KEYS.chrome, prefs.chrome);
-      syncPrefsUI();
     });
   }
   document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
@@ -6920,7 +6719,7 @@
           action: 'peer-vault-to-chat',
           id: chatBtn.dataset.vaultChat,
           persona: activePersona,
-          conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+          conversationId: liveState.conversationId || '',
         }, { openToastIfClosed: true, durationMs: 7500 });
         if (res?.chip) showCoreChip(res.chip, 2400);
         return;
@@ -7300,7 +7099,7 @@
         const res = await runButlerUiAction({
           action: 'drop-payload',
           paths,
-          conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+          conversationId: liveState.conversationId || '',
         }, { openToastIfClosed: true, durationMs: 11000 });
         if (res?.chip) showCoreChip(res.chip, 2400);
       });
@@ -7321,6 +7120,12 @@
       } else if (cmd === 'toggle-eye') {
         eyeHidden = !eyeHidden;
         if (eyeHidden) closeBubble();
+        syncMotionLoopState();
+        if (shouldRunMotionLoop()) {
+          scheduleBlinkLoop();
+          scheduleGlitchLoop();
+          scheduleFlickerLoop();
+        }
         syncPrefsUI();
         syncWindowLayout();
       } else if (cmd === 'toggle-bubble') {
@@ -7336,9 +7141,6 @@
         chatInputActive = true;
         syncWindowFocusability();
         setTimeout(() => { if ($('b-chat-input')) $('b-chat-input').focus(); }, 40);
-      } else if (cmd === 'briefing-now') {
-        if (phase !== 'dock') setPhase('dock');
-        runButlerUiAction({ action: 'briefing-now', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
       } else if (cmd === 'peer-recall') {
         triggerQuickSummon();
       } else if (cmd === 'reload-ui') {

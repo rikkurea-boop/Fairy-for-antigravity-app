@@ -21,14 +21,11 @@ const { request: httpRequest } = require('node:http');
 const { homedir, tmpdir } = require('node:os');
 const { basename, dirname, extname, join, resolve } = require('node:path');
 const readline = require('node:readline');
-const { fileURLToPath } = require('node:url');
 const {
   classifyForegroundApp,
   createButlerCore,
   createCompanionOrchestrator,
   createPeerPairToken,
-  formatCompactTokens,
-  getLocalDateKey,
   parseButlerCommand,
   pickDuoReaction,
 } = require('./butler-core.cjs');
@@ -349,7 +346,6 @@ function protocolUrlToControlCmd(rawUrl) {
     const route = `${u.hostname || ''}${u.pathname || ''}`.replace(/^\/+|\/+$/g, '').toLowerCase();
     if (!route || route === 'boot' || route === 'start') return 'replay-boot';
     if (route === 'greet') return 'replay-greet';
-    if (route === 'briefing' || route === 'report') return 'briefing-now';
     if (route === 'instant' || route === 'butler') return 'open-instant';
     if (route === 'toggle' || route === 'bubble') return 'toggle-bubble';
     if (route === 'read-clipboard' || route === 'clipboard') return 'read-clipboard';
@@ -496,14 +492,14 @@ const handlePeerAction = createPeerActionHandler({
   openExternalNative,
   forwardDropToChat: (payload) => companion.executeCompanionAction('drop-payload', { ...payload, target: 'chat' }, readSnapshot()),
 });
-let cachedTokenUsage = null;
-let lastTokenScanAt = 0;
 let currentActiveApp = null;
 let lastObservedAppAt = 0;
-let lastAiWebTipAt = 0;
+let lastObservedSavedAt = 0;
 let lastUserActivityAt = Date.now();
-let pomodoroState = { active: false, startedAt: 0, endsAt: 0, remainingSec: 0, durationMin: 25 };
-let pomodoroTimer = null;
+let cachedStateFile = { mtimeMs: -1, size: -1, store: { conversations: {} } };
+let cachedSidecarInfo = { mtimeMs: -1, size: -1, info: null };
+let cachedSidecarLog = { mtimeMs: -1, size: -1, port: 0 };
+let cachedFallbackTranscript = { checkedAt: 0, path: '', mtimeMs: -1, size: -1, entry: null };
 let activeAppTimer = null;
 let alertTimer = null;
 let clipboardTimer = null;
@@ -552,7 +548,6 @@ function dispatchControlCommand(cmd) {
     'toggle-bubble',
     'open-instant',
     'open-settings',
-    'briefing-now',
     'reset-pos',
     'toggle-eye',
     'switch-persona',
@@ -1155,6 +1150,11 @@ function analyzeDialogueContext({ entry = {}, userText = '', modelText = '', voi
 }
 
 function readLatestTranscriptFallback() {
+  const now = Date.now();
+  if (now - cachedFallbackTranscript.checkedAt < 3000) {
+    return cachedFallbackTranscript.entry;
+  }
+  cachedFallbackTranscript.checkedAt = now;
   try {
     if (!existsSync(BRAIN_DIR)) return null;
     let newest = null;
@@ -1170,9 +1170,20 @@ function readLatestTranscriptFallback() {
         // Ignore folders without transcript.
       }
     }
-    if (!newest) return null;
+    if (!newest) {
+      cachedFallbackTranscript = { checkedAt: now, path: '', mtimeMs: -1, size: -1, entry: null };
+      return null;
+    }
 
     const { st, path: logPath, id: convId } = newest;
+    if (
+      cachedFallbackTranscript.path === logPath &&
+      cachedFallbackTranscript.mtimeMs === st.mtimeMs &&
+      cachedFallbackTranscript.size === st.size &&
+      cachedFallbackTranscript.entry
+    ) {
+      return cachedFallbackTranscript.entry;
+    }
     const readSize = Math.min(16 * 1024, st.size);
     const start = Math.max(0, st.size - readSize);
     const buf = readFileSync(logPath);
@@ -1186,10 +1197,10 @@ function readLatestTranscriptFallback() {
         // Skip partial first line.
       }
     }
-    const ageMs = Date.now() - st.mtimeMs;
+    const ageMs = now - st.mtimeMs;
     const isRunning = lastEntry && (lastEntry.status === 'RUNNING' || (lastEntry.type === 'PLANNER_RESPONSE' && Array.isArray(lastEntry.tool_calls) && lastEntry.tool_calls.length > 0));
     const mood = ageMs < 20000 && isRunning ? 'working' : 'idle';
-    return {
+    const res = {
       conversationId: convId,
       mood,
       rawMood: mood,
@@ -1205,40 +1216,54 @@ function readLatestTranscriptFallback() {
       updatedAt: st.mtimeMs,
       source: 'transcript',
     };
+    cachedFallbackTranscript = { checkedAt: now, path: logPath, mtimeMs: st.mtimeMs, size: st.size, entry: res };
+    return res;
   } catch {
     return null;
   }
 }
 
 function discoverSidecarEndpoint() {
-  let info = null;
-  let infoMtime = 0;
+  let info = cachedSidecarInfo.info;
+  let infoMtime = Math.max(0, cachedSidecarInfo.mtimeMs);
   try {
     if (existsSync(SIDECAR_INFO_FILE)) {
-      infoMtime = statSync(SIDECAR_INFO_FILE).mtimeMs;
-      const parsed = JSON.parse(readFileSync(SIDECAR_INFO_FILE, 'utf-8'));
-      if (parsed && Number(parsed.port) > 0) {
-        info = {
-          port: Number(parsed.port),
-          token: String(parsed.token || ''),
-          workspaceUris: Array.isArray(parsed.workspaceUris) ? parsed.workspaceUris : [],
-        };
+      const st = statSync(SIDECAR_INFO_FILE);
+      if (st.mtimeMs !== cachedSidecarInfo.mtimeMs || st.size !== cachedSidecarInfo.size) {
+        const parsed = JSON.parse(readFileSync(SIDECAR_INFO_FILE, 'utf-8'));
+        info = (parsed && Number(parsed.port) > 0)
+          ? {
+            port: Number(parsed.port),
+            token: String(parsed.token || ''),
+            workspaceUris: Array.isArray(parsed.workspaceUris) ? parsed.workspaceUris : [],
+          }
+          : null;
+        cachedSidecarInfo = { mtimeMs: st.mtimeMs, size: st.size, info };
       }
+      infoMtime = st.mtimeMs;
+    } else {
+      cachedSidecarInfo = { mtimeMs: -1, size: -1, info: null };
+      info = null;
     }
   } catch {
     // Ignore malformed sidecar.json.
   }
 
-  let logPort = 0;
-  let logMtime = 0;
+  let logPort = cachedSidecarLog.port;
+  let logMtime = Math.max(0, cachedSidecarLog.mtimeMs);
   try {
     if (existsSync(SIDECAR_LOG_FILE)) {
-      logMtime = statSync(SIDECAR_LOG_FILE).mtimeMs;
-      const text = readFileSync(SIDECAR_LOG_FILE, 'utf-8');
-      const matches = Array.from(text.matchAll(/listening on 127\.0\.0\.1:(\d+)/g));
-      if (matches.length > 0) {
-        logPort = Number(matches[matches.length - 1][1]) || 0;
+      const st = statSync(SIDECAR_LOG_FILE);
+      if (st.mtimeMs !== cachedSidecarLog.mtimeMs || st.size !== cachedSidecarLog.size) {
+        const text = readFileSync(SIDECAR_LOG_FILE, 'utf-8');
+        const matches = Array.from(text.matchAll(/listening on 127\.0\.0\.1:(\d+)/g));
+        logPort = matches.length > 0 ? (Number(matches[matches.length - 1][1]) || 0) : 0;
+        cachedSidecarLog = { mtimeMs: st.mtimeMs, size: st.size, port: logPort };
       }
+      logMtime = st.mtimeMs;
+    } else {
+      cachedSidecarLog = { mtimeMs: -1, size: -1, port: 0 };
+      logPort = 0;
     }
   } catch {
     // Ignore log read error.
@@ -1257,65 +1282,14 @@ function discoverSidecarEndpoint() {
   return { port: 0, token: '', workspaceUris: [] };
 }
 
-const learnedPathSet = new Set();
-const maybeLearnWorkspace = (raw) => {
-  const k = String(raw || '').trim();
-  if (!k || learnedPathSet.has(k)) return;
-  learnedPathSet.add(k);
-  if (butler.learnWorkspace(k)) butler.saveMemory();
-};
-
-function getEmptyTokenUsage(now = Date.now()) {
-  const mem = butler.loadMemory();
-  const budgetTokens = Math.max(100_000, Number(mem.preferences?.dailyTokenBudget) || 20_000_000);
-  return {
-    todayKey: getLocalDateKey(now),
-    todayInput: 0,
-    todayOutput: 0,
-    todayCacheRead: 0,
-    todayUncached: 0,
-    todaySteps: 0,
-    sessionInput: 0,
-    sessionOutput: 0,
-    sessionCacheRead: 0,
-    sessionUncached: 0,
-    sessionSteps: 0,
-    budgetTokens,
-    budgetPct: 0,
-    powerStatus: 'nominal',
-    billLabel: 'Đang nạp...',
-    topModels: [],
-    isLocalEstimateOnly: true,
-  };
-}
-
-function getCachedTokenUsage(activeConvId = '', force = false) {
-  const now = Date.now();
-  // Trì hoãn quét toàn bộ thư mục brain lúc mới boot cho đến khi kích hoạt nền hoặc có yêu cầu trực tiếp.
-  if (!force && !backgroundActivated) {
-    return cachedTokenUsage || getEmptyTokenUsage(now);
-  }
-  if (force || !cachedTokenUsage || now - lastTokenScanAt >= 5000) {
-    lastTokenScanAt = now;
-    cachedTokenUsage = butler.scanAntigravityTokenUsage(activeConvId, now);
-  }
-  return cachedTokenUsage;
-}
-
-function buildButlerSnapshotField(activeConvId = '', forceTokenRefresh = false) {
-  const tokenUsage = getCachedTokenUsage(activeConvId, forceTokenRefresh);
+function buildButlerSnapshotField() {
   const mem = butler.loadMemory();
   return {
     memoryFile: butler.memoryFile,
-    tokenUsage,
     preferences: { ...mem.preferences },
     stats: { ...mem.stats },
-    affinity: butler.getAffinitySnapshot(),
     pinnedNotes: [...(mem.pinnedNotes || [])],
-    knownWorkspaces: [...(mem.knownWorkspaces || [])],
     activeApp: currentActiveApp,
-    hardware: companion.getHardwareVitals(),
-    pomodoro: { ...pomodoroState },
     peerSync: peerSync.getStatusSnapshot(),
   };
 }
@@ -1327,7 +1301,12 @@ function readSnapshot() {
 
   try {
     if (existsSync(STATE_FILE)) {
-      store = JSON.parse(readFileSync(STATE_FILE, 'utf-8'));
+      const st = statSync(STATE_FILE);
+      if (st.mtimeMs !== cachedStateFile.mtimeMs || st.size !== cachedStateFile.size) {
+        const parsed = JSON.parse(readFileSync(STATE_FILE, 'utf-8'));
+        cachedStateFile = { mtimeMs: st.mtimeMs, size: st.size, store: parsed || { conversations: {} } };
+      }
+      store = cachedStateFile.store || { conversations: {} };
       const conversations = store?.conversations || {};
       const preferred = store?.latestConversationId && conversations[store.latestConversationId]
         ? conversations[store.latestConversationId]
@@ -1335,6 +1314,8 @@ function readSnapshot() {
       if (preferred) {
         diskEntry = { ...preferred, source: 'hook' };
       }
+    } else {
+      cachedStateFile = { mtimeMs: -1, size: -1, store: { conversations: {} } };
     }
   } catch {
     // Ignore transient file read error.
@@ -1355,25 +1336,9 @@ function readSnapshot() {
     }
   }
 
-  const recentConversations = Object.values(store?.conversations || {})
-    .filter((c) => c && c.conversationId)
-    .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
-    .slice(0, 8)
-    .map((c) => ({
-      id: String(c.conversationId),
-      preview: String(c.lastPromptPreview || c.lastTool || c.conversationId).replace(/\s+/g, ' ').trim().slice(0, 48),
-      mood: computeEffectiveMood(c, now),
-      modelName: String(c.modelName || ''),
-      updatedAt: Number(c.updatedAt) || 0,
-      toolCount: Number(c.toolCount) || 0,
-    }));
-
   const sidecarEndpoint = discoverSidecarEndpoint();
   const sidecarPort = sidecarEndpoint.port || 0;
   const hybridConnected = Boolean(sidecarPort > 0 || existsSync(STATE_FILE));
-  if (backgroundActivated && Array.isArray(sidecarEndpoint.workspaceUris)) {
-    sidecarEndpoint.workspaceUris.forEach(maybeLearnWorkspace);
-  }
 
   if (!entry && backgroundActivated) {
     entry = readLatestTranscriptFallback();
@@ -1403,8 +1368,7 @@ function readSnapshot() {
       hybridConnected,
       sidecarPort,
       workspaceUris: sidecarEndpoint.workspaceUris || [],
-      recentConversations,
-      butler: buildButlerSnapshotField('', false),
+      butler: buildButlerSnapshotField(),
       lastPromptPreview: '',
       lastEvent: '',
       modelName: '',
@@ -1420,7 +1384,6 @@ function readSnapshot() {
     };
   }
 
-  if (backgroundActivated && entry.cwd) maybeLearnWorkspace(entry.cwd);
   if (entry.mood === 'thinking' || entry.mood === 'working' || entry.lastEvent === 'Stop') {
     lastUserActivityAt = Math.max(lastUserActivityAt, Number(entry.updatedAt) || now);
   }
@@ -1479,8 +1442,6 @@ function readSnapshot() {
     now,
   });
 
-  const forceTokenRefresh = backgroundActivated && entry.lastEvent === 'Stop' && now - (Number(entry.doneAt) || 0) < 1200;
-
   return {
     conversationId: entry.conversationId || '',
     voiceConvId: voiceChat.voiceConvId || entry.conversationId || '',
@@ -1500,8 +1461,7 @@ function readSnapshot() {
     hybridConnected,
     sidecarPort,
     workspaceUris: sidecarEndpoint.workspaceUris || [],
-    recentConversations,
-    butler: buildButlerSnapshotField(entry.conversationId || '', forceTokenRefresh),
+    butler: buildButlerSnapshotField(),
     cwd: entry.cwd || '',
     lastPromptPreview: effectiveUserText,
     lastEvent: entry.lastEvent || '',
@@ -1707,12 +1667,9 @@ function pushStateToRenderer() {
   if (IS_SELF_TEST) return;
   const snap = readSnapshot();
   const b = snap.butler || {};
-  const tu = b.tokenUsage || {};
-  const hw = b.hardware || {};
-  const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
   const peerSig = computePeerStatusSig(b.peerSync);
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}|${peerSig}`;
-  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
+  const bSig = `${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.pinnedNotes?.length || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${peerSig}`;
+  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
   emitEvent('fairy:state', snap);
@@ -1785,7 +1742,7 @@ function startTelemetryWatcher() {
   pollTimer = setInterval(() => {
     tryWatch();
     pushStateToRenderer();
-  }, 200);
+  }, 1000);
 }
 
 let voiceWorker = null;
@@ -3060,44 +3017,6 @@ async function pollLiveVoiceSubtitle() {
   }
 }
 
-function stopPomodoro(silent = false) {
-  if (pomodoroTimer) {
-    clearInterval(pomodoroTimer);
-    pomodoroTimer = null;
-  }
-  const wasActive = pomodoroState.active;
-  pomodoroState = { ...pomodoroState, active: false, startedAt: 0, endsAt: 0, remainingSec: 0 };
-  if (!silent) pushStateToRenderer();
-  return wasActive;
-}
-
-function startPomodoro(minutes = 25) {
-  stopPomodoro(true);
-  const mins = Math.max(1, Math.min(120, Math.round(Number(minutes) || 25)));
-  const now = Date.now();
-  const endsAt = now + mins * 60_000;
-  pomodoroState = { active: true, startedAt: now, endsAt, remainingSec: mins * 60, durationMin: mins };
-  pushStateToRenderer();
-  pomodoroTimer = setInterval(() => {
-    const rem = Math.max(0, Math.ceil((pomodoroState.endsAt - Date.now()) / 1000));
-    pomodoroState = { ...pomodoroState, remainingSec: rem };
-    pushStateToRenderer();
-    if (rem <= 0) {
-      stopPomodoro(true);
-      butler.recordPomodoroCompleted();
-      const quip = `— Ting~ Hết ${mins} phút tập trung rồi, Master. Đề xuất: đứng dậy uống nước và thư giãn mắt hai phút nhé.`;
-      emitEvent('fairy:butler-event', {
-        kind: 'pomodoro-done',
-        mood: 'done',
-        quip,
-      });
-      if (ttsEnabled && !IS_SMOKE_TEST) enqueueFairySpeech(quip).catch(() => {});
-      pushStateToRenderer();
-    }
-  }, 1000);
-  return pomodoroState;
-}
-
 function readMacForegroundApp() {
   return new Promise((resolve) => {
     const script = `
@@ -3124,6 +3043,8 @@ function readMacForegroundApp() {
 async function pollActiveApp() {
   if (IS_SMOKE_TEST || IS_SELF_TEST || (!IS_WIN && !IS_MAC)) return;
   if (!peerSync.hasLocalAny()) return;
+  const prefs = butler.loadMemory().preferences;
+  if (!prefs.appBanter || prefs.chatterLevel === 'quiet') return;
   try {
     let raw = null;
     if (IS_WIN) {
@@ -3144,7 +3065,10 @@ async function pollActiveApp() {
     if (now - lastObservedAppAt >= 30_000) {
       lastObservedAppAt = now;
       butler.recordObservedApp(info.appName);
-      butler.saveMemory();
+      if (now - lastObservedSavedAt >= 300_000) {
+        lastObservedSavedAt = now;
+        butler.saveMemory();
+      }
     }
     const snap = readSnapshot();
     companion.onForegroundAppObserved(info, snap, overlayPhase);
@@ -3156,14 +3080,14 @@ async function pollActiveApp() {
 
 function pollProactiveAlerts() {
   if (IS_SMOKE_TEST || IS_SELF_TEST || overlayPhase !== 'dock' || !peerSync.hasLocalAny()) return;
+  if (butler.loadMemory().preferences.chatterLevel === 'quiet') return;
   const snap = readSnapshot();
   if (snap.voiceActive) return;
-  const tokenUsage = snap.butler?.tokenUsage || getCachedTokenUsage(snap.conversationId, false);
   const idleMs = Date.now() - lastUserActivityAt;
-  const alert = butler.evaluateProactiveAlert({ tokenUsage, idleMs }) || companion.evaluateExtraAlerts(snap, overlayPhase);
+  const alert = butler.evaluateProactiveAlert({ idleMs }) || companion.evaluateExtraAlerts(snap, overlayPhase);
   if (!alert) return;
   emitEvent('fairy:butler-event', { ...alert, source: 'proactive' });
-  if (ttsEnabled && alert.speakText && !IS_SMOKE_TEST && butler.loadMemory().preferences.chatterLevel !== 'quiet') {
+  if (ttsEnabled && alert.speakText && !IS_SMOKE_TEST) {
     enqueueFairySpeech(alert.speakText).catch(() => {});
   }
 }
@@ -3205,15 +3129,16 @@ function pollClipboardWatcher() {
 
 function startButlerMonitors() {
   if (IS_SMOKE_TEST || IS_SELF_TEST) return;
-  companion.startHardwareTimer();
   if (!activeAppTimer) {
-    activeAppTimer = setInterval(pollActiveApp, 3000);
+    activeAppTimer = setInterval(pollActiveApp, 5000);
   }
   if (!alertTimer) {
     alertTimer = setInterval(pollProactiveAlerts, 30_000);
   }
   if (!clipboardTimer && !USE_RUST_CLIPBOARD) {
-    lastSeenClipboardText = readClipboardText();
+    if (butler.loadMemory().preferences.clipboardWatch) {
+      lastSeenClipboardText = readClipboardText();
+    }
     clipboardTimer = setInterval(pollClipboardWatcher, 650);
   }
 }
@@ -3260,29 +3185,6 @@ function activateBackgroundWorkers() {
   pushStateToRenderer();
 }
 
-function resolveBestWorkspacePath(snap) {
-  const mem = butler.loadMemory();
-  const candidates = [
-    ...(Array.isArray(snap?.workspaceUris) ? snap.workspaceUris : []),
-    snap?.cwd || '',
-    ...(mem.knownWorkspaces || []).map((w) => w.path),
-    join(APP_DATA_DIR, 'scratch'),
-  ];
-  for (const c of candidates) {
-    let p = String(c || '').trim();
-    if (!p) continue;
-    if (/^file:\/\//i.test(p)) {
-      try {
-        p = fileURLToPath(p);
-      } catch {
-        continue;
-      }
-    }
-    if (existsSync(p)) return p;
-  }
-  return '';
-}
-
 async function executeButlerAction(req = {}) {
   lastUserActivityAt = Date.now();
   const action = String(req?.action || '').trim();
@@ -3314,13 +3216,11 @@ async function executeButlerAction(req = {}) {
         mood: 'smug',
         quip:
           'LỆNH TỨC THÌ H.D.D:\n' +
-          '• "báo cáo" | "điện năng" | "phần cứng" | "git"\n' +
-          '• "đổi youkai" / "đổi fairy" | "độ đồng bộ"\n' +
-          '• "bật/tắt song ai" | "song đấu"\n' +
-          '• "tung xu" | "chọn <A> hay <B>" | "nghỉ mắt"\n' +
+          '• "đổi youkai" / "đổi fairy" | "bật/tắt song ai" | "song đấu"\n' +
           '• "đọc clipboard" | "bật/tắt tự đọc"\n' +
-          '• "pomodoro 25" | "ghi nhớ <nội dung>"\n' +
-          '• "mở chatgpt/claude/gemini/github" | "antigravity: <câu hỏi>"',
+          '• "ghi nhớ <nội dung>" | "xem ghi chú" | "xóa ghi chú"\n' +
+          '• "mở chatgpt/claude/gemini/github" | "tìm <từ khóa>"\n' +
+          '• "antigravity: <câu hỏi>"',
       };
     }
     if (parsed.type === 'unknown') {
@@ -3339,52 +3239,6 @@ async function executeButlerAction(req = {}) {
 
   const companionRes = await companion.executeCompanionAction(action, req, snap);
   if (companionRes) return companionRes;
-
-  if (action === 'briefing-now') {
-    if (req?.auto && !peerSync.hasLocalAny()) {
-      return { ok: true, kind: 'briefing', skippedStandby: true, quip: '', speechText: '' };
-    }
-    const usage = getCachedTokenUsage(snap.conversationId, true);
-    const hw = companion.getHardwareVitals() || (await companion.sampleHardware());
-    const briefing = butler.generateSessionBriefing({
-      activeConvId: snap.conversationId,
-      cwd: snap.cwd || '',
-      workspaceUris: snap.workspaceUris || [],
-      tokenUsage: usage,
-      hardware: hw,
-    });
-    const shouldSpeak = req?.speak !== false && ttsEnabled && !IS_SMOKE_TEST && !(req?.auto && snap.voiceActive);
-    if (shouldSpeak && briefing.speechText) {
-      enqueueFairySpeech(briefing.speechText).catch(() => {});
-    }
-    pushStateToRenderer();
-    return {
-      ok: true,
-      kind: 'briefing',
-      mood: usage.budgetPct >= 90 ? 'alert' : 'smug',
-      quip: briefing.cardText,
-      speechText: briefing.speechText,
-      repos: briefing.repos,
-    };
-  }
-
-  if (action === 'power-report') {
-    const usage = getCachedTokenUsage(snap.conversationId, true);
-    const modelsLine = usage.topModels.length
-      ? usage.topModels.map((m) => `${m.label}: ${formatCompactTokens(m.uncached)}`).join(' · ')
-      : 'Chưa có lượt gọi model nào hôm nay';
-    const card =
-      `ĐIỆN NĂNG HDD (${usage.billLabel})\n` +
-      `• Hôm nay: ${formatCompactTokens(usage.todayUncached)} / ${formatCompactTokens(usage.budgetTokens)} (${usage.budgetPct}%)\n` +
-      `• Cache đọc: ${formatCompactTokens(usage.todayCacheRead)} · Phiên này: ${formatCompactTokens(usage.sessionUncached)}\n` +
-      `• Mô hình: ${modelsLine}\n` +
-      `• Lưu ý: Số liệu token thực tế từ log cục bộ so với Định mức HDD tự đặt.`;
-    const speechText = `Ghi nhận dữ liệu: Hôm nay hệ thống đã dùng ${formatCompactTokens(usage.todayUncached)} token mới, đạt ${usage.budgetPct}% định mức Điện năng HDD.`;
-    if (req?.speak && ttsEnabled && !IS_SMOKE_TEST && !snap.voiceActive) {
-      enqueueFairySpeech(speechText).catch(() => {});
-    }
-    return { ok: true, kind: 'power-report', mood: usage.budgetPct >= 90 ? 'alert' : 'smug', quip: card, tokenUsage: usage };
-  }
 
   if (action === 'read-clipboard') {
     const rawClip = readClipboardText(req?.clipboardText);
@@ -3430,47 +3284,6 @@ async function executeButlerAction(req = {}) {
       quip: next
         ? '— Đã bật Tự đọc Clipboard. Bất cứ đoạn văn bản nào Master copy từ trình duyệt hay ChatGPT/Claude sẽ được tôi đọc ngay.'
         : '— Đã tắt chế độ Tự đọc Clipboard, Master.',
-    };
-  }
-
-  if (action === 'open-workspace') {
-    const targetPath = resolveBestWorkspacePath(snap);
-    if (!targetPath) {
-      return { ok: false, mood: 'alert', quip: 'Chưa tìm thấy thư mục dự án nào trong Bộ nhớ HDD.' };
-    }
-    const err = await openPathNative(targetPath);
-    if (err) {
-      return { ok: false, mood: 'alert', quip: `Không mở được thư mục: ${err}` };
-    }
-    return { ok: true, kind: 'workspace', path: targetPath, mood: 'done', quip: `📂 Đã mở thư mục: ${targetPath}` };
-  }
-
-  if (action === 'git-status') {
-    const repos = butler.collectGitStatus({ cwd: snap.cwd || '', workspaceUris: snap.workspaceUris || [] });
-    if (!repos.length) {
-      return { ok: true, kind: 'git', repos: [], mood: 'idle', quip: 'Chưa phát hiện kho Git nào trong danh sách HDD.' };
-    }
-    const text = repos
-      .map((r) => `🌿 ${r.name} [${r.branch}]: ${r.dirtyCount === 0 ? 'sạch' : `${r.dirtyCount} thay đổi`}${r.ahead ? ` · ↑${r.ahead}` : ''}`)
-      .join('\n');
-    return { ok: true, kind: 'git', repos, mood: repos.some((r) => r.dirtyCount > 0) ? 'working' : 'done', quip: text };
-  }
-
-  if (action === 'pomodoro-start') {
-    const mins = Math.max(1, Math.min(120, Math.round(Number(req?.minutes) || 25)));
-    const pomo = startPomodoro(mins);
-    const quip = `⏱ Đã đặt đồng hồ tập trung ${mins} phút. Mời Master làm việc — đừng để tôi bắt gặp ngài xao nhãng.`;
-    if (ttsEnabled && !IS_SMOKE_TEST && !snap.voiceActive) enqueueFairySpeech(quip).catch(() => {});
-    return { ok: true, kind: 'pomodoro', pomodoro: pomo, mood: 'working', quip };
-  }
-
-  if (action === 'pomodoro-stop') {
-    const had = stopPomodoro(false);
-    return {
-      ok: true,
-      kind: 'pomodoro',
-      mood: 'idle',
-      quip: had ? '⏱ Đã hủy đồng hồ Pomodoro, Master.' : 'Hiện không có bộ đếm Pomodoro nào đang chạy.',
     };
   }
 
@@ -3538,8 +3351,8 @@ async function executeButlerAction(req = {}) {
       ok: true,
       kind: 'memory',
       mood: 'idle',
-      quip: `BỘ NHỚ H.D.D (${mem.stats.totalSessions || 1} phiên · ${mem.stats.pomodorosCompleted || 0} Pomodoro)\n${lines}`,
-      butler: buildButlerSnapshotField(snap.conversationId, false),
+      quip: `BỘ NHỚ H.D.D (${mem.stats.totalSessions || 1} phiên)\n${lines}`,
+      butler: buildButlerSnapshotField(),
     };
   }
 
@@ -3555,7 +3368,6 @@ async function executeButlerAction(req = {}) {
 
 async function shutdownEngine() {
   peerSync.stop();
-  companion.stopHardwareTimer();
   if (IS_WIN && !IS_SMOKE_TEST && voiceWorkerReady && voiceWorker && voiceWorker.stdin && !voiceWorker.killed) {
     await Promise.race([
       sendVoiceWorkerCommand('UNMUTE_ANTIGRAVITY', {}, 350),
@@ -3566,7 +3378,6 @@ async function shutdownEngine() {
   clearInterval(activeAppTimer);
   clearInterval(alertTimer);
   clearInterval(clipboardTimer);
-  clearInterval(pomodoroTimer);
   clearTimeout(uiaPollTimer);
   clearTimeout(voiceDebounceTimer);
   clearTimeout(vcDebounceTimer);
@@ -3635,9 +3446,6 @@ async function dispatchRpcMethod(method, params = {}) {
           ? params.clipboardText
           : readClipboardText();
       }
-      if (params && params.dailyTokenBudget !== undefined) {
-        lastTokenScanAt = 0;
-      }
       if (params && params.peerSync) {
         peerSync.reconfigure();
       }
@@ -3673,7 +3481,7 @@ async function dispatchRpcMethod(method, params = {}) {
 if (IS_SELF_TEST) {
   const snap = readSnapshot();
   const report = {
-    ok: Boolean(snap && typeof snap === 'object' && snap.butler && snap.butler.tokenUsage),
+    ok: Boolean(snap && typeof snap === 'object' && snap.butler && snap.butler.preferences),
     mood: snap?.mood || '',
     ttsWorkerSpawned: Boolean(ttsWorker),
     voiceWorkerSpawned: Boolean(voiceWorker),

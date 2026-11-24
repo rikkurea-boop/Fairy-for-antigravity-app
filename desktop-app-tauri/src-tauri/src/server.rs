@@ -225,7 +225,6 @@ pub fn protocol_url_to_control_cmd(raw_url: &str) -> Option<&'static str> {
     match route.as_str() {
         "" | "boot" | "start" => Some("replay-boot"),
         "greet" => Some("replay-greet"),
-        "briefing" | "report" => Some("briefing-now"),
         "instant" | "butler" => Some("open-instant"),
         "toggle" | "bubble" => Some("toggle-bubble"),
         "read-clipboard" | "clipboard" => Some("read-clipboard"),
@@ -327,7 +326,6 @@ async fn handle_local_cmd(
             | "toggle-bubble"
             | "open-instant"
             | "open-settings"
-            | "briefing-now"
             | "reset-pos"
             | "toggle-eye"
             | "switch-persona"

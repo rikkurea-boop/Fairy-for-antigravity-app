@@ -615,9 +615,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let i_persona = MenuItem::with_id(app, "switch-persona", "🎭 Đổi AI: Fairy ↔ Youkai", true, None::<&str>)?;
     let i_bubble = MenuItem::with_id(app, "toggle-bubble", "💬 Bật / Tắt bong bóng (Alt+Shift+F)", true, None::<&str>)?;
     let i_instant = MenuItem::with_id(app, "open-instant", "⚡ Mở Trợ lý Tức thì (Alt+Shift+A)", true, None::<&str>)?;
-    let i_brief = MenuItem::with_id(app, "briefing-now", "📋 Báo cáo H.D.D ngay", true, None::<&str>)?;
     let i_clip = MenuItem::with_id(app, "read-clipboard", "🔊 Đọc Clipboard ngay (Alt+Shift+R)", true, None::<&str>)?;
-    let i_pomo = MenuItem::with_id(app, "pomodoro-25", "⏱ Pomodoro 25 phút", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let i_set = MenuItem::with_id(app, "open-settings", "⚙ Cài đặt H.D.D & Biểu cảm", true, None::<&str>)?;
     let i_reset = MenuItem::with_id(app, "reset-pos", "↺ Đặt lại vị trí mắt (25vw / 52vh)", true, None::<&str>)?;
@@ -628,7 +626,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(
         app,
         &[
-            &i_recall, &i_boot, &i_greet, &i_persona, &i_bubble, &i_instant, &i_brief, &i_clip, &i_pomo,
+            &i_recall, &i_boot, &i_greet, &i_persona, &i_bubble, &i_instant, &i_clip,
             &sep1,
             &i_set, &i_reset, &i_eye,
             &sep2,
@@ -668,22 +666,6 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                         server::remove_desktop_endpoint_file_if_owned();
                     }
                     app_clone.exit(0);
-                });
-                return;
-            }
-            if id == "pomodoro-25" {
-                let app_clone = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let state = app_clone.state::<AppState>();
-                    if let Ok(res) = state
-                        .engine
-                        .call("butlerAction", json!({ "action": "pomodoro-start", "minutes": 25 }))
-                        .await
-                    {
-                        if res.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-                            let _ = app_clone.emit("fairy:butler-event", res);
-                        }
-                    }
                 });
                 return;
             }
@@ -753,18 +735,31 @@ fn get_cursor_physical(win: &WebviewWindow) -> Option<(f64, f64)> {
 fn start_hover_recovery_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut tick: u32 = 0;
+        let mut idle_ticks: u32 = 0;
         let mut last_gx: f64 = -99999.0;
         let mut last_gy: f64 = -99999.0;
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(33)).await;
-            tick = tick.wrapping_add(1);
             let state = app.state::<AppState>();
             let in_dock = state
                 .overlay_phase
                 .lock()
                 .map(|p| *p == "dock")
                 .unwrap_or(false);
+            let sleep_ms = if !in_dock {
+                120
+            } else if idle_ticks > 20 {
+                if state.ignore_mouse.load(Ordering::Relaxed) {
+                    65
+                } else {
+                    100
+                }
+            } else {
+                33
+            };
+            tokio::time::sleep(std::time::Duration::from_millis(sleep_ms)).await;
+            tick = tick.wrapping_add(1);
             if !in_dock {
+                idle_ticks = 0;
                 continue;
             }
             let Some(win) = app.get_webview_window("main") else {
@@ -775,12 +770,20 @@ fn start_hover_recovery_loop(app: AppHandle) {
             };
             let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
             let Some((px, py)) = get_cursor_physical(&win) else {
+                idle_ticks = idle_ticks.saturating_add(1);
                 continue;
             };
             let sx = px / scale;
             let sy = py / scale;
             let lx = (px - win_pos.x as f64) / scale;
             let ly = (py - win_pos.y as f64) / scale;
+
+            let moved = (sx - last_gx).abs() >= 2.0 || (sy - last_gy).abs() >= 2.0;
+            if moved {
+                idle_ticks = 0;
+            } else {
+                idle_ticks = idle_ticks.saturating_add(1);
+            }
 
             if tick % 2 == 0 && ((sx - last_gx).abs() >= 4.0 || (sy - last_gy).abs() >= 4.0) {
                 last_gx = sx;
@@ -810,6 +813,7 @@ fn start_hover_recovery_loop(app: AppHandle) {
                     })
                     .unwrap_or(false);
                 if hit {
+                    idle_ticks = 0;
                     state.ignore_mouse.store(false, Ordering::Relaxed);
                     let _ = win.set_ignore_cursor_events(false);
                 }
@@ -820,11 +824,18 @@ fn start_hover_recovery_loop(app: AppHandle) {
 
 fn start_clipboard_watcher(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let mut last_seen = read_native_clipboard();
+        let mut was_enabled = false;
+        let mut last_seen = String::new();
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(650)).await;
             let state = app.state::<AppState>();
             if !state.engine.clipboard_watch.load(Ordering::Relaxed) {
+                was_enabled = false;
+                continue;
+            }
+            if !was_enabled {
+                was_enabled = true;
+                last_seen = read_native_clipboard();
                 continue;
             }
             let current = read_native_clipboard();
