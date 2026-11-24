@@ -279,6 +279,12 @@
           "markdownDescription": "Enables the speak_text command without any pre-configured scope."
         },
         {
+          "description": "Enables the start_native_drag command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-native-drag",
+          "markdownDescription": "Enables the start_native_drag command without any pre-configured scope."
+        },
+        {
           "description": "Enables the trigger_voice command without any pre-configured scope.",
           "type": "string",
           "const": "allow-trigger-voice",
@@ -391,6 +397,12 @@
           "type": "string",
           "const": "deny-speak-text",
           "markdownDescription": "Denies the speak_text command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_native_drag command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-native-drag",
+          "markdownDescription": "Denies the start_native_drag command without any pre-configured scope."
         },
         {
           "description": "Denies the trigger_voice command without any pre-configured scope.",
