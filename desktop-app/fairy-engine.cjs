@@ -6,6 +6,7 @@
  */
 const { execFile, execFileSync, spawn } = require('node:child_process');
 const {
+  appendFileSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -46,6 +47,7 @@ const ROOT_DIR = __dirname;
 const PLUGIN_ROOT = join(ROOT_DIR, '..', 'antigravity-plugin');
 const APP_DATA_DIR = join(homedir(), '.gemini', 'antigravity');
 const STATE_FILE = join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'state.json');
+const VOICE_LOG_FILE = join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'fairy-voice.log');
 const SIDECAR_INFO_FILE = join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'sidecar.json');
 const BRIDGE_INBOX_FILE = join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'bridge-inbox.json');
 const SIDECAR_LOG_FILE = join(APP_DATA_DIR, 'sidecar_data', 'fairy-zzz', 'fairy-hud', 'logs', 'sidecar.log');
@@ -76,6 +78,30 @@ function emitEvent(event, payload) {
     process.stdout.write(`${JSON.stringify({ event, payload })}\n`);
   } catch {
     // Ignore stdout write error during teardown.
+  }
+}
+
+let voiceLogDirReady = false;
+function appendVoiceLog(event, detail = {}) {
+  if (IS_SMOKE_TEST || IS_SELF_TEST || process.env.FAIRY_TEST_EXPORT === '1') return;
+  try {
+    if (!voiceLogDirReady) {
+      mkdirSync(dirname(VOICE_LOG_FILE), { recursive: true });
+      voiceLogDirReady = true;
+    }
+    if (existsSync(VOICE_LOG_FILE)) {
+      const st = statSync(VOICE_LOG_FILE);
+      if (st.size > 256 * 1024) {
+        const buf = readFileSync(VOICE_LOG_FILE);
+        const tail = buf.subarray(Math.max(0, buf.length - 128 * 1024)).toString('utf-8');
+        const nl = tail.indexOf('\n');
+        writeFileSync(VOICE_LOG_FILE, nl >= 0 ? tail.slice(nl + 1) : tail, 'utf-8');
+      }
+    }
+    const row = { ts: new Date().toISOString(), event, ...detail };
+    appendFileSync(VOICE_LOG_FILE, `${JSON.stringify(row)}\n`, 'utf-8');
+  } catch {
+    // Ignore non-critical voice diagnostics log write errors.
   }
 }
 
@@ -1006,7 +1032,7 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
     const ownerStartMs = ownerChat?.startedAt ? Date.parse(ownerChat.startedAt) || 0 : 0;
     const lastVoiceTime = (lastVoiceLine?.time ? Date.parse(lastVoiceLine.time) : 0) || ownerStartMs || startedAtMs || st.mtimeMs;
     const voiceSessionEnded = Boolean(stoppedAtMs > 0 && stoppedAtMs >= lastVoiceTime && now - stoppedAtMs > 4500);
-    const isRunning = Boolean(startedAtMs > 0 && !stoppedAtMs && now - Math.max(startedAtMs, lastVoiceTime, st.mtimeMs) < 120000);
+    const isRunning = Boolean(startedAtMs > 0 && !stoppedAtMs && now - Math.max(startedAtMs, lastVoiceTime, st.mtimeMs) < 180000);
     const isRecentLine = Boolean(lastVoiceText) && lastVoiceTime > 0 && now - lastVoiceTime < 25000 && !voiceSessionEnded;
 
     const fileBase = String(filePath).split(/[\\/]/).pop() || '';
@@ -1015,6 +1041,7 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
     return {
       voiceConvId: fileConvId,
       voiceActive: isRunning || isRecentLine,
+      vcRunning: isRunning,
       voiceSessionEnded,
       lastVoiceText,
       lastVoiceTime,
@@ -1032,7 +1059,7 @@ function readLatestVoiceChatState(convId, now = Date.now()) {
   const MAX_VOICE_AGE_MS = 10 * 60 * 1000;
   try {
     if (!existsSync(VOICE_CHATS_DIR)) {
-      return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
+      return { voiceConvId: '', voiceActive: false, vcRunning: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
     }
     let exact = null;
     if (convId && CONV_ID_RE.test(convId)) {
@@ -1051,9 +1078,9 @@ function readLatestVoiceChatState(convId, now = Date.now()) {
         bestStamp = stamp;
       }
     }
-    return best || { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
+    return best || { voiceConvId: '', voiceActive: false, vcRunning: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
   } catch {
-    return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
+    return { voiceConvId: '', voiceActive: false, vcRunning: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
   }
 }
 
@@ -1358,6 +1385,7 @@ function readSnapshot() {
       dialogueQuip: uiaFreshText?.text ? `🎙️ ${uiaFreshText.text}` : '',
       lastReplySpeech: '',
       voiceActive: uiaOpen,
+      vcRunning: false,
       voiceSessionEnded: false,
       lastVoiceText: '',
       lastVoiceTime: 0,
@@ -1393,7 +1421,7 @@ function readSnapshot() {
     : { userText: '', modelText: '', modelRawText: '', liveTalkerText: '', liveTalkerTime: '', liveTalkerComplete: false, recentUserTexts: [], hasStepError: false, mtimeMs: 0 };
   const voiceChat = backgroundActivated
     ? readLatestVoiceChatState(entry.conversationId, now)
-    : { voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+    : { voiceActive: false, vcRunning: false, lastVoiceText: '', lastVoiceTime: 0 };
   const vcFileEnded = Boolean(voiceChat.voiceSessionEnded);
   if (uiaOpen) {
     voiceChat.voiceActive = true;
@@ -1450,6 +1478,7 @@ function readSnapshot() {
     dialogueQuip: analysis.dialogueQuip,
     lastReplySpeech: buildSpeechSummaryFromModel(effectiveModelRaw),
     voiceActive: Boolean(voiceChat.voiceActive || uiaOpen),
+    vcRunning: Boolean(voiceChat.vcRunning),
     voiceSessionEnded: Boolean(vcFileEnded && !uiaOpen),
     vcFileEnded,
     lastVoiceText: voiceChat.lastVoiceText || '',
@@ -1666,10 +1695,16 @@ function extractUnspokenSpeech(rawText, maxLen = 680, opts = {}) {
 function pushStateToRenderer() {
   if (IS_SELF_TEST) return;
   const snap = readSnapshot();
+  const nextVcRunning = Boolean(snap.vcRunning);
+  if (nextVcRunning !== agVcRunning) {
+    agVcRunning = nextVcRunning;
+    appendVoiceLog('vc_running_change', { vcRunning: agVcRunning, voiceConvId: snap.voiceConvId || '' });
+  }
+  syncAntigravityMuteState(false, agVcRunning ? 'vc_running' : 'vc_idle');
   const b = snap.butler || {};
   const peerSig = computePeerStatusSig(b.peerSync);
   const bSig = `${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.pinnedNotes?.length || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${peerSig}`;
-  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${bSig}`;
+  const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.vcRunning ? 1 : 0}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
   emitEvent('fairy:state', snap);
@@ -1820,16 +1855,97 @@ function startVoiceWorker() {
   }
 }
 
+const UIA_CLOSE_STREAK_MIN = 3;
+const UIA_CLOSE_GRACE_MS = 1800;
+const VOICE_TRIGGER_GRACE_MS = 4000;
+const MUTE_REENFORCE_INTERVAL_MS = 2500;
+
 let autoMuteAntigravity = true;
 let agVoiceModeOpen = false;
+let agVcRunning = false;
+let uiaClosedStreak = 0;
+let lastUiaVoiceOpenAt = 0;
+let lastVoiceTriggerAt = 0;
 let lastAppliedAgMute = null;
+let lastMuteEnforcedAt = 0;
 
-function syncAntigravityMuteState(force = false) {
+function evaluateAutoMuteDecision(st = {}, now = Date.now()) {
+  let nextVoiceModeOpen = Boolean(st.agVoiceModeOpen);
+  let nextClosedStreak = Math.max(0, Number(st.uiaClosedStreak) || 0);
+  let nextLastUiaVoiceOpenAt = Number(st.lastUiaVoiceOpenAt) || 0;
+  const triggerAt = Number(st.lastVoiceTriggerAt) || 0;
+
+  if (st.uiaSignal === true) {
+    nextVoiceModeOpen = true;
+    nextClosedStreak = 0;
+    nextLastUiaVoiceOpenAt = now;
+  } else if (st.uiaSignal === false) {
+    nextClosedStreak += 1;
+    const uiaGraceElapsed = now - nextLastUiaVoiceOpenAt >= UIA_CLOSE_GRACE_MS;
+    const triggerGraceElapsed = now - triggerAt >= VOICE_TRIGGER_GRACE_MS;
+    if (nextClosedStreak >= UIA_CLOSE_STREAK_MIN && uiaGraceElapsed && triggerGraceElapsed) {
+      nextVoiceModeOpen = false;
+    }
+  }
+
+  const triggerGraceActive = Boolean(triggerAt > 0 && now - triggerAt < VOICE_TRIGGER_GRACE_MS);
+  const sessionOpen = Boolean(nextVoiceModeOpen || st.agVcRunning || triggerGraceActive);
+  const shouldMute = Boolean(st.ttsEnabled && st.autoMuteAntigravity && sessionOpen);
+
+  let command = null;
+  if (st.force) {
+    command = shouldMute ? 'mute' : 'unmute';
+  } else if (shouldMute) {
+    const lastEnforced = Number(st.lastMuteEnforcedAt) || 0;
+    if (st.lastAppliedAgMute !== true || now - lastEnforced >= MUTE_REENFORCE_INTERVAL_MS) {
+      command = 'mute';
+    }
+  } else if (st.lastAppliedAgMute === true) {
+    command = 'unmute';
+  }
+
+  return {
+    agVoiceModeOpen: nextVoiceModeOpen,
+    uiaClosedStreak: nextClosedStreak,
+    lastUiaVoiceOpenAt: nextLastUiaVoiceOpenAt,
+    sessionOpen,
+    shouldMute,
+    command,
+  };
+}
+
+function syncAntigravityMuteState(force = false, reason = 'sync') {
   if (!IS_WIN || IS_SMOKE_TEST || IS_SELF_TEST || !voiceWorkerReady) return;
-  const shouldMute = Boolean(ttsEnabled && autoMuteAntigravity && agVoiceModeOpen);
-  if (!force && lastAppliedAgMute === shouldMute) return;
-  lastAppliedAgMute = shouldMute;
-  sendVoiceWorkerCommand(shouldMute ? 'MUTE_ANTIGRAVITY' : 'UNMUTE_ANTIGRAVITY', {}, 1500).catch(() => {});
+  const now = Date.now();
+  const prevApplied = lastAppliedAgMute;
+  const res = evaluateAutoMuteDecision(
+    {
+      ttsEnabled,
+      autoMuteAntigravity,
+      agVoiceModeOpen,
+      agVcRunning,
+      uiaClosedStreak,
+      lastUiaVoiceOpenAt,
+      lastVoiceTriggerAt,
+      lastAppliedAgMute,
+      lastMuteEnforcedAt,
+      force,
+    },
+    now
+  );
+  if (!res.command) return;
+  const mute = res.command === 'mute';
+  lastAppliedAgMute = mute;
+  if (mute) lastMuteEnforcedAt = now;
+  if (prevApplied !== mute) {
+    appendVoiceLog(mute ? 'ag_mute' : 'ag_unmute', {
+      reason,
+      agVoiceModeOpen: res.agVoiceModeOpen,
+      agVcRunning,
+      uiaClosedStreak: res.uiaClosedStreak,
+    });
+  }
+  sendVoiceWorkerCommand(mute ? 'MUTE_ANTIGRAVITY' : 'UNMUTE_ANTIGRAVITY', {}, 1500).catch(() => {});
 }
 
 function sendVoiceWorkerCommand(cmd, extra = {}, timeoutMs = 4000) {
@@ -1906,8 +2022,14 @@ async function triggerAntigravityVoice(payload = {}) {
         : 'VOICE_MODE';
   const shouldMuteNow = cmd === 'VOICE_MODE' && Boolean(ttsEnabled && autoMuteAntigravity);
   if (shouldMuteNow) {
+    const now = Date.now();
     agVoiceModeOpen = true;
+    lastUiaVoiceOpenAt = now;
+    lastVoiceTriggerAt = now;
+    uiaClosedStreak = 0;
     lastAppliedAgMute = true;
+    lastMuteEnforcedAt = 0;
+    appendVoiceLog('ag_mute', { reason: 'trigger_voice_mode' });
   }
   return sendVoiceWorkerCommand(
     cmd,
@@ -2507,6 +2629,13 @@ async function enqueueFairySpeech(text, opts = {}) {
     maxClauses,
     maxSentences,
   };
+  appendVoiceLog('speech_enqueued', {
+    persona: reqPersona,
+    isConvReply,
+    replaceQueue: entry.replaceQueue,
+    len: cleaned.length,
+    preview: cleaned.slice(0, 120),
+  });
 
   if (ttsBusy) {
     if (entry.replaceQueue && ttsSpeechQueue.length > 0) {
@@ -2672,6 +2801,12 @@ function dispatchVoiceCandidate(cand, st, source = 'voice', budgetSt = st) {
     b.lastVoiceStreamActivityAt = now;
 
     if (b.turnExhausted) {
+      appendVoiceLog('speech_skipped', {
+        reason: 'turn_exhausted',
+        source,
+        spokenChars: b.turnSpokenChars || 0,
+        preview: String(rawSource || '').slice(0, 100),
+      });
       markAllSentencesSeen(rawSource, now);
       return;
     }
@@ -2680,6 +2815,12 @@ function dispatchVoiceCandidate(cand, st, source = 'voice', budgetSt = st) {
     const remSentences = Math.max(0, SUMMARY_MAX_SENTENCES - (Number(b.turnSpokenSentences) || 0));
     if (remSentences <= 0 || remChars < 35) {
       b.turnExhausted = true;
+      appendVoiceLog('speech_skipped', {
+        reason: 'turn_budget_limit',
+        source,
+        remChars,
+        remSentences,
+      });
       markAllSentencesSeen(rawSource, now);
       return;
     }
@@ -2925,31 +3066,63 @@ async function pollLiveVoiceSubtitle() {
   uiaPollInFlight = true;
   let nextDelay = IS_MAC ? 1200 : 700;
   try {
+    const muteAgFlag = Boolean(ttsEnabled && autoMuteAntigravity);
     const res = IS_MAC
       ? await readMacVoiceSubtitle()
       : await sendVoiceWorkerCommand(
           'READ_VOICE_SUBTITLE',
-          { muteAg: false },
+          { muteAg: muteAgFlag },
           900
         );
     const now = Date.now();
     if (!res || !res.ok) {
       nextDelay = res?.error === 'mac_accessibility_or_timeout' ? 3000 : res?.error === 'window_not_found' ? 2000 : 1000;
     } else if (!res.voiceOpen) {
-      if (agVoiceModeOpen || lastAppliedAgMute === true) {
-        agVoiceModeOpen = false;
-        syncAntigravityMuteState(false);
+      const prevVoiceOpen = agVoiceModeOpen;
+      const dec = evaluateAutoMuteDecision(
+        {
+          ttsEnabled,
+          autoMuteAntigravity,
+          agVoiceModeOpen,
+          agVcRunning,
+          uiaClosedStreak,
+          lastUiaVoiceOpenAt,
+          lastVoiceTriggerAt,
+          lastAppliedAgMute,
+          lastMuteEnforcedAt,
+          uiaSignal: false,
+        },
+        now
+      );
+      uiaClosedStreak = dec.uiaClosedStreak;
+      agVoiceModeOpen = dec.agVoiceModeOpen;
+      if (prevVoiceOpen && !agVoiceModeOpen) {
+        appendVoiceLog('uia_voice_close', { uiaClosedStreak, agVcRunning });
+        const wasOpen = Boolean(liveUiaSubtitle?.voiceOpen);
+        if (wasOpen) {
+          liveUiaSubtitle = null;
+          pushStateToRenderer();
+        }
       }
-      const wasOpen = Boolean(liveUiaSubtitle?.voiceOpen);
-      if (wasOpen) {
-        liveUiaSubtitle = null;
-        pushStateToRenderer();
-      }
+      syncAntigravityMuteState(false, 'uia_closed');
       nextDelay = IS_MAC ? 1200 : 700;
     } else {
-      if (!agVoiceModeOpen) {
-        agVoiceModeOpen = true;
-        syncAntigravityMuteState(false);
+      const wasVoiceOpen = agVoiceModeOpen;
+      uiaClosedStreak = 0;
+      lastUiaVoiceOpenAt = now;
+      agVoiceModeOpen = true;
+      if (!wasVoiceOpen) {
+        appendVoiceLog('uia_voice_open', { timer: String(res.timer || '') });
+      }
+      if (IS_WIN && muteAgFlag) {
+        const prevApplied = lastAppliedAgMute;
+        lastAppliedAgMute = true;
+        lastMuteEnforcedAt = now;
+        if (prevApplied !== true) {
+          appendVoiceLog('ag_mute', { reason: 'uia_open_inline', agVcRunning });
+        }
+      } else {
+        syncAntigravityMuteState(false, 'uia_open');
       }
       nextDelay = IS_MAC ? 500 : 350;
       const rawSub = String(res.subtitle || '').replace(/\s+/g, ' ').trim();
@@ -3514,6 +3687,7 @@ if (IS_SELF_TEST) {
     getVcCandidate,
     getStopCandidate,
     registerKnownUserSpeech,
+    evaluateAutoMuteDecision,
     __setTestHooks: ({ onEnqueueSpeech, snapshotProvider, resetBaseline } = {}) => {
       if (typeof onEnqueueSpeech === 'function') {
         global.__fairyTestEnqueueHook = onEnqueueSpeech;

@@ -882,36 +882,11 @@ public static class AntigravityVoiceBridge {
         new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)
       );
 
-      for (int pass = 0; pass < 2; pass++) {
-        var renderHwnds = EnsureRenderWidgetHosts(hwnd, pass > 0);
-        for (int i = renderHwnds.Count - 1; i >= 0; i--) {
-          CollectSubtreeTextAndButtons(renderHwnds[i], cond, minTop, items);
-        }
-        if (items.Count == 0) {
-          CollectSubtreeTextAndButtons(hwnd, cond, minTop, items);
-        }
-        if (items.Count > 0) break;
-      }
-
-      if (items.Count == 0) {
-        return "{\"ok\":true,\"voiceOpen\":false,\"subtitle\":\"\"}";
-      }
-
       UiaTextItem endBtn = null;
       UiaTextItem timerItem = null;
       UiaTextItem agItem = null;
       var timerRx = new Regex(@"^(?:Antigravity\s+)?(\d{1,2}:\d{2})$", RegexOptions.IgnoreCase);
       var endRx = new Regex(@"^(?:[×✕xX]\s*)?(End|End\s+voice.*|Stop\s+voice.*|Kết\s+thúc.*)$", RegexOptions.IgnoreCase);
-
-      foreach (var it in items) {
-        if (it.Kind == ControlType.Button && endRx.IsMatch(it.Text) && it.Rect.Left >= winRc.Left + winW * 0.35) {
-          if (endBtn == null || it.CenterY > endBtn.CenterY) endBtn = it;
-        } else if (it.Kind == ControlType.Text && timerRx.IsMatch(it.Text)) {
-          if (timerItem == null || it.CenterY > timerItem.CenterY) timerItem = it;
-        } else if (it.Kind == ControlType.Text && it.Text.Equals("Antigravity", StringComparison.OrdinalIgnoreCase)) {
-          if (agItem == null || it.CenterY > agItem.CenterY) agItem = it;
-        }
-      }
 
       bool voiceOpen = false;
       double headerBottom = 0;
@@ -919,39 +894,77 @@ public static class AntigravityVoiceBridge {
       double cardRight = winRc.Right - 8;
       string timerText = "";
 
-      if (endBtn != null) {
-        int headerSiblings = 0;
-        double minRowX = endBtn.Rect.Left;
+      for (int pass = 0; pass < 2; pass++) {
+        if (pass > 0) {
+          long nowTick = Environment.TickCount & 0x7FFFFFFF;
+          bool cacheStale = nowTick < _lastWakeTick || (nowTick - _lastWakeTick) >= 2500;
+          if (!cacheStale) break;
+        }
+        items.Clear();
+        endBtn = null;
+        timerItem = null;
+        agItem = null;
+        voiceOpen = false;
+        headerBottom = 0;
+        cardLeft = winRc.Left + winW * 0.25;
+        cardRight = winRc.Right - 8;
+        timerText = "";
+
+        var renderHwnds = EnsureRenderWidgetHosts(hwnd, pass > 0);
+        for (int i = renderHwnds.Count - 1; i >= 0; i--) {
+          CollectSubtreeTextAndButtons(renderHwnds[i], cond, minTop, items);
+        }
+        if (items.Count == 0) {
+          CollectSubtreeTextAndButtons(hwnd, cond, minTop, items);
+        }
+        if (items.Count == 0) continue;
+
         foreach (var it in items) {
-          if (it == endBtn) continue;
-          if (Math.Abs(it.CenterY - endBtn.CenterY) <= 24.0 && it.Rect.Right <= endBtn.Rect.Left + 8) {
-            if (it.Kind == ControlType.Button) headerSiblings++;
-            if (it.Rect.Left < minRowX && it.Rect.Left >= winRc.Left + winW * 0.15) {
-              minRowX = it.Rect.Left;
+          if (it.Kind == ControlType.Button && endRx.IsMatch(it.Text) && it.Rect.Left >= winRc.Left + winW * 0.35) {
+            if (endBtn == null || it.CenterY > endBtn.CenterY) endBtn = it;
+          } else if (it.Kind == ControlType.Text && timerRx.IsMatch(it.Text)) {
+            if (timerItem == null || it.CenterY > timerItem.CenterY) timerItem = it;
+          } else if (it.Kind == ControlType.Text && it.Text.Equals("Antigravity", StringComparison.OrdinalIgnoreCase)) {
+            if (agItem == null || it.CenterY > agItem.CenterY) agItem = it;
+          }
+        }
+
+        if (endBtn != null) {
+          int headerSiblings = 0;
+          double minRowX = endBtn.Rect.Left;
+          foreach (var it in items) {
+            if (it == endBtn) continue;
+            if (Math.Abs(it.CenterY - endBtn.CenterY) <= 24.0 && it.Rect.Right <= endBtn.Rect.Left + 8) {
+              if (it.Kind == ControlType.Button) headerSiblings++;
+              if (it.Rect.Left < minRowX && it.Rect.Left >= winRc.Left + winW * 0.15) {
+                minRowX = it.Rect.Left;
+              }
             }
           }
-        }
-        bool hasTimerOnRow = timerItem != null && Math.Abs(timerItem.CenterY - endBtn.CenterY) <= 28.0;
-        bool hasAgOnRow = agItem != null && Math.Abs(agItem.CenterY - endBtn.CenterY) <= 28.0;
-        if (hasTimerOnRow || hasAgOnRow || headerSiblings >= 2) {
+          bool hasTimerOnRow = timerItem != null && Math.Abs(timerItem.CenterY - endBtn.CenterY) <= 28.0;
+          bool hasAgOnRow = agItem != null && Math.Abs(agItem.CenterY - endBtn.CenterY) <= 28.0;
+          if (hasTimerOnRow || hasAgOnRow || headerSiblings >= 2) {
+            voiceOpen = true;
+            headerBottom = endBtn.Rect.Bottom;
+            if (hasTimerOnRow) {
+              headerBottom = Math.Max(headerBottom, timerItem.Rect.Bottom);
+              timerText = timerRx.Match(timerItem.Text).Groups[1].Value;
+              minRowX = Math.Min(minRowX, timerItem.Rect.Left - 90);
+            }
+            if (hasAgOnRow) {
+              minRowX = Math.Min(minRowX, agItem.Rect.Left - 24);
+            }
+            cardLeft = Math.Max(winRc.Left + 10, minRowX - 36);
+            cardRight = Math.Min(winRc.Right - 4, endBtn.Rect.Right + 24);
+          }
+        } else if (timerItem != null && agItem != null && Math.Abs(timerItem.CenterY - agItem.CenterY) <= 22.0) {
           voiceOpen = true;
-          headerBottom = endBtn.Rect.Bottom;
-          if (hasTimerOnRow) {
-            headerBottom = Math.Max(headerBottom, timerItem.Rect.Bottom);
-            timerText = timerRx.Match(timerItem.Text).Groups[1].Value;
-            minRowX = Math.Min(minRowX, timerItem.Rect.Left - 90);
-          }
-          if (hasAgOnRow) {
-            minRowX = Math.Min(minRowX, agItem.Rect.Left - 24);
-          }
-          cardLeft = Math.Max(winRc.Left + 10, minRowX - 36);
-          cardRight = Math.Min(winRc.Right - 4, endBtn.Rect.Right + 24);
+          headerBottom = Math.Max(timerItem.Rect.Bottom, agItem.Rect.Bottom);
+          cardLeft = Math.Max(winRc.Left + 10, agItem.Rect.Left - 36);
+          timerText = timerRx.Match(timerItem.Text).Groups[1].Value;
         }
-      } else if (timerItem != null && agItem != null && Math.Abs(timerItem.CenterY - agItem.CenterY) <= 22.0) {
-        voiceOpen = true;
-        headerBottom = Math.Max(timerItem.Rect.Bottom, agItem.Rect.Bottom);
-        cardLeft = Math.Max(winRc.Left + 10, agItem.Rect.Left - 36);
-        timerText = timerRx.Match(timerItem.Text).Groups[1].Value;
+
+        if (voiceOpen) break;
       }
 
       if (!voiceOpen) {
@@ -1250,7 +1263,11 @@ public static class AntigravityVoiceBridge {
     GetWindowRect(hwnd, out winRc);
 
     if (cmd == "READ_VOICE_SUBTITLE") {
-      return ReadVoiceModeSubtitle(hwnd, winRc);
+      string subJson = ReadVoiceModeSubtitle(hwnd, winRc);
+      if (muteAg && subJson.IndexOf("\"voiceOpen\":true", StringComparison.Ordinal) >= 0) {
+        SetProcessMute("Antigravity", true);
+      }
+      return subJson;
     }
 
     FocusWindow(hwnd);
