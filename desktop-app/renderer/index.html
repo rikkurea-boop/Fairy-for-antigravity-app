@@ -82,6 +82,17 @@
         <span class="fz3-eye-scan" aria-hidden="true"></span>
         <span class="fz3-eye-flash" aria-hidden="true"></span>
       </div>
+      <div class="fz3-drop-split" aria-hidden="true">
+        <div class="fz3-drop-half is-left">
+          <span class="fz3-drop-ico">📦</span>
+          <span class="fz3-drop-lbl">LƯU TRỮ</span>
+        </div>
+        <span class="fz3-drop-divider"></span>
+        <div class="fz3-drop-half is-right">
+          <span class="fz3-drop-ico">💬</span>
+          <span class="fz3-drop-lbl">VÀO CHAT</span>
+        </div>
+      </div>
       <span id="core-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
     </div>
 
@@ -94,6 +105,17 @@
         <div id="partner-eye-svg" class="fz3-eye-svg" aria-hidden="true"></div>
         <span class="fz3-eye-scan" aria-hidden="true"></span>
         <span class="fz3-eye-flash" aria-hidden="true"></span>
+      </div>
+      <div class="fz3-drop-split" aria-hidden="true">
+        <div class="fz3-drop-half is-left">
+          <span class="fz3-drop-ico">📦</span>
+          <span class="fz3-drop-lbl">LƯU TRỮ</span>
+        </div>
+        <span class="fz3-drop-divider"></span>
+        <div class="fz3-drop-half is-right">
+          <span class="fz3-drop-ico">💬</span>
+          <span class="fz3-drop-lbl">VÀO CHAT</span>
+        </div>
       </div>
       <span id="partner-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
     </div>
@@ -130,7 +152,7 @@
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
         <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
-        <button id="btn-peer-vault" type="button" class="fz3-vault-btn hidden" title="Kho Tệp H.D.D (Tailscale)">📦<span id="b-vault-count" class="fz3-vault-badge hidden">0</span></button>
+        <button id="btn-peer-vault" type="button" class="fz3-vault-btn hidden" title="Kho Dữ Liệu H.D.D (Tệp · Link · Ảnh · Video)">📦<span id="b-vault-count" class="fz3-vault-badge hidden">0</span></button>
         <button id="btn-peer-jump" type="button" class="fz3-bubble-x hidden" title="Dịch chuyển qua Cổng Hollow sang máy kia">⇄</button>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
         <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
@@ -156,7 +178,7 @@
       <div id="b-notes-box" class="fz3-notes-box fz3-bubble-detail hidden"></div>
       <div id="b-vault-box" class="fz3-vault-box hidden">
         <div class="fz3-vault-head">
-          <span class="fz3-vault-title">📦 Kho Tệp H.D.D (Tailscale)</span>
+          <span class="fz3-vault-title">📦 Kho Dữ Liệu H.D.D (Tailscale)</span>
           <div class="fz3-vault-head-acts">
             <button id="btn-vault-pick" type="button" class="fz3-mini-act" title="Chọn tệp đưa vào kho">+ Chọn tệp</button>
             <button id="btn-vault-open-dl" type="button" class="fz3-mini-act" title="Mở thư mục Downloads">📂</button>
@@ -288,7 +310,7 @@
 
           <div class="fz3-set-row">
             <div>
-              <div class="fz3-set-label">Tự gửi ngay khi thả vào icon</div>
+              <div class="fz3-set-label">Tự gửi ngay khi thả vào nửa phải (Chat)</div>
               <div class="fz3-set-desc">Tắt: chỉ dán sẵn vào thanh chat Antigravity chờ xác nhận</div>
             </div>
             <button id="sw-drop-autosend" type="button" class="fz3-set-switch" data-on="0"></button>
@@ -485,7 +507,7 @@
             <button id="btn-peer-code-push" type="button" class="fz3-set-btn">⬆ Đẩy sang máy kia</button>
           </div>
 
-          <div class="fz3-set-section-title">Kho Tệp H.D.D (Truyền trực tiếp qua Tailscale)</div>
+          <div class="fz3-set-section-title">Kho Dữ Liệu H.D.D (Tệp · Link · Ảnh · Video)</div>
           <div class="fz3-peer-btn-row">
             <button id="btn-peer-vault-pick" type="button" class="fz3-set-btn is-primary">📦 Gửi tệp vào Kho</button>
             <button id="btn-peer-vault-dl-dir" type="button" class="fz3-set-btn">📂 Downloads</button>

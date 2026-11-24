@@ -1654,12 +1654,13 @@ function getChatterPolicy(chatterLevel = 'lively', category = 'other') {
 }
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.wmv', '.flv']);
 const TEXT_CODE_EXTS = new Set([
   '.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.rs', '.go', '.java', '.c', '.cpp', '.h', '.cs',
   '.html', '.css', '.scss', '.json', '.yaml', '.yml', '.toml', '.md', '.txt', '.csv', '.log', '.sql', '.ps1', '.sh',
 ]);
 
-function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '', imageDataUrl = '', fromClipboard = false } = {}) {
+function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '', imageDataUrl = '', videoUrl = '', fromClipboard = false } = {}) {
   if (fromClipboard) {
     return { kind: 'clipboard' };
   }
@@ -1668,17 +1669,24 @@ function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '',
     ? paths.map((p) => String(p || '').trim()).filter((p) => p && existsSync(p))
     : [];
   const cleanUrl = String(url || '').trim() || extractFirstUrl(text);
+  const cleanVideoUrl = String(videoUrl || '').trim();
   const cleanText = String(text || '').trim();
   const cleanImgUrl = String(imageUrl || '').trim();
   const cleanImgData = String(imageDataUrl || '').trim();
 
   if (cleanPaths.length > 0) {
     const imgPaths = [];
+    const videoPaths = [];
     const otherPaths = [];
     for (const filePath of cleanPaths.slice(0, 6)) {
       const ext = extname(filePath).toLowerCase();
       if (IMAGE_EXTS.has(ext)) imgPaths.push(filePath);
-      else otherPaths.push(filePath);
+      else if (VIDEO_EXTS.has(ext)) {
+        videoPaths.push(filePath);
+        otherPaths.push(filePath);
+      } else {
+        otherPaths.push(filePath);
+      }
     }
     if (imgPaths.length > 0) {
       const extraText = [cleanText, ...otherPaths].filter(Boolean).join('\n');
@@ -1693,6 +1701,7 @@ function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '',
     }
     return {
       kind: 'file',
+      mediaType: videoPaths.length === cleanPaths.length ? 'video' : 'file',
       count: cleanPaths.length,
       paths: cleanPaths.slice(0, 6),
       names: cleanPaths.map((p) => basename(p)),
@@ -1711,12 +1720,16 @@ function prepareDroppedPayload({ paths = [], text = '', url = '', imageUrl = '',
     };
   }
 
-  if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) {
-    const note = cleanText && cleanText !== cleanUrl ? `\n${cleanText.slice(0, 600)}` : '';
+  const resolvedUrl = (cleanUrl && /^https?:\/\//i.test(cleanUrl))
+    ? cleanUrl
+    : (cleanVideoUrl && /^https?:\/\//i.test(cleanVideoUrl) ? cleanVideoUrl : '');
+  if (resolvedUrl) {
+    const note = cleanText && cleanText !== resolvedUrl ? `\n${cleanText.slice(0, 600)}` : '';
     return {
       kind: 'url',
-      url: cleanUrl,
-      text: `${cleanUrl}${note}`,
+      mediaType: resolvedUrl === cleanVideoUrl ? 'video' : undefined,
+      url: resolvedUrl,
+      text: `${resolvedUrl}${note}`,
     };
   }
 
@@ -2035,6 +2048,7 @@ function createCompanionOrchestrator({ butler, isTtsEnabled, enqueueSpeech, emit
         url: req?.url,
         imageUrl: req?.imageUrl,
         imageDataUrl: req?.imageDataUrl,
+        videoUrl: req?.videoUrl,
         fromClipboard: Boolean(req?.fromClipboard),
       });
       if (prepared.kind === 'empty') {

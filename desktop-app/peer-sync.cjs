@@ -11,7 +11,7 @@
  */
 const { execFile } = require('node:child_process');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
-const { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
+const { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const { basename, extname, join, resolve, sep } = require('node:path');
@@ -27,11 +27,72 @@ const {
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_WS_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_HTTP_DROP_BYTES = 16 * 1024 * 1024;
+const MAX_HTTP_VAULT_ITEM_BYTES = 22 * 1024 * 1024;
 const DISCONNECT_FAILSAFE_MS = 15_000;
 const SATELLITE_HANDSHAKE_MS = 2_500;
 const SATELLITE_GRACE_MS = 3_500;
 const SUMMON_TRANSIT_MS = 380;
 const VAULT_MAX_ITEMS = 60;
+const VAULT_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.avif']);
+const VAULT_VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.wmv', '.flv']);
+
+function isSafeHttpUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || '').trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return u.toString();
+    }
+  } catch {}
+  return '';
+}
+
+function inferFileVaultKind(nameOrPath) {
+  const ext = extname(String(nameOrPath || '')).toLowerCase();
+  if (VAULT_IMAGE_EXTS.has(ext)) return 'image';
+  if (VAULT_VIDEO_EXTS.has(ext)) return 'video';
+  return 'file';
+}
+
+function inferUrlMediaType(urlStr) {
+  try {
+    const u = new URL(String(urlStr || '').trim());
+    const host = u.hostname.toLowerCase();
+    const path = u.pathname.toLowerCase();
+    if (
+      /\.(mp4|mov|mkv|webm|avi|m4v)(?:$|\?)/i.test(path) ||
+      /(youtube\.com|youtu\.be|tiktok\.com|vimeo\.com|twitch\.tv|bilibili\.com|fb\.watch|dailymotion\.com)/i.test(host) ||
+      (host.includes('facebook.com') && /^\/(watch|reel)/i.test(path))
+    ) {
+      return 'video';
+    }
+    if (/\.(png|jpe?g|webp|gif|bmp|svg|avif)(?:$|\?)/i.test(path)) {
+      return 'image';
+    }
+  } catch {}
+  return 'web';
+}
+
+function extractFirstHttpUrl(rawText) {
+  const m = String(rawText || '').match(/https?:\/\/[^\s"'<>]+/i);
+  return m ? isSafeHttpUrl(m[0]) : '';
+}
+
+function deriveLinkDisplayName(urlStr, rawTitle = '') {
+  const cleanTitle = String(rawTitle || '').replace(/\s+/g, ' ').trim();
+  if (cleanTitle && cleanTitle !== urlStr && !/^https?:\/\//i.test(cleanTitle)) {
+    return cleanTitle.slice(0, 110);
+  }
+  try {
+    const u = new URL(urlStr);
+    const host = u.hostname.replace(/^www\./i, '');
+    const path = (u.pathname && u.pathname !== '/') ? u.pathname.replace(/\/+$/, '') : '';
+    const suffix = `${path}${u.search ? u.search.slice(0, 28) : ''}`;
+    const label = suffix ? `${host}${suffix}` : host;
+    return label.slice(0, 110);
+  } catch {
+    return String(urlStr || 'Liên kết').slice(0, 110);
+  }
+}
 
 function isTailscaleIp(ip) {
   const parts = String(ip || '').trim().split('.').map((n) => Number(n));
@@ -566,12 +627,57 @@ function createPeerSyncManager(opts = {}) {
       const nextItems = [];
       vaultPathMap.clear();
       for (const row of parsed.slice(0, VAULT_MAX_ITEMS)) {
-        if (!row || !row.id || !row.localPath || !existsSync(row.localPath)) continue;
+        if (!row || !row.id) continue;
+        const rawKind = String(row.kind || '').trim();
+        if (rawKind === 'link') {
+          const safeUrl = isSafeHttpUrl(row.url);
+          if (!safeUrl) continue;
+          nextItems.push({
+            id: String(row.id),
+            kind: 'link',
+            mediaType: String(row.mediaType || inferUrlMediaType(safeUrl)),
+            name: String(row.name || deriveLinkDisplayName(safeUrl)).replace(/\s+/g, ' ').trim().slice(0, 140) || safeUrl,
+            url: safeUrl,
+            sourceUrl: safeUrl,
+            content: String(row.content || '').slice(0, 4096),
+            size: Number(row.size) || Buffer.byteLength(safeUrl, 'utf8'),
+            ext: '',
+            fromDeviceId: String(row.fromDeviceId || ''),
+            fromDeviceName: String(row.fromDeviceName || ''),
+            createdAt: Number(row.createdAt) || Date.now(),
+            isManagedCopy: false,
+          });
+          continue;
+        }
+        if (rawKind === 'text') {
+          const content = String(row.content || row.name || '').trim().slice(0, 65_536);
+          if (!content) continue;
+          nextItems.push({
+            id: String(row.id),
+            kind: 'text',
+            mediaType: 'text',
+            name: String(row.name || content.replace(/\s+/g, ' ').slice(0, 80)).trim().slice(0, 140),
+            url: '',
+            sourceUrl: '',
+            content,
+            size: Number(row.size) || Buffer.byteLength(content, 'utf8'),
+            ext: '',
+            fromDeviceId: String(row.fromDeviceId || ''),
+            fromDeviceName: String(row.fromDeviceName || ''),
+            createdAt: Number(row.createdAt) || Date.now(),
+            isManagedCopy: false,
+          });
+          continue;
+        }
+        if (!row.localPath || !existsSync(row.localPath)) continue;
+        const safeName = sanitizeVaultFileName(row.name || basename(row.localPath));
         const cleanItem = {
           id: String(row.id),
-          name: sanitizeVaultFileName(row.name || basename(row.localPath)),
+          kind: (rawKind === 'image' || rawKind === 'video' || rawKind === 'file') ? rawKind : inferFileVaultKind(safeName),
+          name: safeName,
           size: Number(row.size) || 0,
           ext: String(row.ext || extname(row.localPath).toLowerCase()),
+          sourceUrl: String(row.sourceUrl || ''),
           fromDeviceId: String(row.fromDeviceId || ''),
           fromDeviceName: String(row.fromDeviceName || ''),
           createdAt: Number(row.createdAt) || Date.now(),
@@ -591,6 +697,10 @@ function createPeerSyncManager(opts = {}) {
       const kept = [];
       let pruned = false;
       for (const item of vaultItems) {
+        if (item.kind === 'link' || item.kind === 'text') {
+          kept.push({ ...item });
+          continue;
+        }
         const p = vaultPathMap.get(item.id);
         if (p && existsSync(p)) {
           kept.push({ ...item });
@@ -618,21 +728,7 @@ function createPeerSyncManager(opts = {}) {
     }
   }
 
-  function registerHubVaultFile({ localPath, name, size, fromDeviceId, fromDeviceName, isManagedCopy }) {
-    ensureHubVaultLoaded();
-    const cfg = readCfg();
-    const safeName = sanitizeVaultFileName(name || basename(localPath));
-    const item = {
-      id: `v-${randomBytes(6).toString('hex')}`,
-      name: safeName,
-      size: Number(size) || 0,
-      ext: extname(safeName).toLowerCase(),
-      fromDeviceId: String(fromDeviceId || cfg.deviceId),
-      fromDeviceName: String(fromDeviceName || cfg.deviceName || 'Peer'),
-      createdAt: Date.now(),
-      isManagedCopy: Boolean(isManagedCopy),
-    };
-    vaultPathMap.set(item.id, String(localPath));
+  function commitHubVaultItem(item, newMsgOpts = {}) {
     vaultItems.unshift(item);
     while (vaultItems.length > VAULT_MAX_ITEMS) {
       const evicted = vaultItems.pop();
@@ -644,17 +740,231 @@ function createPeerSyncManager(opts = {}) {
     }
     saveHubVaultIndex();
     broadcastVaultSync(item);
+    const cfg = readCfg();
     if (item.fromDeviceId !== cfg.deviceId) {
       emitButlerEvent({
         kind: 'peer-vault-new',
         mood: 'smug',
         item,
-        quip: `— Ting~ ${item.fromDeviceName} vừa đưa ${item.name} (${formatVaultBytes(item.size)}) vào Kho Tệp H.D.D.`,
-        chip: '📦 TỆP MỚI',
+        quip: newMsgOpts.quip || `— Ting~ ${item.fromDeviceName} vừa đưa ${item.name} vào Kho Dữ Liệu H.D.D.`,
+        chip: newMsgOpts.chip || '📦 DỮ LIỆU MỚI',
       });
     }
     pushState();
     return item;
+  }
+
+  function registerHubVaultFile({ localPath, name, size, fromDeviceId, fromDeviceName, isManagedCopy, kind, sourceUrl }) {
+    ensureHubVaultLoaded();
+    const cfg = readCfg();
+    const safeName = sanitizeVaultFileName(name || basename(localPath));
+    const resolvedKind = (kind === 'image' || kind === 'video' || kind === 'file') ? kind : inferFileVaultKind(safeName);
+    const item = {
+      id: `v-${randomBytes(6).toString('hex')}`,
+      kind: resolvedKind,
+      name: safeName,
+      size: Number(size) || 0,
+      ext: extname(safeName).toLowerCase(),
+      sourceUrl: String(sourceUrl || ''),
+      fromDeviceId: String(fromDeviceId || cfg.deviceId),
+      fromDeviceName: String(fromDeviceName || cfg.deviceName || 'Peer'),
+      createdAt: Date.now(),
+      isManagedCopy: Boolean(isManagedCopy),
+    };
+    vaultPathMap.set(item.id, String(localPath));
+    const typeNoun = resolvedKind === 'image' ? 'hình ảnh' : (resolvedKind === 'video' ? 'video' : 'tệp');
+    const chip = resolvedKind === 'image' ? '🖼 ẢNH MỚI' : (resolvedKind === 'video' ? '🎬 VIDEO MỚI' : '📦 TỆP MỚI');
+    return commitHubVaultItem(item, {
+      quip: `— Ting~ ${item.fromDeviceName} vừa đưa ${typeNoun} ${item.name} (${formatVaultBytes(item.size)}) vào Kho Dữ Liệu H.D.D.`,
+      chip,
+    });
+  }
+
+  function registerHubVaultData({ kind, mediaType, name, url, content, fromDeviceId, fromDeviceName }) {
+    ensureHubVaultLoaded();
+    const cfg = readCfg();
+    if (kind === 'link') {
+      const safeUrl = isSafeHttpUrl(url);
+      if (!safeUrl) return null;
+      const mType = mediaType || inferUrlMediaType(safeUrl);
+      const displayName = deriveLinkDisplayName(safeUrl, name);
+      const note = String(content || '').trim().slice(0, 4096);
+      const item = {
+        id: `v-${randomBytes(6).toString('hex')}`,
+        kind: 'link',
+        mediaType: mType,
+        name: displayName,
+        url: safeUrl,
+        sourceUrl: safeUrl,
+        content: note,
+        size: Buffer.byteLength(safeUrl, 'utf8'),
+        ext: '',
+        fromDeviceId: String(fromDeviceId || cfg.deviceId),
+        fromDeviceName: String(fromDeviceName || cfg.deviceName || 'Peer'),
+        createdAt: Date.now(),
+        isManagedCopy: false,
+      };
+      const noun = mType === 'video' ? 'liên kết video' : (mType === 'image' ? 'liên kết ảnh' : 'liên kết');
+      return commitHubVaultItem(item, {
+        quip: `— Ting~ ${item.fromDeviceName} vừa lưu ${noun} ${item.name} vào Kho Dữ Liệu H.D.D.`,
+        chip: mType === 'video' ? '🎬 +VIDEO' : '🔗 +LINK',
+      });
+    }
+    const cleanContent = String(content || '').trim().slice(0, 65_536);
+    if (!cleanContent) return null;
+    const singleLine = cleanContent.replace(/\s+/g, ' ').trim();
+    const displayName = String(name || singleLine.slice(0, 80) || 'Ghi chú').trim().slice(0, 140);
+    const item = {
+      id: `v-${randomBytes(6).toString('hex')}`,
+      kind: 'text',
+      mediaType: 'text',
+      name: displayName,
+      url: '',
+      sourceUrl: '',
+      content: cleanContent,
+      size: Buffer.byteLength(cleanContent, 'utf8'),
+      ext: '',
+      fromDeviceId: String(fromDeviceId || cfg.deviceId),
+      fromDeviceName: String(fromDeviceName || cfg.deviceName || 'Peer'),
+      createdAt: Date.now(),
+      isManagedCopy: false,
+    };
+    return commitHubVaultItem(item, {
+      quip: `— Ting~ ${item.fromDeviceName} vừa lưu ghi chú vào Kho Dữ Liệu H.D.D.`,
+      chip: '📝 +GHI CHÚ',
+    });
+  }
+
+  function extFromImageMimeOrUrl(mimeStr = '', rawUrl = '') {
+    const m = String(mimeStr || '').toLowerCase();
+    if (m.includes('png')) return '.png';
+    if (m.includes('jpeg') || m.includes('jpg')) return '.jpg';
+    if (m.includes('webp')) return '.webp';
+    if (m.includes('gif')) return '.gif';
+    if (m.includes('svg')) return '.svg';
+    if (m.includes('avif')) return '.avif';
+    if (m.includes('bmp')) return '.bmp';
+    try {
+      const ext = extname(new URL(rawUrl).pathname).toLowerCase();
+      if (VAULT_IMAGE_EXTS.has(ext)) return ext;
+    } catch {}
+    return '.png';
+  }
+
+  async function saveWebImageToHubVault({ imageDataUrl = '', imageUrl = '', url = '', title = '', fromDeviceId, fromDeviceName }) {
+    let buf = null;
+    let ext = '.png';
+    const cleanData = String(imageDataUrl || '').trim();
+    const safeImgUrl = isSafeHttpUrl(imageUrl);
+    const safePageUrl = isSafeHttpUrl(url);
+
+    if (cleanData) {
+      const m = cleanData.match(/^data:image\/([a-z0-9+.-]+);base64,(.+)$/i);
+      if (m) {
+        try {
+          const decoded = Buffer.from(m[2], 'base64');
+          if (decoded.length > 0 && decoded.length <= 20 * 1024 * 1024) {
+            buf = decoded;
+            ext = extFromImageMimeOrUrl(m[1], '');
+          }
+        } catch {}
+      }
+    }
+
+    if (!buf && safeImgUrl && typeof fetch === 'function') {
+      try {
+        const res = await fetch(safeImgUrl, { signal: AbortSignal.timeout(10_000) });
+        if (res.ok) {
+          const ab = await res.arrayBuffer();
+          const downloaded = Buffer.from(ab);
+          if (downloaded.length > 0 && downloaded.length <= 20 * 1024 * 1024) {
+            buf = downloaded;
+            ext = extFromImageMimeOrUrl(res.headers.get('content-type') || '', safeImgUrl);
+          }
+        }
+      } catch {}
+    }
+
+    if (buf) {
+      let stem = String(title || '').replace(/\s+/g, ' ').trim();
+      if (!stem && safeImgUrl) {
+        try {
+          const uPath = basename(new URL(safeImgUrl).pathname || '');
+          stem = uPath ? uPath.replace(/\.[a-z0-9]+$/i, '') : new URL(safeImgUrl).hostname;
+        } catch {}
+      }
+      const rawName = `${stem || `web-image-${Date.now()}`}${ext}`;
+      const destPath = pickUniqueDestPath(vaultDir, rawName);
+      writeFileSync(destPath, buf);
+      return registerHubVaultFile({
+        localPath: destPath,
+        name: basename(destPath),
+        size: buf.length,
+        fromDeviceId,
+        fromDeviceName,
+        isManagedCopy: true,
+        kind: 'image',
+        sourceUrl: safeImgUrl || safePageUrl,
+      });
+    }
+
+    const fallbackUrl = safeImgUrl || safePageUrl;
+    if (fallbackUrl) {
+      return registerHubVaultData({
+        kind: 'link',
+        mediaType: safeImgUrl ? 'image' : inferUrlMediaType(fallbackUrl),
+        name: deriveLinkDisplayName(fallbackUrl, title),
+        url: fallbackUrl,
+        content: title || '',
+        fromDeviceId,
+        fromDeviceName,
+      });
+    }
+    return null;
+  }
+
+  async function ingestHubVaultItemPayload(payload = {}, fallbackDevice = {}) {
+    const cfg = readCfg();
+    const fromDeviceId = String(payload?.fromDeviceId || fallbackDevice.fromDeviceId || cfg.deviceId);
+    const fromDeviceName = String(payload?.fromDeviceName || fallbackDevice.fromDeviceName || cfg.deviceName || 'Peer');
+    const cleanImgData = String(payload?.imageDataUrl || '').trim();
+    const safeImgUrl = isSafeHttpUrl(payload?.imageUrl);
+    const safeVideoUrl = isSafeHttpUrl(payload?.videoUrl);
+    const cleanText = String(payload?.text || payload?.content || '').trim();
+    const safeUrl = isSafeHttpUrl(payload?.url) || safeVideoUrl || (cleanText && !/\s/.test(cleanText) ? extractFirstHttpUrl(cleanText) : '');
+    const title = String(payload?.title || payload?.name || '').trim();
+
+    if (cleanImgData || safeImgUrl) {
+      return saveWebImageToHubVault({
+        imageDataUrl: cleanImgData,
+        imageUrl: safeImgUrl,
+        url: safeUrl,
+        title,
+        fromDeviceId,
+        fromDeviceName,
+      });
+    }
+    if (safeUrl) {
+      return registerHubVaultData({
+        kind: 'link',
+        mediaType: safeVideoUrl && !isSafeHttpUrl(payload?.url) ? 'video' : inferUrlMediaType(safeUrl),
+        name: deriveLinkDisplayName(safeUrl, title || (cleanText && cleanText !== safeUrl ? cleanText : '')),
+        url: safeUrl,
+        content: cleanText && cleanText !== safeUrl ? cleanText : title,
+        fromDeviceId,
+        fromDeviceName,
+      });
+    }
+    if (cleanText) {
+      return registerHubVaultData({
+        kind: 'text',
+        name: title,
+        content: cleanText,
+        fromDeviceId,
+        fromDeviceName,
+      });
+    }
+    return null;
   }
 
   function deleteHubVaultItem(id) {
@@ -1463,6 +1773,24 @@ function createPeerSyncManager(opts = {}) {
         return;
       }
 
+      if (req.method === 'POST' && urlPath === '/api/peer/vault/item') {
+        try {
+          const body = await readJsonBody(req, MAX_HTTP_VAULT_ITEM_BYTES);
+          const item = await ingestHubVaultItemPayload(body, {
+            fromDeviceId: liveCfg.deviceId,
+            fromDeviceName: liveCfg.deviceName || 'Peer',
+          });
+          if (!item) {
+            sendJson(400, { ok: false, error: 'empty_vault_data' });
+            return;
+          }
+          sendJson(201, { ok: true, item });
+        } catch (err) {
+          sendJson(400, { ok: false, error: err?.message || 'bad_vault_item' });
+        }
+        return;
+      }
+
       if (req.method === 'GET' && urlPath.startsWith('/api/peer/vault/download/')) {
         ensureHubVaultLoaded();
         let targetId = '';
@@ -1584,7 +1912,28 @@ function createPeerSyncManager(opts = {}) {
         }
         try {
           const body = await readJsonBody(req, MAX_HTTP_DROP_BYTES);
-          const result = await handleRemoteDrop(body);
+          let effectivePayload = body;
+          const vId = String(body?.vaultItemId || '').trim();
+          if (vId) {
+            ensureHubVaultLoaded();
+            const vItem = vaultItems.find((it) => it.id === vId);
+            const vPath = vaultPathMap.get(vId);
+            if (!vItem) {
+              sendJson(404, { ok: false, error: 'vault_item_not_found' });
+              return;
+            }
+            if (vItem.kind === 'link') {
+              effectivePayload = { ...body, url: vItem.url, text: vItem.content || vItem.url, target: 'chat' };
+            } else if (vItem.kind === 'text') {
+              effectivePayload = { ...body, text: vItem.content || vItem.name, target: 'chat' };
+            } else if (vPath && existsSync(vPath)) {
+              effectivePayload = { ...body, paths: [vPath], target: 'chat' };
+            } else {
+              sendJson(404, { ok: false, error: 'vault_file_missing' });
+              return;
+            }
+          }
+          const result = await handleRemoteDrop(effectivePayload);
           sendJson(200, { ok: Boolean(result?.ok !== false), result });
         } catch (err) {
           sendJson(400, { ok: false, error: err?.message || 'drop_failed' });
@@ -1904,12 +2253,32 @@ function createPeerSyncManager(opts = {}) {
             const existsIdx = vaultItems.findIndex((it) => it.id === msg.item.id);
             if (existsIdx < 0) vaultItems.unshift(msg.item);
             if (msg.item.fromDeviceId && msg.item.fromDeviceId !== readCfg().deviceId) {
+              const kind = msg.item.kind || 'file';
+              const noun = kind === 'link'
+                ? (msg.item.mediaType === 'video' ? 'liên kết video' : 'liên kết')
+                : kind === 'text'
+                  ? 'ghi chú'
+                  : kind === 'image'
+                    ? 'hình ảnh'
+                    : kind === 'video'
+                      ? 'video'
+                      : 'tệp';
+              const sizePart = (kind === 'link' || kind === 'text') ? '' : ` (${formatVaultBytes(msg.item.size)})`;
+              const chip = kind === 'link'
+                ? (msg.item.mediaType === 'video' ? '🎬 VIDEO MỚI' : '🔗 LINK MỚI')
+                : kind === 'text'
+                  ? '📝 GHI CHÚ MỚI'
+                  : kind === 'image'
+                    ? '🖼 ẢNH MỚI'
+                    : kind === 'video'
+                      ? '🎬 VIDEO MỚI'
+                      : '📦 TỆP MỚI';
               emitButlerEvent({
                 kind: 'peer-vault-new',
                 mood: 'smug',
                 item: msg.item,
-                quip: `— Ting~ ${msg.item.fromDeviceName || 'PC'} vừa đưa ${msg.item.name} (${formatVaultBytes(msg.item.size)}) vào Kho Tệp H.D.D.`,
-                chip: '📦 TỆP MỚI',
+                quip: `— Ting~ ${msg.item.fromDeviceName || 'PC'} vừa đưa ${noun} ${msg.item.name}${sizePart} vào Kho Dữ Liệu H.D.D.`,
+                chip,
               });
             }
             pushState();
@@ -2257,18 +2626,21 @@ function createPeerSyncManager(opts = {}) {
   async function forwardDropToHub(payload = {}) {
     if (!shouldForwardDropToHub()) return { ok: false, error: 'remote_drop_disabled' };
     const outgoing = {
+      vaultItemId: String(payload.vaultItemId || ''),
       text: String(payload.text || ''),
       url: String(payload.url || ''),
+      videoUrl: String(payload.videoUrl || ''),
       imageUrl: String(payload.imageUrl || ''),
       imageDataUrl: String(payload.imageDataUrl || ''),
       persona: payload.persona === 'youkai' ? 'youkai' : 'fairy',
       fromClipboard: Boolean(payload.fromClipboard),
       autoSend: payload.autoSend,
+      target: payload.target || 'chat',
       fileName: '',
       fileBase64: '',
     };
     const paths = Array.isArray(payload.paths) ? payload.paths : [];
-    if (paths.length > 0 && existsSync(paths[0])) {
+    if (!outgoing.vaultItemId && paths.length > 0 && existsSync(paths[0])) {
       try {
         const st = statSync(paths[0]);
         if (st.size > 0 && st.size <= 10 * 1024 * 1024) {
@@ -2310,7 +2682,7 @@ function createPeerSyncManager(opts = {}) {
     return { ok: false, error: res.error || `http_${res.status}` };
   }
 
-  async function shareLocalFileToVault(filePath) {
+  async function shareLocalFileToVault(filePath, opts = {}) {
     const srcPath = String(filePath || '').trim();
     if (!srcPath || !existsSync(srcPath)) {
       return { ok: false, error: 'file_not_found' };
@@ -2325,17 +2697,32 @@ function createPeerSyncManager(opts = {}) {
       return { ok: false, error: 'not_a_file' };
     }
     const cfg = readCfg();
-    const safeName = sanitizeVaultFileName(basename(srcPath));
+    const copyToManaged = Boolean(opts?.copyToManaged);
+    const safeName = sanitizeVaultFileName(opts?.displayName || basename(srcPath));
+    const kind = opts?.kind || inferFileVaultKind(safeName);
     if (cfg.role === 'hub') {
+      let targetPath = srcPath;
+      let isManagedCopy = false;
+      if (copyToManaged) {
+        const destPath = pickUniqueDestPath(vaultDir, safeName);
+        try {
+          copyFileSync(srcPath, destPath);
+          targetPath = destPath;
+          isManagedCopy = true;
+        } catch (err) {
+          return { ok: false, error: err?.message || 'copy_failed' };
+        }
+      }
       const item = registerHubVaultFile({
-        localPath: srcPath,
+        localPath: targetPath,
         name: safeName,
         size: st.size,
         fromDeviceId: cfg.deviceId,
         fromDeviceName: cfg.deviceName,
-        isManagedCopy: false,
+        isManagedCopy,
+        kind,
       });
-      return { ok: true, item, zeroCopy: true };
+      return { ok: true, item, zeroCopy: !isManagedCopy };
     }
     if (!cfg.hubHost || !cfg.pairToken) {
       return { ok: false, error: 'missing_hub_config' };
@@ -2615,6 +3002,56 @@ function createPeerSyncManager(opts = {}) {
     return { ok: false, error: res.error || `http_${res.status}` };
   }
 
+  async function saveDataToVault(payload = {}) {
+    const cfg = readCfg();
+    if (cfg.role === 'hub') {
+      try {
+        const item = await ingestHubVaultItemPayload(payload, {
+          fromDeviceId: cfg.deviceId,
+          fromDeviceName: cfg.deviceName,
+        });
+        if (!item) return { ok: false, error: 'empty_vault_data' };
+        return { ok: true, item };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'save_failed' };
+      }
+    }
+    const res = await httpJsonOrBinary(
+      'POST',
+      '/api/peer/vault/item',
+      {
+        ...payload,
+        fromDeviceId: cfg.deviceId,
+        fromDeviceName: cfg.deviceName,
+      },
+      25_000,
+    );
+    if (res.status >= 200 && res.status < 300) {
+      try {
+        const parsed = JSON.parse(res.buffer.toString('utf8'));
+        if (parsed?.ok && parsed.item) {
+          if (!vaultItems.some((it) => it.id === parsed.item.id)) {
+            vaultItems.unshift(parsed.item);
+          }
+          pushState();
+          return { ok: true, item: parsed.item };
+        }
+      } catch {}
+    }
+    return { ok: false, error: res.error || `http_${res.status}` };
+  }
+
+  function getVaultItemForChat(id) {
+    const cfg = readCfg();
+    const targetId = String(id || '').trim();
+    if (!targetId) return null;
+    if (cfg.role === 'hub') ensureHubVaultLoaded();
+    const item = vaultItems.find((it) => it.id === targetId) || null;
+    if (!item) return null;
+    const localPath = cfg.role === 'hub' ? (vaultPathMap.get(targetId) || '') : '';
+    return { item: { ...item }, localPath };
+  }
+
   async function refreshVaultList() {
     const cfg = readCfg();
     if (cfg.role === 'hub') {
@@ -2764,6 +3201,8 @@ function createPeerSyncManager(opts = {}) {
     requestRemoteTts,
     forwardDropToHub,
     shareLocalFileToVault,
+    saveDataToVault,
+    getVaultItemForChat,
     downloadVaultItem,
     removeVaultItem,
     refreshVaultList,
@@ -2879,20 +3318,33 @@ function createPeerActionHandler({
   createPeerPairToken,
   pickLocalFiles,
   openPathNative,
+  openExternalNative,
+  forwardDropToChat,
 }) {
-  async function sharePathsToVault(rawPaths) {
+  async function sharePathsToVault(rawPaths, { moveManaged = false, displayNames = [] } = {}) {
     const paths = (Array.isArray(rawPaths) ? rawPaths : [rawPaths])
       .map((p) => String(p || '').trim())
       .filter(Boolean);
     if (!paths.length) {
-      return { ok: false, kind: 'peer-vault-share', mood: 'alert', quip: 'Chưa có đường dẫn tệp để đưa vào Kho Tệp.' };
+      return { ok: false, kind: 'peer-vault-share', mood: 'alert', quip: 'Chưa có đường dẫn tệp để đưa vào Kho Dữ Liệu.' };
     }
     const items = [];
     const failed = [];
-    for (const p of paths) {
-      const r = await peerSync.shareLocalFileToVault(p);
-      if (r?.ok && r.item) items.push(r.item);
-      else failed.push({ path: p, error: r?.error || 'failed' });
+    for (let i = 0; i < paths.length; i += 1) {
+      const p = paths[i];
+      const displayName = Array.isArray(displayNames) && displayNames[i] ? String(displayNames[i]).trim() : '';
+      const r = await peerSync.shareLocalFileToVault(p, {
+        copyToManaged: moveManaged,
+        displayName,
+      });
+      if (r?.ok && r.item) {
+        items.push(r.item);
+        if (moveManaged && p.includes('fairy-hdd-drops')) {
+          try { unlinkSync(p); } catch {}
+        }
+      } else {
+        failed.push({ path: p, error: r?.error || 'failed' });
+      }
     }
     if (typeof pushState === 'function') pushState();
     if (!items.length) {
@@ -2903,11 +3355,16 @@ function createPeerActionHandler({
         failed,
         peerSync: peerSync.getStatusSnapshot(),
         mood: 'alert',
-        quip: `Không thể đưa tệp vào Kho Tệp (${failed[0]?.error || 'lỗi'}).`,
+        quip: `Không thể đưa tệp vào Kho Dữ Liệu (${failed[0]?.error || 'lỗi'}).`,
       };
     }
     const first = items[0];
-    const extraCount = items.length > 1 ? ` (+${items.length - 1} tệp)` : '';
+    const extraCount = items.length > 1 ? ` (+${items.length - 1} mục)` : '';
+    const chip = first.kind === 'image'
+      ? `📦 +${items.length} ẢNH`
+      : first.kind === 'video'
+        ? `📦 +${items.length} VIDEO`
+        : `📦 +${items.length} KHO TỆP`;
     return {
       ok: true,
       kind: 'peer-vault-share',
@@ -2916,8 +3373,8 @@ function createPeerActionHandler({
       failed,
       peerSync: peerSync.getStatusSnapshot(),
       mood: 'smug',
-      quip: `— Ting~ Đã đưa ${first.name}${extraCount} vào Kho Tệp H.D.D qua Tailscale.`,
-      chip: `📦 +${items.length} KHO TỆP`,
+      quip: `— Ting~ Đã lưu ${first.name}${extraCount} vào Kho Dữ Liệu H.D.D.`,
+      chip,
     };
   }
 
@@ -2928,14 +3385,16 @@ function createPeerActionHandler({
       const reqPaths = Array.isArray(req?.paths)
         ? req.paths.filter((p) => typeof p === 'string' && p.trim())
         : [];
+      const isChatTarget = req?.target === 'chat';
+      const remoteForwarding = peerSync.shouldForwardDropToHub();
+      const maxChatFileBytes = remoteForwarding ? 10 * 1024 * 1024 : (isChatTarget ? 25 * 1024 * 1024 : 10 * 1024 * 1024);
       const heavyPaths = [];
       const lightPaths = [];
-      const VAULT_HEAVY_BYTES = 10 * 1024 * 1024;
       for (const p of reqPaths) {
         try {
           if (existsSync(p)) {
             const st = statSync(p);
-            if (st.isFile() && st.size > VAULT_HEAVY_BYTES) {
+            if (st.isFile() && st.size > maxChatFileBytes) {
               heavyPaths.push(p);
               continue;
             }
@@ -2943,14 +3402,14 @@ function createPeerActionHandler({
         } catch {}
         lightPaths.push(p);
       }
-      if (heavyPaths.length > 0 && peerSync.getStatusSnapshot().enabled) {
+      if (heavyPaths.length > 0 && (peerSync.getStatusSnapshot().enabled || isChatTarget)) {
         const vaultRes = await sharePathsToVault(heavyPaths);
-        if (!lightPaths.length && !req?.text && !req?.url && !req?.imageUrl && !req?.imageDataUrl && !req?.fromClipboard) {
+        if (!lightPaths.length && !req?.text && !req?.url && !req?.videoUrl && !req?.imageUrl && !req?.imageDataUrl && !req?.fromClipboard) {
           return vaultRes;
         }
         req = { ...req, paths: lightPaths };
       }
-      if (peerSync.shouldForwardDropToHub()) {
+      if (remoteForwarding) {
         const fwd = await peerSync.forwardDropToHub(req);
         if (fwd && fwd.ok && fwd.result) return fwd.result;
         if (fwd && fwd.ok) {
@@ -2969,6 +3428,186 @@ function createPeerActionHandler({
           quip: `Không chuyển được dữ liệu sang PC (${fwd?.error || 'mất kết nối'}).`,
         };
       }
+    }
+
+    if (action === 'peer-vault-store') {
+      const reqPaths = Array.isArray(req?.paths)
+        ? req.paths.filter((p) => typeof p === 'string' && p.trim())
+        : (req?.path ? [String(req.path).trim()] : []);
+      const storedItems = [];
+      const failed = [];
+      if (reqPaths.length > 0) {
+        const filesRes = await sharePathsToVault(reqPaths, {
+          moveManaged: Boolean(req?.moveManaged),
+          displayNames: Array.isArray(req?.displayNames) ? req.displayNames : [],
+        });
+        if (Array.isArray(filesRes.items)) storedItems.push(...filesRes.items);
+        if (Array.isArray(filesRes.failed)) failed.push(...filesRes.failed);
+      }
+      const hasDataFields = Boolean(
+        String(req?.imageDataUrl || '').trim() ||
+        String(req?.imageUrl || '').trim() ||
+        String(req?.videoUrl || '').trim() ||
+        String(req?.url || '').trim() ||
+        String(req?.text || req?.content || '').trim(),
+      );
+      if (hasDataFields) {
+        const dataRes = await peerSync.saveDataToVault({
+          url: req?.url || '',
+          videoUrl: req?.videoUrl || '',
+          text: req?.text || req?.content || '',
+          title: req?.title || req?.name || '',
+          imageUrl: req?.imageUrl || '',
+          imageDataUrl: req?.imageDataUrl || '',
+        });
+        if (dataRes?.ok && dataRes.item) storedItems.push(dataRes.item);
+        else failed.push({ error: dataRes?.error || 'save_data_failed' });
+      }
+      if (typeof pushState === 'function') pushState();
+      if (!storedItems.length) {
+        return {
+          ok: false,
+          kind: 'peer-vault-store',
+          items: [],
+          failed,
+          peerSync: peerSync.getStatusSnapshot(),
+          mood: 'alert',
+          quip: `Chưa lưu được dữ liệu vào Kho (${failed[0]?.error || 'dữ liệu trống'}).`,
+          chip: 'LỖI LƯU KHO',
+        };
+      }
+      const first = storedItems[0];
+      const extraCount = storedItems.length > 1 ? ` (+${storedItems.length - 1} mục)` : '';
+      let noun = 'dữ liệu';
+      let chip = '📦 +LƯU TỆP';
+      if (first.kind === 'link') {
+        noun = first.mediaType === 'video' ? 'liên kết video' : (first.mediaType === 'image' ? 'liên kết ảnh' : 'liên kết');
+        chip = first.mediaType === 'video' ? '📦 +LƯU VIDEO' : '📦 +LƯU LINK';
+      } else if (first.kind === 'image') {
+        noun = 'hình ảnh';
+        chip = '📦 +LƯU ẢNH';
+      } else if (first.kind === 'video') {
+        noun = 'video';
+        chip = '📦 +LƯU VIDEO';
+      } else if (first.kind === 'text') {
+        noun = 'ghi chú';
+        chip = '📦 +LƯU GHI CHÚ';
+      } else {
+        noun = 'tệp';
+        chip = storedItems.length > 1 ? `📦 +${storedItems.length} MỤC` : '📦 +LƯU TỆP';
+      }
+      return {
+        ok: true,
+        kind: 'peer-vault-store',
+        items: storedItems,
+        count: storedItems.length,
+        failed,
+        peerSync: peerSync.getStatusSnapshot(),
+        mood: 'smug',
+        quip: `— Ting~ Đã lưu ${noun} ${first.name}${extraCount} vào Kho Dữ Liệu H.D.D.`,
+        chip,
+      };
+    }
+
+    if (action === 'peer-vault-open-url') {
+      const safeUrl = isSafeHttpUrl(req?.url);
+      if (!safeUrl) {
+        return {
+          ok: false,
+          kind: 'peer-vault-open-url',
+          mood: 'alert',
+          quip: 'Hệ thống chỉ mở liên kết HTTP/HTTPS hợp lệ.',
+        };
+      }
+      if (typeof openExternalNative !== 'function') {
+        return {
+          ok: false,
+          kind: 'peer-vault-open-url',
+          mood: 'alert',
+          quip: 'Thiết bị chưa hỗ trợ mở trình duyệt ngoài.',
+        };
+      }
+      try {
+        await openExternalNative(safeUrl);
+        return {
+          ok: true,
+          kind: 'peer-vault-open-url',
+          url: safeUrl,
+          mood: 'done',
+          quip: `🌐 Đã mở liên kết ${deriveLinkDisplayName(safeUrl)} trong trình duyệt.`,
+          chip: '🌐 ĐÃ MỞ LINK',
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          kind: 'peer-vault-open-url',
+          mood: 'alert',
+          quip: `Không mở được liên kết (${err?.message || 'lỗi'}).`,
+        };
+      }
+    }
+
+    if (action === 'peer-vault-to-chat') {
+      const entry = peerSync.getVaultItemForChat(req?.id);
+      if (!entry || !entry.item) {
+        return {
+          ok: false,
+          kind: 'peer-vault-to-chat',
+          mood: 'alert',
+          quip: 'Không tìm thấy mục dữ liệu trong Kho Dữ Liệu H.D.D.',
+        };
+      }
+      const { item, localPath } = entry;
+      if (peerSync.shouldForwardDropToHub()) {
+        const fwd = await peerSync.forwardDropToHub({
+          vaultItemId: item.id,
+          url: item.url || '',
+          text: item.content || '',
+          persona: req?.persona,
+          target: 'chat',
+        });
+        if (fwd?.ok && fwd.result) return fwd.result;
+        return {
+          ok: Boolean(fwd?.ok),
+          kind: 'peer-vault-to-chat',
+          mood: fwd?.ok ? 'done' : 'alert',
+          quip: fwd?.ok
+            ? `— Ting~ Đã chuyển ${item.name} sang thanh chat Antigravity trên PC.`
+            : `Không đưa được dữ liệu vào chat PC (${fwd?.error || 'mất kết nối'}).`,
+          chip: fwd?.ok ? '💬 ĐÃ ĐƯA VÀO CHAT' : 'LỖI CHAT',
+        };
+      }
+      let dropReq = null;
+      if (item.kind === 'link') {
+        dropReq = { url: item.url, text: item.content || item.url };
+      } else if (item.kind === 'text') {
+        dropReq = { text: item.content || item.name };
+      } else if (localPath && existsSync(localPath)) {
+        dropReq = { paths: [localPath] };
+      } else if (item.sourceUrl && isSafeHttpUrl(item.sourceUrl)) {
+        dropReq = { url: item.sourceUrl, text: item.name };
+      } else {
+        return {
+          ok: false,
+          kind: 'peer-vault-to-chat',
+          mood: 'alert',
+          quip: 'Không tìm thấy tệp gốc trên máy để đưa vào khung chat.',
+        };
+      }
+      if (typeof forwardDropToChat !== 'function') {
+        return {
+          ok: false,
+          kind: 'peer-vault-to-chat',
+          mood: 'alert',
+          quip: 'Kênh chuyển vào khung chat Antigravity hiện chưa sẵn sàng.',
+        };
+      }
+      return forwardDropToChat({
+        ...dropReq,
+        target: 'chat',
+        persona: req?.persona,
+        conversationId: req?.conversationId || '',
+      });
     }
 
     if (action === 'peer-update-config') {

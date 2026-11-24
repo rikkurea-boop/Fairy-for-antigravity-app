@@ -5030,14 +5030,31 @@
     }
   });
 
-  // ---------- Drag & Drop Hollow Portal (Links, Web/Local Images, Text & Middle-Click Clipboard -> Antigravity Chat) ----------
-  function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D', targetEl = coreEl, chipFn = showCoreChip) {
+  // ---------- Drag & Drop Split Hollow Portal (Left = Kho Du Lieu H.D.D, Right = Antigravity Chat) ----------
+  const CHAT_DIRECT_MAX_BYTES = 25 * 1024 * 1024;
+  let lastDropChipAt = 0;
+
+  function setDropZoneVisual(on, label = 'THẢ VÀO H.D.D', targetEl = coreEl, chipFn = showCoreChip, side = 'right') {
     if (on) {
-      if (targetEl) targetEl.dataset.dropHover = '1';
-      if (chipFn) chipFn(label, 2500);
-      setIgnoreMouse(false);
+      const cleanSide = side === 'left' ? 'left' : 'right';
+      const wasHover = Boolean(targetEl && targetEl.dataset.dropHover === '1');
+      const prevSide = targetEl ? targetEl.dataset.dropSide : '';
+      if (targetEl) {
+        targetEl.dataset.dropHover = '1';
+        targetEl.dataset.dropSide = cleanSide;
+      }
+      const now = Date.now();
+      if (chipFn && (!wasHover || prevSide !== cleanSide || now - lastDropChipAt > 1200)) {
+        lastDropChipAt = now;
+        chipFn(label, 2500);
+      }
+      if (!wasHover) setIgnoreMouse(false);
     } else {
-      if (targetEl) delete targetEl.dataset.dropHover;
+      if (targetEl) {
+        delete targetEl.dataset.dropHover;
+        delete targetEl.dataset.dropSide;
+      }
+      lastDropChipAt = 0;
       layerEl.dataset.dropzone = '0';
       if (phase === 'dock' && bubbleEl.classList.contains('hidden') && !wheelOpen && settingsModal.classList.contains('hidden')) {
         setIgnoreMouse(true);
@@ -5045,29 +5062,165 @@
     }
   }
 
+  function resolveDropHalfSide(e, targetEl, fallbackSide = 'right') {
+    if (!e || !targetEl) return fallbackSide;
+    if (Number(e.clientX) <= 0 && Number(e.clientY) <= 0) return fallbackSide;
+    const rect = targetEl.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return fallbackSide;
+    return e.clientX < (rect.left + rect.width / 2) ? 'left' : 'right';
+  }
+
+  function dropHoverLabelForSide(side) {
+    if (side === 'left') return '📦 LƯU VÀO KHO H.D.D';
+    return butlerPrefs.dropAutoSend ? '💬 THẢ ĐỂ GỬI CHAT' : '💬 DÁN VÀO CHAT';
+  }
+
   function extractDroppedHtmlAssets(htmlStr) {
-    const out = { imageUrl: '', imageDataUrl: '', linkUrl: '' };
+    const out = { imageUrl: '', imageDataUrl: '', videoUrl: '', linkUrl: '', title: '' };
     if (!htmlStr || typeof htmlStr !== 'string') return out;
     try {
       const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
-      const img = doc.querySelector('img[src]');
+      const img = doc.querySelector('img[src], img[data-src]');
       if (img) {
-        const src = String(img.getAttribute('src') || '').trim();
+        const src = String(img.getAttribute('src') || img.getAttribute('data-src') || '').trim();
         if (/^data:image\//i.test(src)) out.imageDataUrl = src;
         else if (/^https?:\/\//i.test(src)) out.imageUrl = src;
+        const alt = String(img.getAttribute('alt') || img.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+        if (alt && !out.title) out.title = alt;
+      }
+      const vid = doc.querySelector('video[src], video source[src], source[src]');
+      if (vid) {
+        const vSrc = String(vid.getAttribute('src') || '').trim();
+        if (/^https?:\/\//i.test(vSrc)) out.videoUrl = vSrc;
       }
       const a = doc.querySelector('a[href]');
       if (a) {
         const href = String(a.getAttribute('href') || '').trim();
         if (/^https?:\/\//i.test(href)) out.linkUrl = href;
+        const linkText = String(a.textContent || '').replace(/\s+/g, ' ').trim();
+        if (linkText && linkText !== href) out.title = linkText.slice(0, 120);
       }
     } catch {}
     return out;
   }
 
+  function extractDroppedTransfer(dt) {
+    if (!dt) {
+      return { files: [], url: '', videoUrl: '', imageUrl: '', imageDataUrl: '', text: '', title: '' };
+    }
+    const files = Array.from(dt.files || []).slice(0, 8);
+    const htmlAssets = extractDroppedHtmlAssets(dt.getData('text/html') || '');
+    const mozRaw = dt.getData('text/x-moz-url') || '';
+    const mozLines = mozRaw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const mozUrl = (mozLines[0] && /^https?:\/\//i.test(mozLines[0])) ? mozLines[0] : '';
+    const mozTitle = (mozUrl && mozLines[1] && mozLines[1] !== mozUrl) ? mozLines[1] : '';
+
+    const uriRaw = dt.getData('text/uri-list') || '';
+    const uriLine = uriRaw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l && !l.startsWith('#') && /^https?:\/\//i.test(l)) || '';
+
+    const txt = (dt.getData('text/plain') || '').trim();
+    const plainUrlMatch = txt ? txt.match(/https?:\/\/[^\s"'<>]+/i) : null;
+    const plainUrl = plainUrlMatch ? plainUrlMatch[0] : '';
+
+    const url = uriLine || mozUrl || htmlAssets.linkUrl || plainUrl || '';
+    const title = mozTitle || htmlAssets.title || '';
+    return {
+      files,
+      url,
+      videoUrl: htmlAssets.videoUrl || '',
+      imageUrl: htmlAssets.imageUrl || '',
+      imageDataUrl: htmlAssets.imageDataUrl || '',
+      text: txt,
+      title,
+    };
+  }
+
+  async function storeDropToVault(dt, chipFn) {
+    const payload = extractDroppedTransfer(dt);
+    const localPaths = [];
+    const endpoint = resolveVaultHttpEndpoint();
+    const canStreamXhr = Boolean(endpoint.host && endpoint.token);
+    const webUploadFiles = [];
+    const tempLocalPaths = [];
+    const tempDisplayNames = [];
+
+    for (const f of payload.files) {
+      const p = resolveLocalDropPath(f);
+      if (p) {
+        localPaths.push(p);
+        continue;
+      }
+      if (canStreamXhr) {
+        webUploadFiles.push(f);
+      } else if (f && f.size > 0 && f.size <= CHAT_DIRECT_MAX_BYTES) {
+        try {
+          const up = await fetch(`/api/drop-upload?name=${encodeURIComponent(f.name || 'dropped.bin')}`, {
+            method: 'POST',
+            body: f,
+          });
+          if (up.ok) {
+            const resJson = await up.json();
+            if (resJson && resJson.ok && resJson.path) {
+              tempLocalPaths.push(resJson.path);
+              tempDisplayNames.push(f.name || 'dropped.bin');
+            }
+          }
+        } catch {}
+      } else if (f && f.size > CHAT_DIRECT_MAX_BYTES) {
+        webUploadFiles.push(f);
+      }
+    }
+
+    let lastRes = null;
+    if (localPaths.length > 0) {
+      lastRes = await runButlerUiAction({
+        action: 'peer-vault-store',
+        paths: localPaths,
+      }, { openToastIfClosed: true, durationMs: 8000 });
+    }
+    if (tempLocalPaths.length > 0) {
+      lastRes = await runButlerUiAction({
+        action: 'peer-vault-store',
+        paths: tempLocalPaths,
+        displayNames: tempDisplayNames,
+        moveManaged: true,
+      }, { openToastIfClosed: true, durationMs: 8000 });
+    }
+    for (const wf of webUploadFiles) {
+      lastRes = await uploadWebFileToVaultXhr(wf, chipFn);
+    }
+
+    const cleanText = (payload.files.length > 0 && payload.text === payload.files[0]?.name) ? '' : payload.text;
+    const hasNonFileData = Boolean(
+      payload.imageDataUrl ||
+      payload.imageUrl ||
+      payload.videoUrl ||
+      payload.url ||
+      (!payload.files.length && cleanText),
+    );
+    if (hasNonFileData) {
+      lastRes = await runButlerUiAction({
+        action: 'peer-vault-store',
+        url: payload.url,
+        videoUrl: payload.videoUrl,
+        text: cleanText,
+        title: payload.title,
+        imageUrl: payload.imageUrl,
+        imageDataUrl: payload.imageDataUrl,
+      }, { openToastIfClosed: true, durationMs: 8000 });
+    }
+
+    if (lastRes?.chip && chipFn) chipFn(lastRes.chip, 2400);
+    renderVaultUI();
+    return lastRes;
+  }
+
   function bindEyeDropZone(targetEl, getPersonaFn, chipFn) {
     if (!targetEl) return;
-    let dragDepth = 0;
+    let lastDropSide = 'right';
 
     ['dragenter', 'dragover'].forEach((evName) => {
       targetEl.addEventListener(evName, (e) => {
@@ -5075,34 +5228,39 @@
         e.preventDefault();
         e.stopPropagation();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-        if (evName === 'dragenter') dragDepth += 1;
-        setDropZoneVisual(true, butlerPrefs.dropAutoSend ? 'THẢ ĐỂ GỬI AGY' : 'DÁN VÀO CHAT AGY', targetEl, chipFn);
+        lastDropSide = resolveDropHalfSide(e, targetEl, lastDropSide);
+        setDropZoneVisual(true, dropHoverLabelForSide(lastDropSide), targetEl, chipFn, lastDropSide);
       });
     });
 
-    targetEl.addEventListener('dragleave', () => {
-      dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0) setDropZoneVisual(false, '', targetEl, chipFn);
+    targetEl.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && targetEl.contains(e.relatedTarget)) return;
+      setDropZoneVisual(false, '', targetEl, chipFn);
     });
 
     targetEl.addEventListener('drop', async (e) => {
       if (phase !== 'dock') return;
       e.preventDefault();
       e.stopPropagation();
-      dragDepth = 0;
+      const side = resolveDropHalfSide(e, targetEl, lastDropSide);
       setDropZoneVisual(false, '', targetEl, chipFn);
 
       const dt = e.dataTransfer;
       if (!dt) return;
+      if (side === 'left') {
+        await storeDropToVault(dt, chipFn);
+        return;
+      }
+
       const targetPersona = typeof getPersonaFn === 'function' ? getPersonaFn() : activePersona;
-      const droppedFiles = Array.from(dt.files || []).slice(0, 6);
+      const payload = extractDroppedTransfer(dt);
       const resolvedPaths = [];
       const heavyLocalPaths = [];
       const heavyWebFiles = [];
 
-      for (const f of droppedFiles) {
+      for (const f of payload.files.slice(0, 6)) {
         const localPath = resolveLocalDropPath(f);
-        if (f && f.size > VAULT_HEAVY_BYTES) {
+        if (f && f.size > CHAT_DIRECT_MAX_BYTES) {
           if (localPath) heavyLocalPaths.push(localPath);
           else heavyWebFiles.push(f);
           continue;
@@ -5138,25 +5296,18 @@
         await uploadWebFileToVaultXhr(wf, chipFn);
       }
 
-      const htmlAssets = extractDroppedHtmlAssets(dt.getData('text/html') || '');
-      const uriRaw = dt.getData('text/uri-list') || '';
-      const uriLine = uriRaw
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find((l) => l && !l.startsWith('#')) || '';
-      const txt = (dt.getData('text/plain') || '').trim();
-      const url = uriLine || htmlAssets.linkUrl || '';
-
-      if (!resolvedPaths.length && !htmlAssets.imageUrl && !htmlAssets.imageDataUrl && !url && !txt) return;
+      if (!resolvedPaths.length && !payload.imageUrl && !payload.imageDataUrl && !payload.videoUrl && !payload.url && !payload.text) return;
 
       const res = await runButlerUiAction({
         action: 'drop-payload',
+        target: 'chat',
         persona: targetPersona,
         paths: resolvedPaths,
-        url,
-        text: txt,
-        imageUrl: htmlAssets.imageUrl,
-        imageDataUrl: htmlAssets.imageDataUrl,
+        url: payload.url,
+        videoUrl: payload.videoUrl,
+        text: payload.text,
+        imageUrl: payload.imageUrl,
+        imageDataUrl: payload.imageDataUrl,
         conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
       }, { openToastIfClosed: true, durationMs: 8500 });
       if (res?.chip && chipFn) chipFn(res.chip, 2400);
@@ -5173,6 +5324,7 @@
       const targetPersona = typeof getPersonaFn === 'function' ? getPersonaFn() : activePersona;
       const res = await runButlerUiAction({
         action: 'drop-payload',
+        target: 'chat',
         fromClipboard: true,
         persona: targetPersona,
         conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
@@ -5183,6 +5335,12 @@
 
   bindEyeDropZone(coreEl, () => activePersona, showCoreChip);
   bindEyeDropZone(partnerCoreEl, () => partnerPersona, showPartnerChip);
+  const clearAllEyeDropZones = () => {
+    setDropZoneVisual(false, '', coreEl, showCoreChip);
+    setDropZoneVisual(false, '', partnerCoreEl, showPartnerChip);
+  };
+  window.addEventListener('dragend', clearAllEyeDropZones);
+  window.addEventListener('blur', clearAllEyeDropZones);
 
   function formatCompactTokens(num) {
     const n = Math.max(0, Number(num) || 0);
@@ -5558,17 +5716,39 @@
     applyVaultProgressToBox($('set-vault-progress'), $('set-vault-prog-name'), $('set-vault-prog-pct'), $('set-vault-prog-bar'), xfer);
   }
 
+  function inferUiVaultKind(it) {
+    if (it && it.kind) return it.kind;
+    const ext = String(it?.ext || '').toLowerCase();
+    if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg', '.avif'].includes(ext)) return 'image';
+    if (['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v', '.wmv', '.flv'].includes(ext)) return 'video';
+    return 'file';
+  }
+
+  function getVaultItemIcon(it) {
+    const kind = inferUiVaultKind(it);
+    if (kind === 'link') {
+      if (it.mediaType === 'video') return '🎬';
+      if (it.mediaType === 'image') return '🖼';
+      return '🔗';
+    }
+    if (kind === 'text') return '📝';
+    if (kind === 'image') return '🖼';
+    if (kind === 'video') return '🎬';
+    return '📄';
+  }
+
   function renderVaultListContainer(containerEl, items, role) {
     if (!containerEl) return;
     containerEl.innerHTML = '';
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'fz3-vault-empty';
-      empty.textContent = 'Kho trống · Kéo tệp nặng vào mắt Fairy hoặc bấm + Chọn tệp';
+      empty.textContent = 'Kho trống · Kéo link/ảnh/video/tệp vào nửa TRÁI mắt Fairy hoặc vào đây';
       containerEl.appendChild(empty);
       return;
     }
     for (const it of items.slice(0, 24)) {
+      const kind = inferUiVaultKind(it);
       const row = document.createElement('div');
       row.className = 'fz3-vault-item';
 
@@ -5576,34 +5756,82 @@
       meta.className = 'fz3-vault-meta';
       const nameEl = document.createElement('div');
       nameEl.className = 'fz3-vault-name';
-      nameEl.textContent = it.name || 'file.bin';
-      nameEl.title = it.name || '';
+      nameEl.textContent = `${getVaultItemIcon(it)} ${it.name || 'file.bin'}`;
+      nameEl.title = (kind === 'link' ? it.url : (kind === 'text' ? it.content : it.name)) || '';
       const subEl = document.createElement('div');
       subEl.className = 'fz3-vault-sub';
-      subEl.textContent = `${formatVaultBytesUi(it.size)} · từ ${it.fromDeviceName || 'Peer'}`;
+      if (kind === 'link') {
+        let hostLabel = it.url || '';
+        try { hostLabel = new URL(it.url).hostname.replace(/^www\./i, ''); } catch {}
+        const typeTag = it.mediaType === 'video' ? 'Video' : (it.mediaType === 'image' ? 'Ảnh web' : 'Liên kết');
+        subEl.textContent = `${typeTag} · ${hostLabel} · từ ${it.fromDeviceName || 'Peer'}`;
+      } else if (kind === 'text') {
+        subEl.textContent = `Ghi chú (${formatVaultBytesUi(it.size)}) · từ ${it.fromDeviceName || 'Peer'}`;
+      } else {
+        subEl.textContent = `${formatVaultBytesUi(it.size)} · từ ${it.fromDeviceName || 'Peer'}`;
+      }
       meta.appendChild(nameEl);
       meta.appendChild(subEl);
 
       const acts = document.createElement('div');
       acts.className = 'fz3-vault-acts';
-      const isDirectLocalHub = role === 'hub' && !it.isManagedCopy;
-      const dlBtn = document.createElement('button');
-      dlBtn.type = 'button';
-      dlBtn.className = 'fz3-vault-act';
-      dlBtn.dataset.vaultDl = it.id;
-      dlBtn.dataset.openAfter = isDirectLocalHub ? '1' : '0';
-      dlBtn.textContent = isDirectLocalHub ? '📂 Mở' : '📥 Tải';
-      dlBtn.title = isDirectLocalHub ? 'Mở tệp gốc trên máy này' : 'Tải về thư mục Downloads';
+
+      if (kind === 'link') {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'fz3-vault-act';
+        openBtn.dataset.vaultOpenUrl = it.url || '';
+        openBtn.textContent = '🌐 Mở';
+        openBtn.title = 'Mở liên kết trong trình duyệt';
+        acts.appendChild(openBtn);
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'fz3-vault-act';
+        copyBtn.dataset.vaultCopy = it.id;
+        copyBtn.dataset.copyText = it.url || '';
+        copyBtn.textContent = '📋';
+        copyBtn.title = 'Chép liên kết';
+        acts.appendChild(copyBtn);
+      } else if (kind === 'text') {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'fz3-vault-act';
+        copyBtn.dataset.vaultCopy = it.id;
+        copyBtn.dataset.copyText = it.content || it.name || '';
+        copyBtn.textContent = '📋 Chép';
+        copyBtn.title = 'Chép nội dung ghi chú';
+        acts.appendChild(copyBtn);
+      } else {
+        const isDirectLocalHub = role === 'hub' && !it.isManagedCopy;
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'fz3-vault-act';
+        dlBtn.dataset.vaultDl = it.id;
+        dlBtn.dataset.openAfter = isDirectLocalHub ? '1' : '0';
+        dlBtn.textContent = isDirectLocalHub ? '📂 Mở' : '📥 Tải';
+        dlBtn.title = isDirectLocalHub ? 'Mở tệp gốc trên máy này' : 'Tải về thư mục Downloads';
+        acts.appendChild(dlBtn);
+      }
+
+      if (kind === 'link' || kind === 'text' || Number(it.size || 0) <= CHAT_DIRECT_MAX_BYTES) {
+        const chatBtn = document.createElement('button');
+        chatBtn.type = 'button';
+        chatBtn.className = 'fz3-vault-act is-chat';
+        chatBtn.dataset.vaultChat = it.id;
+        chatBtn.textContent = '💬';
+        chatBtn.title = 'Đưa vào thanh chat Antigravity';
+        acts.appendChild(chatBtn);
+      }
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'fz3-vault-act is-del';
       delBtn.dataset.vaultDel = it.id;
       delBtn.textContent = '✕';
-      delBtn.title = 'Gỡ khỏi Kho Tệp (giữ nguyên tệp gốc nếu chưa sao chép)';
-
-      acts.appendChild(dlBtn);
+      delBtn.title = 'Gỡ khỏi Kho Dữ Liệu (giữ nguyên tệp gốc nếu chưa sao chép)';
       acts.appendChild(delBtn);
+
       row.appendChild(meta);
       row.appendChild(acts);
       containerEl.appendChild(row);
@@ -5614,7 +5842,7 @@
     const ps = peerState || butlerPrefs.peerSync || {};
     const items = Array.isArray(ps.vaultItems) ? ps.vaultItems : [];
     const role = ps.role === 'satellite' ? 'satellite' : 'hub';
-    const hasFeature = Boolean(peerState && (ps.enabled !== false || ps.connected || items.length > 0));
+    const hasFeature = Boolean(items.length > 0 || (peerState && (ps.enabled !== false || ps.connected)));
 
     if (btnPeerVaultEl) {
       btnPeerVaultEl.classList.toggle('hidden', !hasFeature);
@@ -5630,7 +5858,7 @@
 
     renderVaultProgress();
 
-    const sig = `${role}:${items.map((it) => `${it.id}:${it.size}:${it.isManagedCopy ? 1 : 0}`).join('|')}`;
+    const sig = `${role}:${items.map((it) => `${it.id}:${it.kind || ''}:${it.size}:${it.isManagedCopy ? 1 : 0}`).join('|')}`;
     if (sig !== lastVaultRenderSig) {
       lastVaultRenderSig = sig;
       renderVaultListContainer(bVaultListEl, items, role);
@@ -6487,6 +6715,35 @@
   function bindVaultListClicks(el) {
     if (!el) return;
     el.addEventListener('click', async (e) => {
+      const openUrlBtn = e.target.closest('[data-vault-open-url]');
+      if (openUrlBtn) {
+        const res = await runButlerUiAction({
+          action: 'peer-vault-open-url',
+          url: openUrlBtn.dataset.vaultOpenUrl,
+        }, { openToastIfClosed: true, durationMs: 5000 });
+        if (res?.chip) showCoreChip(res.chip, 2000);
+        return;
+      }
+      const copyBtn = e.target.closest('[data-vault-copy]');
+      if (copyBtn) {
+        const txt = copyBtn.dataset.copyText || '';
+        if (txt && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).catch(() => {});
+        }
+        showCoreChip('📋 ĐÃ CHÉP', 1800);
+        return;
+      }
+      const chatBtn = e.target.closest('[data-vault-chat]');
+      if (chatBtn) {
+        const res = await runButlerUiAction({
+          action: 'peer-vault-to-chat',
+          id: chatBtn.dataset.vaultChat,
+          persona: activePersona,
+          conversationId: ($('b-conv-select') && $('b-conv-select').value) || liveState.conversationId || '',
+        }, { openToastIfClosed: true, durationMs: 7500 });
+        if (res?.chip) showCoreChip(res.chip, 2400);
+        return;
+      }
       const dlBtn = e.target.closest('[data-vault-dl]');
       if (dlBtn) {
         const res = await runButlerUiAction({
@@ -6515,29 +6772,15 @@
         bVaultBoxEl.dataset.dropHover = '1';
       });
     });
-    bVaultBoxEl.addEventListener('dragleave', () => {
+    bVaultBoxEl.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget && bVaultBoxEl.contains(e.relatedTarget)) return;
       delete bVaultBoxEl.dataset.dropHover;
     });
     bVaultBoxEl.addEventListener('drop', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       delete bVaultBoxEl.dataset.dropHover;
-      const files = Array.from(e.dataTransfer?.files || []).slice(0, 8);
-      if (!files.length) return;
-      const localPaths = [];
-      const webFiles = [];
-      for (const f of files) {
-        const p = resolveLocalDropPath(f);
-        if (p) localPaths.push(p);
-        else if (f.size >= 0) webFiles.push(f);
-      }
-      if (localPaths.length) {
-        const res = await runButlerUiAction({ action: 'peer-vault-share', paths: localPaths }, { openToastIfClosed: true, durationMs: 7500 });
-        if (res?.chip) showCoreChip(res.chip, 2400);
-      }
-      for (const wf of webFiles) {
-        await uploadWebFileToVaultXhr(wf, showCoreChip);
-      }
+      await storeDropToVault(e.dataTransfer, showCoreChip);
     });
   }
 

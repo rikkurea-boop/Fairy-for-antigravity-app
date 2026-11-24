@@ -210,6 +210,97 @@ html, body {
   transform: scale(1.14) rotate(120deg);
   animation: fz3-corners 3.2s linear infinite;
 }
+
+/* Split Drop Overlay: Left = Vault Archive, Right = Chat Inject */
+.fz3-drop-split {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 216px;
+  height: 132px;
+  transform: translate(-50%, -50%) scale(0.82);
+  border-radius: 66px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1.5px solid rgba(110, 224, 255, 0.52);
+  background: rgba(6, 13, 28, 0.78);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 0 18px rgba(87, 232, 255, 0.14);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 26;
+  transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+.fz3-core[data-drop-hover="1"] .fz3-drop-split {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  pointer-events: auto;
+}
+.fz3-drop-half {
+  flex: 1 1 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px;
+  pointer-events: none;
+  opacity: 0.72;
+  transition: background 0.16s ease, opacity 0.16s ease, transform 0.18s ease, box-shadow 0.16s ease;
+}
+.fz3-drop-ico {
+  font-size: 22px;
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+}
+.fz3-drop-lbl {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #cfeaff;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.fz3-drop-divider {
+  width: 1.5px;
+  flex: 0 0 1.5px;
+  background: linear-gradient(180deg, transparent, rgba(120, 234, 255, 0.85), transparent);
+  box-shadow: 0 0 8px rgba(87, 232, 255, 0.65);
+  pointer-events: none;
+}
+.fz3-core[data-drop-side="left"] .fz3-drop-half.is-left {
+  opacity: 1;
+  transform: scale(1.04);
+  background: radial-gradient(circle at 42% 50%, rgba(36, 232, 178, 0.42), rgba(14, 118, 96, 0.32));
+  box-shadow: inset 0 0 22px rgba(77, 255, 202, 0.42);
+}
+.fz3-core[data-drop-side="left"] .fz3-drop-half.is-left .fz3-drop-lbl {
+  color: #e6fff7;
+}
+.fz3-core[data-drop-side="left"] .fz3-drop-half.is-right {
+  opacity: 0.42;
+}
+.fz3-core[data-drop-side="right"] .fz3-drop-half.is-right {
+  opacity: 1;
+  transform: scale(1.04);
+  background: radial-gradient(circle at 58% 50%, rgba(87, 232, 255, 0.44), rgba(20, 92, 178, 0.34));
+  box-shadow: inset 0 0 22px rgba(87, 232, 255, 0.42);
+}
+.fz3-core[data-drop-side="right"] .fz3-drop-half.is-right .fz3-drop-lbl {
+  color: #eefbff;
+}
+.fz3-core[data-drop-side="right"] .fz3-drop-half.is-left {
+  opacity: 0.42;
+}
+.fz3-layer[data-persona="youkai"] .fz3-core[data-drop-side="right"] .fz3-drop-half.is-right,
+.fz3-core-partner[data-persona="youkai"][data-drop-side="right"] .fz3-drop-half.is-right {
+  background: radial-gradient(circle at 58% 50%, rgba(255, 104, 180, 0.44), rgba(132, 22, 82, 0.34));
+  box-shadow: inset 0 0 22px rgba(255, 110, 184, 0.42);
+}
 .fz3-layer[data-dizzy="1"] .fz3-eye-svg {
   animation: fz3-dizzy-wobble 0.42s ease-in-out infinite;
 }
@@ -2002,8 +2093,9 @@ html, body {
 }
 .fz3-vault-acts {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
+  align-items: center;
 }
 .fz3-vault-act {
   border: 1px solid rgba(110, 200, 255, 0.35);
@@ -2011,8 +2103,13 @@ html, body {
   color: #dff8ff;
   border-radius: 6px;
   font-size: 10px;
-  padding: 2px 6px;
+  padding: 2px 5px;
   cursor: pointer;
+  white-space: nowrap;
+}
+.fz3-vault-act.is-chat:hover {
+  border-color: rgba(94, 242, 182, 0.68);
+  background: rgba(36, 232, 178, 0.24);
 }
 .fz3-vault-act:hover {
   background: rgba(87, 232, 255, 0.3);

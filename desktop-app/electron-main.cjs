@@ -230,6 +230,7 @@ const handlePeerAction = createPeerActionHandler({
   createPeerPairToken,
   pickLocalFiles: pickLocalFilesElectron,
   openPathNative: openPathNativeElectron,
+  openExternalNative: (u) => shell.openExternal(u),
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;

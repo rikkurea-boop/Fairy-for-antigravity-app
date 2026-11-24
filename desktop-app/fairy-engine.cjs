@@ -291,11 +291,13 @@ async function handleRemoteDropFromPeer(payload = {}) {
     paths: incomingPaths,
     text: payload?.text || '',
     url: payload?.url || '',
+    videoUrl: payload?.videoUrl || '',
     imageUrl: payload?.imageUrl || '',
     imageDataUrl: payload?.imageDataUrl || '',
     fromClipboard: Boolean(payload?.fromClipboard),
     persona: payload?.persona,
     autoSend: payload?.autoSend,
+    target: payload?.target || 'chat',
   }, snap);
 }
 
@@ -336,6 +338,8 @@ const handlePeerAction = createPeerActionHandler({
   createPeerPairToken,
   pickLocalFiles: pickLocalFilesNative,
   openPathNative,
+  openExternalNative,
+  forwardDropToChat: (payload) => companion.executeCompanionAction('drop-payload', { ...payload, target: 'chat' }, readSnapshot()),
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;
