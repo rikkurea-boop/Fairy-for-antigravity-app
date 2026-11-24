@@ -823,6 +823,7 @@ pub fn run() {
                 win_set_noactivate_style(&win, true);
                 win_set_topmost_noactivate(&win);
             }
+            let _ = &win;
 
             if !smoke_test {
                 let _ = setup_tray(app.handle());

@@ -88,7 +88,7 @@ impl EngineHandle {
             clipboard_watch: Arc::new(AtomicBool::new(false)),
         });
 
-        match cmd.spawn() {
+        match tauri::async_runtime::block_on(async move { cmd.spawn() }) {
             Ok(mut child) => {
                 let child_stdin = child.stdin.take();
                 let child_stdout = child.stdout.take();
