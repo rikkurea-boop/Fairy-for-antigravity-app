@@ -33,7 +33,7 @@ const {
 } = require('node:fs');
 const { createServer, request: httpRequest } = require('node:http');
 const { homedir, tmpdir } = require('node:os');
-const { basename, dirname, extname, join } = require('node:path');
+const { basename, dirname, extname, join, resolve } = require('node:path');
 const {
   classifyForegroundApp,
   createButlerCore,
@@ -205,6 +205,22 @@ const peerSync = createPeerSyncManager({
   downloadsDir: (() => {
     try { return app.getPath('downloads'); } catch { return join(homedir(), 'Downloads'); }
   })(),
+  repoRoot: IS_SMOKE_TEST ? '' : resolve(ROOT_DIR, '..'),
+  onCodeApplied: (res) => {
+    if (IS_SMOKE_TEST || !res?.ok || !res.applied?.length) return;
+    if (res.needsEngineRestart) {
+      setTimeout(() => {
+        app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--force-boot') });
+        app.exit(0);
+      }, 350);
+    } else if (res.needsUiReload) {
+      setTimeout(() => {
+        if (mainWin && !mainWin.isDestroyed()) {
+          mainWin.webContents.send('fairy:cmd', 'reload-ui');
+        }
+      }, 180);
+    }
+  },
 });
 
 const handlePeerAction = createPeerActionHandler({
@@ -248,6 +264,7 @@ function protocolUrlToControlCmd(rawUrl) {
     if (route === 'toggle' || route === 'bubble') return 'toggle-bubble';
     if (route === 'read-clipboard' || route === 'clipboard') return 'read-clipboard';
     if (route === 'recall' || route === 'summon') return 'peer-recall';
+    if (route === 'sync' || route === 'update') return 'peer-code-sync';
     if (route === 'settings') return 'open-settings';
   } catch {}
   return '';
@@ -413,6 +430,14 @@ function dispatchControlCommand(cmd) {
       }
     }).catch(() => {});
     return { ok: true, executed: 'peer-recall' };
+  }
+  if (clean === 'peer-code-sync') {
+    executeButlerAction({ action: 'peer-code-sync', mode: 'auto' }).then((res) => {
+      if (res && (res.quip || res.chip || !res.ok) && mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('fairy:butler-event', res);
+      }
+    }).catch(() => {});
+    return { ok: true, executed: 'peer-code-sync' };
   }
   const allowedUiCmds = new Set([
     'replay-boot',

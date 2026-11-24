@@ -67,6 +67,7 @@ function createDefaultPeerSync() {
     pairToken: isMac ? '' : createPeerPairToken(),
     remoteTts: true,
     remoteDrop: true,
+    autoUpdate: true,
   };
 }
 
@@ -98,6 +99,7 @@ function normalizePeerSync(raw, fallback = null) {
     pairToken,
     remoteTts: src.remoteTts !== undefined ? Boolean(src.remoteTts) : Boolean(def.remoteTts),
     remoteDrop: src.remoteDrop !== undefined ? Boolean(src.remoteDrop) : Boolean(def.remoteDrop),
+    autoUpdate: src.autoUpdate !== undefined ? Boolean(src.autoUpdate) : Boolean(def.autoUpdate !== false),
   };
 }
 

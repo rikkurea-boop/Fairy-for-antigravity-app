@@ -72,7 +72,7 @@ async fn serve_media_with_range(
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, content_type)
             .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
             .header(header::CONTENT_LENGTH, "0")
             .body(Body::empty())
             .unwrap();
@@ -128,7 +128,7 @@ async fn serve_media_with_range(
                     .status(StatusCode::PARTIAL_CONTENT)
                     .header(header::CONTENT_TYPE, content_type)
                     .header(header::ACCEPT_RANGES, "bytes")
-                    .header(header::CACHE_CONTROL, "no-cache")
+                    .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
                     .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
                     .header(header::CONTENT_LENGTH, len.to_string())
                     .body(Body::empty())
@@ -150,7 +150,7 @@ async fn serve_media_with_range(
                 .status(StatusCode::PARTIAL_CONTENT)
                 .header(header::CONTENT_TYPE, content_type)
                 .header(header::ACCEPT_RANGES, "bytes")
-                .header(header::CACHE_CONTROL, "no-cache")
+                .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
                 .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
                 .header(header::CONTENT_LENGTH, buf.len().to_string())
                 .body(Body::from(buf))
@@ -163,7 +163,7 @@ async fn serve_media_with_range(
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, content_type)
             .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
             .header(header::CONTENT_LENGTH, total.to_string())
             .body(Body::empty())
             .unwrap();
@@ -174,7 +174,7 @@ async fn serve_media_with_range(
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, content_type)
             .header(header::ACCEPT_RANGES, "bytes")
-            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
             .header(header::CONTENT_LENGTH, buf.len().to_string())
             .body(Body::from(buf))
             .unwrap(),
@@ -230,6 +230,7 @@ pub fn protocol_url_to_control_cmd(raw_url: &str) -> Option<&'static str> {
         "toggle" | "bubble" => Some("toggle-bubble"),
         "read-clipboard" | "clipboard" => Some("read-clipboard"),
         "recall" | "summon" => Some("peer-recall"),
+        "sync" | "update" => Some("peer-code-sync"),
         "settings" => Some("open-settings"),
         _ => None,
     }
@@ -304,16 +305,17 @@ async fn handle_local_cmd(
             .into_response();
     }
 
-    if cmd_str == "peer-recall" {
+    if cmd_str == "peer-recall" || cmd_str == "peer-code-sync" {
         if let Some(obj) = parsed.as_object_mut() {
             obj.entry("cmd".to_string())
-                .or_insert_with(|| Value::String("peer-recall".to_string()));
+                .or_insert_with(|| Value::String(cmd_str.clone()));
         }
         state.engine.call_detached("localCmd", parsed);
+        let out = json!({ "ok": true, "executed": cmd_str }).to_string();
         return (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/json")],
-            r#"{"ok":true,"executed":"peer-recall"}"#,
+            out,
         )
             .into_response();
     }
@@ -393,7 +395,7 @@ async fn serve_renderer_rel(state: &ServerState, rel: &str) -> Response {
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, mime_for_ext(&target))
             .header(header::CONTENT_LENGTH, buf.len().to_string())
-            .header(header::CACHE_CONTROL, "no-cache")
+            .header(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")
             .body(Body::from(buf))
             .unwrap(),
         Err(_) => (StatusCode::NOT_FOUND, "Not found").into_response(),

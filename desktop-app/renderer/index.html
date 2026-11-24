@@ -458,6 +458,14 @@
             </div>
           </div>
 
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Tự động cập nhật mã (Hot-Sync)</div>
+              <div class="fz3-set-desc">Tự đẩy &amp; nạp thay đổi code qua Tailscale khi chỉnh sửa trên một máy</div>
+            </div>
+            <button id="sw-peer-autoupdate" type="button" class="fz3-set-switch" data-on="1"></button>
+          </div>
+
           <div class="fz3-peer-btn-row">
             <button id="btn-peer-save" type="button" class="fz3-set-btn is-primary">💾 Lưu &amp; Kết nối</button>
             <button id="btn-peer-ping" type="button" class="fz3-set-btn">📡 Đo độ trễ</button>
@@ -468,6 +476,13 @@
             <button id="btn-peer-jump-now" type="button" class="fz3-set-btn">⇄ Sang máy kia</button>
             <button id="btn-peer-split-duo" type="button" class="fz3-set-btn">⚔ Tách đôi AI</button>
             <button id="btn-peer-recall-now" type="button" class="fz3-set-btn">🧲 Triệu hồi về</button>
+          </div>
+
+          <div class="fz3-set-section-title">Đồng bộ mã nguồn (Auto-Update)</div>
+          <div id="peer-code-sync-status" class="fz3-set-desc" style="margin-bottom:6px">Mã nguồn: đang kiểm tra...</div>
+          <div class="fz3-peer-btn-row">
+            <button id="btn-peer-code-sync" type="button" class="fz3-set-btn is-primary">🔄 Đồng bộ mã ngay</button>
+            <button id="btn-peer-code-push" type="button" class="fz3-set-btn">⬆ Đẩy sang máy kia</button>
           </div>
 
           <div class="fz3-set-section-title">Kho Tệp H.D.D (Truyền trực tiếp qua Tailscale)</div>

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::ChildStdin;
+use tokio::process::{Child, ChildStdin};
 use tokio::sync::{oneshot, Mutex};
 
 #[cfg(windows)]
@@ -26,7 +26,10 @@ fn resolve_node_exe() -> PathBuf {
             return std_path;
         }
         if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-            let p = PathBuf::from(local_app).join("Programs").join("nodejs").join("node.exe");
+            let p = PathBuf::from(local_app)
+                .join("Programs")
+                .join("nodejs")
+                .join("node.exe");
             if p.exists() {
                 return p;
             }
@@ -53,26 +56,60 @@ fn resolve_node_exe() -> PathBuf {
 type PendingRpcMap = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
 pub struct EngineHandle {
+    app: AppHandle,
+    repo_root: PathBuf,
+    smoke_test: bool,
     stdin: Arc<Mutex<Option<ChildStdin>>>,
+    child: Arc<Mutex<Option<Child>>>,
     pending: PendingRpcMap,
     next_id: AtomicU64,
+    generation: AtomicU64,
+    restarting: Arc<AtomicBool>,
     pub clipboard_watch: Arc<AtomicBool>,
 }
 
 impl EngineHandle {
     pub fn spawn(app: AppHandle, repo_root: &Path, smoke_test: bool) -> Arc<Self> {
-        let engine_script = repo_root.join("desktop-app").join("fairy-engine.cjs");
+        let handle = Arc::new(Self {
+            app,
+            repo_root: repo_root.to_path_buf(),
+            smoke_test,
+            stdin: Arc::new(Mutex::new(None)),
+            child: Arc::new(Mutex::new(None)),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            next_id: AtomicU64::new(1),
+            generation: AtomicU64::new(0),
+            restarting: Arc::new(AtomicBool::new(false)),
+            clipboard_watch: Arc::new(AtomicBool::new(false)),
+        });
+
+        let spawned = tauri::async_runtime::block_on(async { handle.launch_child_process() });
+        if let Some((si, ch)) = spawned {
+            if let Ok(mut g) = handle.stdin.try_lock() {
+                *g = Some(si);
+            }
+            if let Ok(mut g) = handle.child.try_lock() {
+                *g = Some(ch);
+            }
+        }
+
+        handle
+    }
+
+    fn launch_child_process(self: &Arc<Self>) -> Option<(ChildStdin, Child)> {
+        let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let engine_script = self.repo_root.join("desktop-app").join("fairy-engine.cjs");
         let node_exe = resolve_node_exe();
 
         let mut cmd = tokio::process::Command::new(&node_exe);
         cmd.arg(&engine_script)
-            .current_dir(repo_root.join("desktop-app"))
+            .current_dir(self.repo_root.join("desktop-app"))
             .env("FAIRY_RUST_CLIPBOARD", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
 
-        if smoke_test {
+        if self.smoke_test {
             cmd.env("FAIRY_SMOKE_TEST", "1");
         }
 
@@ -81,102 +118,153 @@ impl EngineHandle {
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let handle = Arc::new(Self {
-            stdin: Arc::new(Mutex::new(None)),
-            pending: Arc::new(Mutex::new(HashMap::new())),
-            next_id: AtomicU64::new(1),
-            clipboard_watch: Arc::new(AtomicBool::new(false)),
-        });
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(_) => return None,
+        };
 
-        match tauri::async_runtime::block_on(async move { cmd.spawn() }) {
-            Ok(mut child) => {
-                let child_stdin = child.stdin.take();
-                let child_stdout = child.stdout.take();
+        let child_stdin = child.stdin.take()?;
+        if let Some(so) = child.stdout.take() {
+            let handle_clone = Arc::clone(self);
+            tauri::async_runtime::spawn(async move {
+                let mut lines = BufReader::new(so).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
+                        continue;
+                    };
 
-                let handle_clone = Arc::clone(&handle);
-                if let Some(si) = child_stdin {
-                    if let Ok(mut guard) = handle.stdin.try_lock() {
-                        *guard = Some(si);
-                    } else {
-                        let stdin_arc = Arc::clone(&handle.stdin);
-                        tauri::async_runtime::spawn(async move {
-                            let mut guard = stdin_arc.lock().await;
-                            *guard = Some(si);
-                        });
+                    if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
+                        let tx = {
+                            let mut map = handle_clone.pending.lock().await;
+                            map.remove(&id)
+                        };
+                        if let Some(sender) = tx {
+                            let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                            if ok {
+                                let _ = sender.send(Ok(val.get("result").cloned().unwrap_or(Value::Null)));
+                            } else {
+                                let err = val
+                                    .get("error")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("engine_error")
+                                    .to_string();
+                                let _ = sender.send(Err(err));
+                            }
+                        }
+                        continue;
+                    }
+
+                    if let Some(ev) = val.get("event").and_then(|v| v.as_str()) {
+                        let payload = val.get("payload").cloned().unwrap_or(Value::Null);
+                        if ev == "engine:hot-restart" {
+                            let handle_restart = Arc::clone(&handle_clone);
+                            let p_clone = payload.clone();
+                            tauri::async_runtime::spawn(async move {
+                                handle_restart.restart_hot(p_clone).await;
+                            });
+                            continue;
+                        }
+                        if ev == "fairy:state" {
+                            if let Some(cw) = payload
+                                .pointer("/butler/preferences/clipboardWatch")
+                                .and_then(|v| v.as_bool())
+                            {
+                                handle_clone.clipboard_watch.store(cw, Ordering::Relaxed);
+                            }
+                        }
+                        if ev != "engine:ready" {
+                            let _ = handle_clone.app.emit(ev, payload);
+                        }
                     }
                 }
 
-                if let Some(so) = child_stdout {
-                    let pending_map = Arc::clone(&handle_clone.pending);
-                    let clip_flag = Arc::clone(&handle_clone.clipboard_watch);
-                    let app_clone = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let mut lines = BufReader::new(so).lines();
-                        while let Ok(Some(line)) = lines.next_line().await {
-                            let trimmed = line.trim();
-                            if trimmed.is_empty() {
-                                continue;
-                            }
-                            let Ok(val) = serde_json::from_str::<Value>(trimmed) else {
-                                continue;
-                            };
-
-                            if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
-                                let tx = {
-                                    let mut map = pending_map.lock().await;
-                                    map.remove(&id)
-                                };
-                                if let Some(sender) = tx {
-                                    let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-                                    if ok {
-                                        let _ = sender.send(Ok(val.get("result").cloned().unwrap_or(Value::Null)));
-                                    } else {
-                                        let err = val
-                                            .get("error")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("engine_error")
-                                            .to_string();
-                                        let _ = sender.send(Err(err));
-                                    }
-                                }
-                                continue;
-                            }
-
-                            if let Some(ev) = val.get("event").and_then(|v| v.as_str()) {
-                                let payload = val.get("payload").cloned().unwrap_or(Value::Null);
-                                if ev == "fairy:state" {
-                                    if let Some(cw) = payload
-                                        .pointer("/butler/preferences/clipboardWatch")
-                                        .and_then(|v| v.as_bool())
-                                    {
-                                        clip_flag.store(cw, Ordering::Relaxed);
-                                    }
-                                }
-                                if ev != "engine:ready" {
-                                    let _ = app_clone.emit(ev, payload);
-                                }
-                            }
-                        }
-
-                        // Engine exited: fail any remaining waiters.
-                        let mut map = pending_map.lock().await;
-                        for (_, sender) in map.drain() {
-                            let _ = sender.send(Err("engine_exited".to_string()));
-                        }
-                    });
+                if handle_clone.generation.load(Ordering::SeqCst) == gen {
+                    let mut map = handle_clone.pending.lock().await;
+                    for (_, sender) in map.drain() {
+                        let _ = sender.send(Err("engine_exited".to_string()));
+                    }
                 }
+            });
+        }
 
-                // Reap child process when it exits.
-                tauri::async_runtime::spawn(async move {
-                    let _ = child.wait().await;
-                });
-            }
-            Err(_) => {
-                // Failed to spawn node; RPC calls will return engine_unavailable.
+        Some((child_stdin, child))
+    }
+
+    pub async fn restart_hot(self: &Arc<Self>, payload: Value) {
+        if self.smoke_test {
+            return;
+        }
+        if self.restarting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+
+        // Send graceful shutdown to current engine stdin and detach it.
+        {
+            let mut stdin_guard = self.stdin.lock().await;
+            if let Some(mut si) = stdin_guard.take() {
+                let msg = format!("{}\n", json!({ "id": 0, "method": "shutdown", "params": {} }));
+                let _ = si.write_all(msg.as_bytes()).await;
+                let _ = si.flush().await;
             }
         }
 
-        handle
+        // Wait briefly for graceful port cleanup, then force-kill if still alive.
+        let prev_child = {
+            let mut child_guard = self.child.lock().await;
+            child_guard.take()
+        };
+        if let Some(mut child) = prev_child {
+            let wait_res = tokio::time::timeout(
+                std::time::Duration::from_millis(700),
+                child.wait(),
+            )
+            .await;
+            if wait_res.is_err() {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+            }
+        }
+
+        // Fail any inflight RPC calls before spawning replacement engine.
+        {
+            let mut map = self.pending.lock().await;
+            for (_, sender) in map.drain() {
+                let _ = sender.send(Err("engine_restarting".to_string()));
+            }
+        }
+
+        // Allow OS a brief beat to release port 17432 before new Hub binds.
+        tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+        if let Some((si, ch)) = self.launch_child_process() {
+            {
+                let mut stdin_guard = self.stdin.lock().await;
+                *stdin_guard = Some(si);
+            }
+            {
+                let mut child_guard = self.child.lock().await;
+                *child_guard = Some(ch);
+            }
+        }
+
+        let needs_ui_reload = payload
+            .get("needsUiReload")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+
+        if needs_ui_reload {
+            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            if let Some(win) = self.app.get_webview_window("main") {
+                let _ = win.eval(
+                    "window.location.replace(window.location.origin + '/?hot=1&v=' + Date.now());",
+                );
+            }
+        }
+
+        self.restarting.store(false, Ordering::SeqCst);
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {

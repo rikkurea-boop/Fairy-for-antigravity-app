@@ -15,9 +15,17 @@ const { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync,
 const http = require('node:http');
 const os = require('node:os');
 const { basename, extname, join, resolve, sep } = require('node:path');
+const {
+  scanSyncManifest,
+  readSyncFilePayload,
+  validateSyncBuffer,
+  computeManifestDiff,
+  applyIncomingSyncBundle,
+  createCodeWatcher,
+} = require('./code-sync.cjs');
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 8 * 1024 * 1024;
 const MAX_HTTP_DROP_BYTES = 16 * 1024 * 1024;
 const DISCONNECT_FAILSAFE_MS = 15_000;
 const SATELLITE_HANDSHAKE_MS = 2_500;
@@ -402,6 +410,9 @@ function createPeerSyncManager(opts = {}) {
   const voiceDir = String(opts.voiceDir || '').trim();
   const vaultDir = String(opts.vaultDir || join(os.tmpdir(), 'fairy-hdd-vault')).trim();
   const downloadsDir = String(opts.downloadsDir || join(os.homedir(), 'Downloads')).trim();
+  const repoRoot = String(opts.repoRoot || '').trim();
+  const onCodeApplied = typeof opts.onCodeApplied === 'function' ? opts.onCodeApplied : null;
+  const codeWatchDebounceMs = Math.max(120, Number(opts.codeWatchDebounceMs) || 650);
   const bindHostOverride = String(opts.bindHost || '').trim();
   const disconnectFailsafeMs = Number(opts.disconnectFailsafeMs) || DISCONNECT_FAILSAFE_MS;
   const satelliteHandshakeMs = Math.max(
@@ -451,6 +462,14 @@ function createPeerSyncManager(opts = {}) {
   let activeTransfer = null;
   let lastTransferPushAt = 0;
   let lastTransferPct = -1;
+
+  // Bidirectional code hot-sync state
+  let codeWatcher = null;
+  let localCodeManifest = null;
+  let peerCodeRevision = '';
+  let peerCodeFileCount = 0;
+  let lastCodeSync = null;
+  let codeSyncQueue = Promise.resolve();
 
   function formatVaultBytes(bytes) {
     const n = Number(bytes) || 0;
@@ -680,7 +699,340 @@ function createPeerSyncManager(opts = {}) {
       pairToken: String(raw.pairToken || '').trim().toUpperCase(),
       remoteTts: raw.remoteTts !== false,
       remoteDrop: raw.remoteDrop !== false,
+      autoUpdate: raw.autoUpdate !== false,
     };
+  }
+
+  function refreshLocalCodeManifest() {
+    if (!repoRoot) {
+      localCodeManifest = null;
+      return null;
+    }
+    localCodeManifest = scanSyncManifest(repoRoot);
+    return localCodeManifest;
+  }
+
+  async function collectValidatedPayloads(relPaths) {
+    if (!repoRoot || !Array.isArray(relPaths) || !relPaths.length) return [];
+    const valid = [];
+    for (const rel of relPaths) {
+      const p = readSyncFilePayload(repoRoot, rel);
+      if (!p) continue;
+      const check = await validateSyncBuffer(Buffer.from(p.contentBase64, 'base64'), p.relPath);
+      if (check.ok) valid.push(p);
+    }
+    return valid;
+  }
+
+  function sendCodeBundle(targetWs, payloads, optsBundle = {}) {
+    if (!Array.isArray(payloads) || !payloads.length) return 0;
+    const cfg = readCfg();
+    const maxChunkB64 = Math.round(1.5 * 1024 * 1024);
+    const chunks = [];
+    let cur = [];
+    let curBytes = 0;
+    for (const p of payloads) {
+      const sz = String(p?.contentBase64 || '').length;
+      if (cur.length > 0 && curBytes + sz > maxChunkB64) {
+        chunks.push(cur);
+        cur = [];
+        curBytes = 0;
+      }
+      cur.push(p);
+      curBytes += sz;
+    }
+    if (cur.length > 0) chunks.push(cur);
+
+    let sent = 0;
+    for (const chunk of chunks) {
+      const pkt = {
+        type: 'code-sync-bundle',
+        reason: String(optsBundle.reason || 'live-edit'),
+        manualForce: Boolean(optsBundle.manualForce),
+        fromDeviceId: cfg.deviceId,
+        fromDeviceName: cfg.deviceName,
+        files: chunk,
+      };
+      if (targetWs && typeof targetWs.sendJson === 'function') {
+        if (targetWs.isOpen()) {
+          targetWs.sendJson(pkt);
+          sent += chunk.length;
+        }
+      } else if (cfg.role === 'hub') {
+        broadcastToPeers(pkt);
+        sent += chunk.length;
+      } else if (clientWs && clientWs.isOpen()) {
+        clientWs.sendJson(pkt);
+        sent += chunk.length;
+      }
+    }
+    return sent;
+  }
+
+  function handlePeerManifest(msg, replyWs) {
+    const manifest = msg?.manifest;
+    const cfg = readCfg();
+    if (manifest && typeof manifest === 'object') {
+      peerCodeRevision = String(manifest.revisionHash || '');
+      peerCodeFileCount = Number(manifest.fileCount || manifest.files?.length || 0);
+    }
+    const localM = refreshLocalCodeManifest();
+    if (!repoRoot || !manifest || !Array.isArray(manifest.files)) {
+      pushState();
+      return;
+    }
+    if (!msg?.isReply && replyWs && replyWs.isOpen()) {
+      replyWs.sendJson({
+        type: 'code-manifest',
+        isReply: true,
+        manifest: localM,
+        manualForce: Boolean(msg?.manualForce),
+      });
+    }
+    const diff = computeManifestDiff(localM, manifest);
+    if ((cfg.autoUpdate || msg?.manualForce) && diff.toPush.length > 0) {
+      collectValidatedPayloads(diff.toPush)
+        .then((payloads) => {
+          if (!payloads.length || !replyWs || !replyWs.isOpen()) return;
+          const count = sendCodeBundle(replyWs, payloads, {
+            reason: msg?.manualForce ? 'manual-sync' : 'catchup',
+            manualForce: Boolean(msg?.manualForce),
+          });
+          if (count > 0) {
+            lastCodeSync = {
+              at: Date.now(),
+              direction: 'out',
+              fromDeviceName: cfg.deviceName,
+              files: payloads.map((p) => p.relPath),
+              revisionHash: localM?.revisionHash || '',
+              ok: true,
+              error: '',
+              needsNativeRebuild: false,
+            };
+            pushState();
+          }
+        })
+        .catch(() => {});
+    } else {
+      pushState();
+    }
+  }
+
+  function handleIncomingCodeBundle(msg, replyWs) {
+    const incomingFiles = Array.isArray(msg?.files) ? msg.files : [];
+    if (!repoRoot || !incomingFiles.length) return;
+    const cfg = readCfg();
+    if (!cfg.autoUpdate && !msg?.manualForce) {
+      lastCodeSync = {
+        at: Date.now(),
+        direction: 'pending',
+        fromDeviceName: String(msg.fromDeviceName || 'máy kia'),
+        files: incomingFiles.map((f) => String(f?.relPath || '')).filter(Boolean),
+        revisionHash: localCodeManifest?.revisionHash || '',
+        ok: true,
+        skippedAuto: true,
+        error: '',
+        needsNativeRebuild: false,
+      };
+      pushState();
+      return;
+    }
+
+    codeSyncQueue = codeSyncQueue
+      .then(async () => {
+        if (codeWatcher) {
+          for (const f of incomingFiles) {
+            if (f?.relPath && f?.sha256) codeWatcher.markApplied(f.relPath, f.sha256, 3500);
+          }
+        }
+        const res = await applyIncomingSyncBundle(repoRoot, incomingFiles, {
+          backupDir: join(os.tmpdir(), 'fairy-hdd-sync-backup'),
+        });
+        const localM = refreshLocalCodeManifest();
+        if (codeWatcher) codeWatcher.refreshKnown();
+
+        const applied = Array.isArray(res?.applied) ? res.applied : [];
+        const srcName = String(msg.fromDeviceName || 'máy kia');
+        lastCodeSync = {
+          at: Date.now(),
+          direction: 'in',
+          fromDeviceName: srcName,
+          files: applied,
+          revisionHash: localM?.revisionHash || '',
+          needsUiReload: Boolean(res?.needsUiReload),
+          needsEngineRestart: Boolean(res?.needsEngineRestart),
+          needsNativeRebuild: Boolean(res?.needsNativeRebuild),
+          ok: Boolean(res?.ok),
+          error: res?.ok ? '' : String(res?.detail || res?.error || 'sync_failed'),
+        };
+
+        if (replyWs && replyWs.isOpen()) {
+          replyWs.sendJson({
+            type: 'code-sync-ack',
+            ok: Boolean(res?.ok),
+            applied,
+            revisionHash: localM?.revisionHash || '',
+            needsUiReload: Boolean(res?.needsUiReload),
+            needsEngineRestart: Boolean(res?.needsEngineRestart),
+            needsNativeRebuild: Boolean(res?.needsNativeRebuild),
+            error: lastCodeSync.error,
+            fromDeviceName: cfg.deviceName,
+          });
+        }
+
+        if (res?.ok && applied.length > 0) {
+          const nativeHint = res.needsNativeRebuild ? ' (có tệp Rust cần build lại trên máy này)' : '';
+          emitButlerEvent({
+            kind: 'peer-code-synced',
+            mood: 'smug',
+            applied,
+            needsUiReload: Boolean(res.needsUiReload),
+            needsEngineRestart: Boolean(res.needsEngineRestart),
+            needsNativeRebuild: Boolean(res.needsNativeRebuild),
+            fromDeviceName: srcName,
+            quip: `— Ting~ Đã đồng bộ ${applied.length} tệp cập nhật từ ${srcName}${nativeHint}.`,
+            chip: `🔄 +${applied.length} MÃ`,
+          });
+          if (onCodeApplied) onCodeApplied({ ...res, fromDeviceName: srcName });
+        } else if (!res?.ok) {
+          emitButlerEvent({
+            kind: 'peer-code-synced',
+            mood: 'alert',
+            ok: false,
+            error: lastCodeSync.error,
+            fromDeviceName: srcName,
+            quip: `Từ chối gói cập nhật từ ${srcName}: ${lastCodeSync.error || 'lỗi cú pháp'}.`,
+            chip: '⚠ LỖI MÃ',
+          });
+        }
+        pushState();
+      })
+      .catch(() => {});
+  }
+
+  function handleCodeSyncRequest(msg, replyWs) {
+    if (!repoRoot || !replyWs || !replyWs.isOpen()) return;
+    const cfg = readCfg();
+    const localM = refreshLocalCodeManifest();
+    const targetPaths = msg?.all
+      ? (localM?.files || []).map((f) => f.relPath)
+      : (Array.isArray(msg?.paths) ? msg.paths : []);
+    if (!targetPaths.length) return;
+    collectValidatedPayloads(targetPaths)
+      .then((payloads) => {
+        if (!payloads.length || !replyWs.isOpen()) return;
+        sendCodeBundle(replyWs, payloads, {
+          reason: 'request',
+          manualForce: Boolean(msg?.manualForce),
+        });
+        lastCodeSync = {
+          at: Date.now(),
+          direction: 'out',
+          fromDeviceName: cfg.deviceName,
+          files: payloads.map((p) => p.relPath),
+          revisionHash: localM?.revisionHash || '',
+          ok: true,
+          error: '',
+          needsNativeRebuild: false,
+        };
+        pushState();
+      })
+      .catch(() => {});
+  }
+
+  function handleCodeSyncAck(msg) {
+    if (msg?.revisionHash) peerCodeRevision = String(msg.revisionHash);
+    const applied = Array.isArray(msg?.applied) ? msg.applied : [];
+    const peerName = String(msg?.fromDeviceName || 'máy kia');
+    if (msg?.ok && applied.length > 0) {
+      lastCodeSync = {
+        ...(lastCodeSync || {}),
+        at: Date.now(),
+        direction: 'out',
+        fromDeviceName: peerName,
+        files: applied,
+        revisionHash: localCodeManifest?.revisionHash || '',
+        needsNativeRebuild: Boolean(msg.needsNativeRebuild),
+        ok: true,
+        error: '',
+      };
+      const nativeHint = msg.needsNativeRebuild ? ' (cần cargo build bên máy kia)' : '';
+      emitButlerEvent({
+        kind: 'peer-code-ack',
+        mood: 'smug',
+        applied,
+        needsNativeRebuild: Boolean(msg.needsNativeRebuild),
+        toDeviceName: peerName,
+        quip: `— Ting~ ${peerName} đã tự cập nhật ${applied.length} tệp mới${nativeHint}.`,
+        chip: '✅ MÁY KIA NẠP',
+      });
+    } else if (msg && msg.ok === false) {
+      lastCodeSync = {
+        ...(lastCodeSync || {}),
+        at: Date.now(),
+        ok: false,
+        error: String(msg.error || 'peer_apply_failed'),
+      };
+    }
+    pushState();
+  }
+
+  function handleCodeSyncWsMessage(msg, replyWs) {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.type === 'code-manifest') {
+      handlePeerManifest(msg, replyWs);
+      return true;
+    }
+    if (msg.type === 'code-sync-bundle') {
+      handleIncomingCodeBundle(msg, replyWs);
+      return true;
+    }
+    if (msg.type === 'code-sync-request') {
+      handleCodeSyncRequest(msg, replyWs);
+      return true;
+    }
+    if (msg.type === 'code-sync-ack') {
+      handleCodeSyncAck(msg);
+      return true;
+    }
+    return false;
+  }
+
+  function stopCodeWatcher() {
+    if (codeWatcher) {
+      codeWatcher.stop();
+      codeWatcher = null;
+    }
+  }
+
+  function startCodeWatcher() {
+    stopCodeWatcher();
+    const cfg = readCfg();
+    if (!started || !repoRoot || !cfg.enabled || !cfg.autoUpdate) return;
+    refreshLocalCodeManifest();
+    codeWatcher = createCodeWatcher(repoRoot, {
+      debounceMs: codeWatchDebounceMs,
+      onChanged: (payloads) => {
+        if (!started || !payloads.length) return;
+        const cfgNow = readCfg();
+        const localM = refreshLocalCodeManifest();
+        if (!cfgNow.autoUpdate || !isConnected()) return;
+        const count = sendCodeBundle(null, payloads, { reason: 'live-edit', manualForce: false });
+        if (count > 0) {
+          lastCodeSync = {
+            at: Date.now(),
+            direction: 'out',
+            fromDeviceName: cfgNow.deviceName,
+            files: payloads.map((p) => p.relPath),
+            revisionHash: localM?.revisionHash || '',
+            ok: true,
+            error: '',
+            needsNativeRebuild: payloads.some((p) => p.kind === 'native'),
+          };
+          pushState();
+        }
+      },
+    });
   }
 
   function ensureDefaultOwners() {
@@ -1293,6 +1645,7 @@ function createPeerSyncManager(opts = {}) {
               connectedAt: Date.now(),
             });
             ensureDefaultOwners();
+            const hubManifest = refreshLocalCodeManifest();
             ws.sendJson({
               type: 'welcome',
               hubDeviceId: liveCfg.deviceId,
@@ -1301,10 +1654,17 @@ function createPeerSyncManager(opts = {}) {
               owners,
               hostState: hostStateSnapshot,
               vaultItems: publicVaultList(),
+              codeManifest: hubManifest,
             });
-            pushState();
+            if (msg.codeManifest) {
+              handlePeerManifest({ manifest: msg.codeManifest, isReply: true }, ws);
+            } else {
+              pushState();
+            }
             return;
           }
+
+          if (handleCodeSyncWsMessage(msg, ws)) return;
 
           if (msg.type === 'ping-rtt') {
             ws.sendJson({ type: 'pong-rtt', ts: msg.ts });
@@ -1527,9 +1887,14 @@ function createPeerSyncManager(opts = {}) {
             if (msg.hostState) hostStateSnapshot = msg.hostState;
             if (Array.isArray(msg.vaultItems)) vaultItems = msg.vaultItems;
             ws.sendJson({ type: 'ping-rtt', ts: Date.now() });
-            pushState();
+            if (msg.codeManifest) {
+              handlePeerManifest({ manifest: msg.codeManifest, isReply: true }, ws);
+            } else {
+              pushState();
+            }
             return;
           }
+          if (handleCodeSyncWsMessage(msg, ws)) return;
           if (msg.type === 'vault-sync' && Array.isArray(msg.items)) {
             vaultItems = msg.items;
             pushState();
@@ -1635,6 +2000,7 @@ function createPeerSyncManager(opts = {}) {
         platform: process.platform,
         ip: myIp,
         peerEdge: cfg.peerEdge,
+        codeManifest: refreshLocalCodeManifest(),
       });
 
       clearClientTimers();
@@ -1679,8 +2045,10 @@ function createPeerSyncManager(opts = {}) {
       clearSatelliteStandbyTimers();
       satelliteGraceActive = false;
       satelliteHandshaked = true;
+      stopCodeWatcher();
       return;
     }
+    startCodeWatcher();
     if (cfg.role === 'hub') {
       clearSatelliteStandbyTimers();
       satelliteGraceActive = false;
@@ -1695,6 +2063,7 @@ function createPeerSyncManager(opts = {}) {
 
   function stop() {
     started = false;
+    stopCodeWatcher();
     clearTimeout(hostRetryTimer);
     hostRetryTimer = null;
     clearTimeout(pendingRecallTimer);
@@ -2273,6 +2642,45 @@ function createPeerSyncManager(opts = {}) {
     return discoveredPeers;
   }
 
+  async function requestCodeSync({ mode = 'auto' } = {}) {
+    const cfg = readCfg();
+    if (!repoRoot) return { ok: false, error: 'repo_root_unconfigured' };
+    if (!isConnected()) return { ok: false, error: 'not_connected' };
+    const localM = refreshLocalCodeManifest();
+    const targetWs = cfg.role === 'hub' ? getActivePeer()?.ws : clientWs;
+    if (!targetWs || !targetWs.isOpen()) return { ok: false, error: 'not_connected' };
+
+    const cleanMode = mode === 'push' || mode === 'pull' ? mode : 'auto';
+    if (cleanMode === 'pull') {
+      targetWs.sendJson({ type: 'code-sync-request', all: true, manualForce: true });
+      return { ok: true, mode: 'pull', localRevision: localM?.revisionHash || '' };
+    }
+    if (cleanMode === 'push') {
+      const payloads = await collectValidatedPayloads((localM?.files || []).map((f) => f.relPath));
+      if (!payloads.length) return { ok: false, error: 'no_valid_files' };
+      const count = sendCodeBundle(targetWs, payloads, { reason: 'manual-push', manualForce: true });
+      lastCodeSync = {
+        at: Date.now(),
+        direction: 'out',
+        fromDeviceName: cfg.deviceName,
+        files: payloads.map((p) => p.relPath),
+        revisionHash: localM?.revisionHash || '',
+        ok: true,
+        error: '',
+        needsNativeRebuild: false,
+      };
+      pushState();
+      return { ok: true, mode: 'push', sentCount: count, localRevision: localM?.revisionHash || '' };
+    }
+    targetWs.sendJson({
+      type: 'code-manifest',
+      isReply: false,
+      manifest: localM,
+      manualForce: true,
+    });
+    return { ok: true, mode: 'auto', localRevision: localM?.revisionHash || '' };
+  }
+
   function getStatusSnapshot() {
     const cfg = readCfg();
     ensureDefaultOwners();
@@ -2288,6 +2696,9 @@ function createPeerSyncManager(opts = {}) {
       (satConfigured && (!satHandshaked || satelliteGraceActive))
     );
     const currentVault = publicVaultList();
+    if (repoRoot && !localCodeManifest) refreshLocalCodeManifest();
+    const localRev = localCodeManifest?.revisionHash || '';
+    const peerRev = connected ? peerCodeRevision : '';
     return {
       enabled: cfg.enabled,
       role: cfg.role,
@@ -2302,6 +2713,7 @@ function createPeerSyncManager(opts = {}) {
       peerEdge: cfg.peerEdge,
       remoteTts: cfg.remoteTts,
       remoteDrop: cfg.remoteDrop,
+      autoUpdate: cfg.autoUpdate,
       connected,
       peerName: cfg.role === 'hub' ? (activePeer?.deviceName || '') : (connected ? (hubInfo.deviceName || cfg.hubHost) : ''),
       peerIp: cfg.role === 'hub' ? (activePeer?.ip || '') : (connected ? cfg.hubHost : ''),
@@ -2318,6 +2730,19 @@ function createPeerSyncManager(opts = {}) {
       vaultCount: currentVault.length,
       activeTransfer: activeTransfer ? { ...activeTransfer } : null,
       downloadsDir,
+      codeSync: {
+        enabled: Boolean(repoRoot && cfg.autoUpdate),
+        localRevision: localRev,
+        peerRevision: peerRev,
+        fileCount: localCodeManifest?.fileCount || 0,
+        peerFileCount: connected ? peerCodeFileCount : 0,
+        inSync: Boolean(connected && localRev && peerRev && localRev === peerRev),
+        lastSyncAt: lastCodeSync?.at || 0,
+        lastDirection: lastCodeSync?.direction || '',
+        lastFiles: Array.isArray(lastCodeSync?.files) ? lastCodeSync.files : [],
+        lastError: lastCodeSync?.error || '',
+        needsNativeRebuild: Boolean(lastCodeSync?.needsNativeRebuild),
+      },
     };
   }
 
@@ -2333,6 +2758,7 @@ function createPeerSyncManager(opts = {}) {
     requestPortalJump,
     requestRecall,
     requestSplitDuo,
+    requestCodeSync,
     broadcastHostState,
     sendRemoteSpeakChunk,
     requestRemoteTts,
@@ -2427,6 +2853,7 @@ function computePeerStatusSig(ps) {
     ps.peerEdge || 'left',
     ps.remoteTts ? 1 : 0,
     ps.remoteDrop ? 1 : 0,
+    ps.autoUpdate !== false ? 1 : 0,
     ps.peerName || '',
     ps.latencyMs || 0,
     ps.bindError || '',
@@ -2434,6 +2861,10 @@ function computePeerStatusSig(ps) {
     lp.youkai ? 1 : 0,
     ps.satelliteHandshaked !== false ? 1 : 0,
     ps.standbyPortalOnly ? 1 : 0,
+    ps.codeSync?.localRevision || '',
+    ps.codeSync?.peerRevision || '',
+    ps.codeSync?.lastSyncAt || 0,
+    ps.codeSync?.needsNativeRebuild ? 1 : 0,
     ps.discoveredPeers?.length || 0,
     hs,
     vaultSig,
@@ -2750,6 +3181,24 @@ function createPeerActionHandler({
         filePath: target,
         mood: openErr ? 'alert' : 'done',
         quip: openErr ? 'Không mở được thư mục tải xuống.' : '— Đã mở thư mục tải xuống cho ngài.',
+      };
+    }
+
+    if (action === 'peer-code-sync') {
+      const res = await peerSync.requestCodeSync({ mode: req?.mode || 'auto' });
+      if (typeof pushState === 'function') pushState();
+      return {
+        ok: Boolean(res?.ok),
+        kind: 'peer-code-sync',
+        ...res,
+        peerSync: peerSync.getStatusSnapshot(),
+        mood: res?.ok ? 'smug' : 'alert',
+        quip: res?.ok
+          ? (res.mode === 'push'
+            ? `— Ting~ Đã đẩy ${res.sentCount || 0} tệp mã nguồn sang máy kia để tự cập nhật.`
+            : '— Đã đồng bộ bảng băm mã nguồn giữa hai máy.')
+          : `Chưa thể đồng bộ mã (${res?.error || 'chưa kết nối'}).`,
+        chip: res?.ok ? '🔄 ĐÃ ĐỒNG BỘ' : 'CHƯA KẾT NỐI',
       };
     }
 

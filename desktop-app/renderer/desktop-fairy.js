@@ -19,6 +19,7 @@
   };
   const DBL_ACTIONS = ['voice-mode', 'hybrid-chat', 'instant-butler', 'win-voice', 'focus-chat', 'toggle-bubble'];
   const FORCE_BOOT_PARAM = new URLSearchParams(window.location.search).get('boot') === '1';
+  const HOT_RELOAD_PARAM = new URLSearchParams(window.location.search).get('hot') === '1';
   const HOLD_DRAG_MS = 220;
   const DBL_CLICK_MS = 300;
 
@@ -122,7 +123,7 @@
   let talkingActive = false;
   let voiceSyncActive = false;
   let talkingTimer = null;
-  let phase = (FORCE_BOOT_PARAM || prefs.autoBoot) ? 'boot' : 'dock';
+  let phase = (!HOT_RELOAD_PARAM && (FORCE_BOOT_PARAM || prefs.autoBoot)) ? 'boot' : 'dock';
   let previewMood = '';
   let previewTimer = null;
   let lastInteractionAt = Date.now();
@@ -5738,6 +5739,7 @@
         pairToken: String(ps.pairToken || ''),
         remoteTts: ps.remoteTts !== false,
         remoteDrop: ps.remoteDrop !== false,
+        autoUpdate: ps.autoUpdate !== false,
       };
     }
     const statusEl = $('peer-status-badge');
@@ -5762,6 +5764,31 @@
     if ($('sw-peer-enabled')) $('sw-peer-enabled').dataset.on = draftPeerCfg.enabled ? '1' : '0';
     if ($('sw-peer-remotetts')) $('sw-peer-remotetts').dataset.on = draftPeerCfg.remoteTts ? '1' : '0';
     if ($('sw-peer-remotedrop')) $('sw-peer-remotedrop').dataset.on = draftPeerCfg.remoteDrop ? '1' : '0';
+    if ($('sw-peer-autoupdate')) $('sw-peer-autoupdate').dataset.on = draftPeerCfg.autoUpdate !== false ? '1' : '0';
+    if ($('peer-code-sync-status')) {
+      const cs = peerState?.codeSync;
+      if (!cs) {
+        $('peer-code-sync-status').textContent = 'Mã nguồn: đang chờ trạng thái từ engine...';
+      } else {
+        const localTxt = cs.localRevision ? `${cs.localRevision} (${cs.fileCount || 0} tệp)` : 'chưa quét';
+        const peerTxt = peerState?.connected
+          ? (cs.peerRevision ? `${cs.peerRevision}${cs.inSync ? ' · Khớp 100%' : ' · Khác phiên bản'}` : 'đang bắt tay')
+          : 'máy kia offline';
+        let detail = `Máy này: ${localTxt} · Máy kia: ${peerTxt}`;
+        if (cs.lastError) {
+          detail += ` · Lỗi: ${cs.lastError}`;
+        } else if (cs.lastSyncAt && Array.isArray(cs.lastFiles) && cs.lastFiles.length > 0) {
+          const arrow = cs.lastDirection === 'in' ? '↓ Nhận' : (cs.lastDirection === 'out' ? '↑ Đẩy' : '⏳ Chờ');
+          const first = String(cs.lastFiles[0]).split('/').pop();
+          const more = cs.lastFiles.length > 1 ? ` +${cs.lastFiles.length - 1}` : '';
+          detail += ` · ${arrow}: ${first}${more}`;
+        }
+        if (cs.needsNativeRebuild) {
+          detail += ' · ⚠ Có tệp Rust (src-tauri/src) cần cargo build';
+        }
+        $('peer-code-sync-status').textContent = detail;
+      }
+    }
     document.querySelectorAll('[data-peer-role]').forEach((b) => {
       b.dataset.on = b.dataset.peerRole === draftPeerCfg.role ? '1' : '0';
     });
@@ -6325,6 +6352,18 @@
       $('sw-peer-remotedrop').dataset.on = draftPeerCfg.remoteDrop ? '1' : '0';
     });
   }
+  if ($('sw-peer-autoupdate')) {
+    $('sw-peer-autoupdate').addEventListener('click', async () => {
+      syncPeerUI(false);
+      draftPeerCfg.autoUpdate = draftPeerCfg.autoUpdate === false;
+      $('sw-peer-autoupdate').dataset.on = draftPeerCfg.autoUpdate ? '1' : '0';
+      await runButlerUiAction(
+        { action: 'peer-update-config', peerSync: { autoUpdate: draftPeerCfg.autoUpdate } },
+        { openToastIfClosed: false },
+      );
+      syncPeerUI(false);
+    });
+  }
   document.querySelectorAll('[data-peer-role]').forEach((btn) => {
     btn.addEventListener('click', () => {
       syncPeerUI(false);
@@ -6401,6 +6440,18 @@
     $('btn-peer-recall-now').addEventListener('click', () => {
       closeSettings();
       runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
+    });
+  }
+  if ($('btn-peer-code-sync')) {
+    $('btn-peer-code-sync').addEventListener('click', async () => {
+      await runButlerUiAction({ action: 'peer-code-sync', mode: 'auto' }, { openToastIfClosed: true, durationMs: 6500 });
+      syncPeerUI(false);
+    });
+  }
+  if ($('btn-peer-code-push')) {
+    $('btn-peer-code-push').addEventListener('click', async () => {
+      await runButlerUiAction({ action: 'peer-code-sync', mode: 'push' }, { openToastIfClosed: true, durationMs: 6500 });
+      syncPeerUI(false);
     });
   }
   if (btnPeerVaultEl) {
@@ -6524,6 +6575,9 @@
         const standbyEvt = isStandbyPortalOnly();
         if (evt.kind === 'peer-vault-new' || evt.kind === 'peer-vault-downloaded') {
           renderVaultUI();
+        }
+        if (evt.kind === 'peer-code-synced' || evt.kind === 'peer-code-ack') {
+          syncPeerUI(false);
         }
         if (
           standbyEvt &&
@@ -6685,6 +6739,8 @@
         runButlerUiAction({ action: 'briefing-now', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
       } else if (cmd === 'peer-recall') {
         triggerQuickSummon();
+      } else if (cmd === 'reload-ui') {
+        window.location.replace(`${window.location.origin}/?hot=1&v=${Date.now()}`);
       }
     });
     const bootStatePromise = window.fairyDesktop.getState
