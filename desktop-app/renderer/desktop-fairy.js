@@ -192,6 +192,14 @@
   let peerState = null;
   let draftPeerCfg = null;
   let wasStandbyPortalOnly = false;
+  let portalDashActive = false;
+  let portalDashRaf = 0;
+  let portalDashFallbackTimer = null;
+  let portalDashLocalPos = null;
+  let portalArriveActive = false;
+  let portalArriveRaf = 0;
+  let portalArriveTimer = null;
+  let portalSummonClearTimer = null;
   let vaultDrawerOpen = false;
   let localXhrTransfer = null;
   let lastVaultRenderSig = '';
@@ -1025,6 +1033,10 @@
     if (typeof clientX === 'number' && typeof clientY === 'number') {
       updateGaze(clientX, clientY);
     }
+    if ((portalDashActive || portalArriveActive) && settingsModal.classList.contains('hidden')) {
+      setIgnoreMouse(true);
+      return;
+    }
     if (phase === 'boot' || phase === 'greet') {
       setIgnoreMouse(false);
       return;
@@ -1181,7 +1193,7 @@
     const verticalBubble = bubbleOpen && isVerticalBubbleMode();
 
     const peerEdge = peerState?.peerEdge === 'right' ? 'right' : 'left';
-    const wantFullscreen = phase === 'boot' || phase === 'greet' || !dockSettled || !settingsModal.classList.contains('hidden');
+    const wantFullscreen = phase === 'boot' || phase === 'greet' || !dockSettled || !settingsModal.classList.contains('hidden') || portalDashActive || portalArriveActive;
     const allEyesRemote = Boolean(
       phase === 'dock' &&
       dockSettled &&
@@ -1200,7 +1212,9 @@
       const wasDockHidden = portalDockEl.classList.contains('hidden');
       portalDockEl.classList.toggle('hidden', !showDockHandle);
       if ($('peer-dock-label')) {
-        $('peer-dock-label').textContent = peerState?.peerName ? `Về (${peerState.peerName.slice(0, 8)})` : 'Triệu hồi';
+        $('peer-dock-label').textContent = portalDockEl.classList.contains('is-summoning')
+          ? 'Đang bay...'
+          : (peerState?.peerName ? `Gọi (${peerState.peerName.slice(0, 7)})` : 'Gọi Fairy');
       }
       if (wasDockHidden !== !showDockHandle && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
         window.fairyDesktop.syncInteractiveRects();
@@ -1234,9 +1248,10 @@
     }
 
     if (wantFullscreen) {
-      const localX = pos.x - displayBounds.x;
-      const localY = pos.y - displayBounds.y;
-      const partnerLocalX = partnerScreenX - displayBounds.x;
+      const hasOverridePos = (portalDashActive || portalArriveActive) && portalDashLocalPos;
+      const localX = hasOverridePos ? portalDashLocalPos.x : (pos.x - displayBounds.x);
+      const localY = hasOverridePos ? portalDashLocalPos.y : (pos.y - displayBounds.y);
+      const partnerLocalX = hasOverridePos ? portalDashLocalPos.partnerX : (partnerScreenX - displayBounds.x);
       const rightLocalX = Math.max(localX, partnerLocalX);
       const halfEye = DOCK_SIZE / 2;
       let side = 'right';
@@ -1269,6 +1284,9 @@
       setCoreCssPos(localX, localY, partnerLocalX, localY);
       if (window.fairyDesktop && window.fairyDesktop.setWindowRect) {
         window.fairyDesktop.setWindowRect({ fullscreen: true });
+      }
+      if ((portalDashActive || portalArriveActive) && settingsModal.classList.contains('hidden')) {
+        setIgnoreMouse(true);
       }
       placeBubble(localX, localY, displayBounds.width, displayBounds.height, side, partnerLocalX);
       return;
@@ -4607,8 +4625,132 @@
     portalDragState.active = false;
     portalDragState.startAt = 0;
     portalDragState.triggered = false;
-    if (portalRiftEl) portalRiftEl.classList.add('hidden');
+    if (portalRiftEl && !portalDashActive && !portalArriveActive) {
+      portalRiftEl.classList.add('hidden');
+      portalRiftEl.style.top = '';
+    }
     if (portalFillEl) portalFillEl.style.height = '0%';
+  }
+
+  function clearPortalSummonPulse() {
+    clearTimeout(portalSummonClearTimer);
+    portalSummonClearTimer = null;
+    if (portalDockEl) portalDockEl.classList.remove('is-summoning');
+    if ($('peer-dock-label')) {
+      $('peer-dock-label').textContent = peerState?.peerName ? `Gọi (${peerState.peerName.slice(0, 7)})` : 'Gọi Fairy';
+    }
+  }
+
+  function startPortalSummonPulse(durationMs = 900) {
+    clearTimeout(portalSummonClearTimer);
+    if (portalDockEl) portalDockEl.classList.add('is-summoning');
+    if ($('peer-dock-label')) $('peer-dock-label').textContent = 'Đang bay...';
+    portalSummonClearTimer = setTimeout(() => {
+      clearPortalSummonPulse();
+    }, Math.max(900, (Number(durationMs) || 380) + 700));
+  }
+
+  function stopPortalDashVisual() {
+    if (portalDashRaf) cancelAnimationFrame(portalDashRaf);
+    portalDashRaf = 0;
+    clearTimeout(portalDashFallbackTimer);
+    portalDashFallbackTimer = null;
+    portalDashActive = false;
+    if (!portalArriveActive) portalDashLocalPos = null;
+    [coreEl, partnerCoreEl].forEach((el) => {
+      if (!el) return;
+      el.classList.remove('is-portal-dash', 'is-portal-depart');
+      delete el.dataset.dashDir;
+    });
+    if (portalRiftEl && !portalArriveActive) {
+      portalRiftEl.classList.add('hidden');
+      portalRiftEl.style.top = '';
+    }
+    if (portalFillEl && !portalArriveActive) portalFillEl.style.height = '0%';
+  }
+
+  function runPortalDepartDash(evt) {
+    stopPortalDashVisual();
+    if (phase !== 'dock' || !dockSettled) return;
+    if (dragState) {
+      clearTimeout(dragState.timer);
+      dragState = null;
+      layerEl.dataset.dragging = '0';
+    }
+    closeBubble();
+    if (wheelOpen) closeRadialWheel();
+    playPortalJumpSfx();
+
+    const edge = evt?.exitEdge === 'right' ? 'right' : 'left';
+    const safeY = Math.min(0.88, Math.max(0.12, Number(evt?.yRatio) || 0.5));
+    const targetY = displayBounds.y + Math.round(displayBounds.height * safeY);
+    const pos = ensureDockScreenPos();
+    const startX = pos.x;
+    const startY = pos.y;
+    const endX = edge === 'right' ? (displayBounds.x + displayBounds.width + 28) : (displayBounds.x - 28);
+    const dashMs = Math.max(220, Math.min(600, Number(evt?.dashDurationMs) || 380));
+
+    portalDashActive = true;
+    const startLocalX = startX - displayBounds.x;
+    const startLocalY = startY - displayBounds.y;
+    portalDashLocalPos = {
+      x: startLocalX,
+      y: startLocalY,
+      partnerX: startLocalX + partnerSide * DUO_GAP,
+    };
+
+    if (portalRiftEl) {
+      portalRiftEl.dataset.edge = edge;
+      portalRiftEl.style.top = `${Math.round(targetY - displayBounds.y)}px`;
+      portalRiftEl.classList.remove('hidden');
+    }
+    if (portalFillEl) portalFillEl.style.height = '100%';
+    if ($('peer-portal-label')) $('peer-portal-label').textContent = edge === 'right' ? 'TRIỆU HỒI ▸' : '◂ TRIỆU HỒI';
+
+    syncWindowLayout();
+    setIgnoreMouse(true);
+
+    const dashPartnerToo = evt?.persona === 'both' && isPersonaOwnedLocally(partnerPersona);
+    const dashMain = evt?.persona !== partnerPersona || isPersonaOwnedLocally(activePersona);
+    const dashTargets = [];
+    if (dashMain && coreEl) dashTargets.push(coreEl);
+    if (dashPartnerToo && partnerCoreEl) dashTargets.push(partnerCoreEl);
+    for (const el of dashTargets) {
+      el.classList.remove('is-portal-arrive', 'is-portal-depart');
+      el.dataset.dashDir = edge;
+      el.classList.add('is-portal-dash');
+    }
+
+    let warpTriggered = false;
+    const t0 = performance.now();
+    const step = (nowTs) => {
+      if (!portalDashActive) return;
+      const p = Math.min(1, (nowTs - t0) / dashMs);
+      const easeX = Math.pow(p, 2.35);
+      const easeY = 1 - Math.pow(1 - p, 2);
+      const curX = startX + (endX - startX) * easeX;
+      const curY = startY + (targetY - startY) * easeY;
+      const curLocalX = curX - displayBounds.x;
+      const curLocalY = curY - displayBounds.y;
+      const partnerLocalX = curLocalX + partnerSide * DUO_GAP;
+      portalDashLocalPos = { x: curLocalX, y: curLocalY, partnerX: partnerLocalX };
+      setCoreCssPos(curLocalX, curLocalY, partnerLocalX, curLocalY);
+      if (p >= 0.72 && !warpTriggered) {
+        warpTriggered = true;
+        for (const el of dashTargets) el.classList.add('is-portal-depart');
+      }
+      if (p < 1) {
+        portalDashRaf = requestAnimationFrame(step);
+      } else {
+        portalDashRaf = 0;
+      }
+    };
+    portalDashRaf = requestAnimationFrame(step);
+
+    portalDashFallbackTimer = setTimeout(() => {
+      stopPortalDashVisual();
+      syncWindowLayout();
+    }, dashMs + 900);
   }
 
   function handlePortalEdgeDrag(e, draggedPersona) {
@@ -5189,6 +5331,7 @@
     const standbyNow = isStandbyPortalOnly();
     layerEl.dataset.standby = standbyNow ? '1' : '0';
     if (standbyNow) {
+      if (portalDashActive) stopPortalDashVisual();
       if (!wasStandbyPortalOnly) {
         closeBubble();
         closeRadialWheel();
@@ -6136,9 +6279,24 @@
       }, { openToastIfClosed: true, durationMs: 4200 });
     });
   }
+  async function triggerQuickSummon() {
+    startPortalSummonPulse(550);
+    const res = await runButlerUiAction(
+      { action: 'peer-recall', persona: 'both', yRatio: 0.5 },
+      { openToastIfClosed: false },
+    );
+    if (!res || !res.ok || res.alreadyLocal || (!res.inTransit && !res.queued)) {
+      clearPortalSummonPulse();
+      if (res && (res.quip || res.chip || !res.ok)) {
+        presentButlerResult(res, { openToastIfClosed: Boolean(res?.quip), durationMs: 4200 });
+      }
+    }
+    return res;
+  }
+
   if (portalDockEl) {
     portalDockEl.addEventListener('click', () => {
-      runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
+      triggerQuickSummon();
     });
     portalDockEl.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -6370,43 +6528,96 @@
         if (
           standbyEvt &&
           evt.kind !== 'peer-portal-arrive' &&
+          evt.kind !== 'peer-portal-depart' &&
+          evt.kind !== 'peer-summon-pending' &&
           evt.kind !== 'peer-vault-new' &&
           evt.kind !== 'peer-vault-downloaded'
         ) {
           return;
         }
+        if (evt.kind === 'peer-summon-pending') {
+          startPortalSummonPulse(evt.dashDurationMs);
+          return;
+        }
+        if (evt.kind === 'peer-portal-depart') {
+          if (Number(evt.dashDurationMs) > 0 && !standbyEvt) {
+            runPortalDepartDash(evt);
+          }
+          return;
+        }
         if (evt.kind === 'peer-portal-arrive') {
-          if (phase !== 'dock') setPhase('dock');
+          clearPortalSummonPulse();
+          stopPortalDashVisual();
+          if (portalArriveRaf) cancelAnimationFrame(portalArriveRaf);
+          portalArriveRaf = 0;
+          clearTimeout(portalArriveTimer);
+          if (phase !== 'dock' || !dockSettled) setPhase('dock', { instant: true });
           const edge = evt.entryEdge === 'right' ? 'right' : 'left';
           const yRatio = Math.min(0.88, Math.max(0.12, Number(evt.yRatio) || 0.5));
           const targetY = displayBounds.y + Math.round(displayBounds.height * yRatio);
           const half = DOCK_SIZE / 2 + 12;
-          const edgeX = edge === 'right' ? (displayBounds.x + displayBounds.width - half) : (displayBounds.x + half);
+          const startEdgeX = edge === 'right' ? (displayBounds.x + displayBounds.width - 14) : (displayBounds.x + 14);
           const insetX = edge === 'right' ? (displayBounds.x + displayBounds.width - half - 44) : (displayBounds.x + half + 44);
-          dockScreenPos = clampPos(edgeX, targetY);
+          portalArriveActive = true;
+          const startLocalX = startEdgeX - displayBounds.x;
+          const startLocalY = targetY - displayBounds.y;
+          portalDashLocalPos = {
+            x: startLocalX,
+            y: startLocalY,
+            partnerX: startLocalX + partnerSide * DUO_GAP,
+          };
+          dockScreenPos = clampPos(insetX, targetY);
+          if (portalRiftEl) {
+            portalRiftEl.dataset.edge = edge;
+            portalRiftEl.style.top = `${Math.round(targetY - displayBounds.y)}px`;
+            portalRiftEl.classList.remove('hidden');
+          }
+          if (portalFillEl) portalFillEl.style.height = '100%';
+          if ($('peer-portal-label')) $('peer-portal-label').textContent = 'CỔNG HOLLOW';
           syncWindowLayout();
           playPortalJumpSfx();
           const animEl = evt.persona === partnerPersona && !isPersonaOwnedLocally(activePersona) ? partnerCoreEl : coreEl;
           if (animEl) {
-            animEl.classList.remove('is-portal-depart', 'is-portal-arrive');
+            animEl.classList.remove('is-portal-depart', 'is-portal-dash', 'is-portal-arrive');
+            delete animEl.dataset.dashDir;
             void animEl.offsetWidth;
             animEl.classList.add('is-portal-arrive');
             setTimeout(() => animEl.classList.remove('is-portal-arrive'), 360);
           }
           const t0 = performance.now();
-          const slideStep = (nowTs) => {
-            const p = Math.min(1, (nowTs - t0) / 240);
-            const ease = 1 - Math.pow(1 - p, 3);
-            dockScreenPos = clampPos(edgeX + (insetX - edgeX) * ease, targetY);
+          const finishArrive = () => {
+            portalArriveRaf = 0;
+            portalArriveActive = false;
+            portalDashLocalPos = null;
+            clearTimeout(portalArriveTimer);
+            portalArriveTimer = null;
+            if (portalRiftEl) {
+              portalRiftEl.classList.add('hidden');
+              portalRiftEl.style.top = '';
+            }
+            if (portalFillEl) portalFillEl.style.height = '0%';
+            dockScreenPos = clampPos(insetX, targetY);
+            customPos = { x: dockScreenPos.x, y: dockScreenPos.y };
+            writePref(KEYS.pos, customPos);
             syncWindowLayout();
+          };
+          const slideStep = (nowTs) => {
+            const p = Math.min(1, (nowTs - t0) / 300);
+            const ease = 1 - Math.pow(1 - p, 3);
+            const curX = startEdgeX + (insetX - startEdgeX) * ease;
+            const curLocalX = curX - displayBounds.x;
+            const curLocalY = targetY - displayBounds.y;
+            const partnerLocalX = curLocalX + partnerSide * DUO_GAP;
+            portalDashLocalPos = { x: curLocalX, y: curLocalY, partnerX: partnerLocalX };
+            setCoreCssPos(curLocalX, curLocalY, partnerLocalX, curLocalY);
             if (p < 1) {
-              requestAnimationFrame(slideStep);
+              portalArriveRaf = requestAnimationFrame(slideStep);
             } else {
-              customPos = { x: dockScreenPos.x, y: dockScreenPos.y };
-              writePref(KEYS.pos, customPos);
+              finishArrive();
             }
           };
-          requestAnimationFrame(slideStep);
+          portalArriveTimer = setTimeout(finishArrive, 480);
+          portalArriveRaf = requestAnimationFrame(slideStep);
         }
         presentButlerResult(evt, { openToastIfClosed: true, durationMs: 9000 });
       });
@@ -6472,6 +6683,8 @@
       } else if (cmd === 'briefing-now') {
         if (phase !== 'dock') setPhase('dock');
         runButlerUiAction({ action: 'briefing-now', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
+      } else if (cmd === 'peer-recall') {
+        triggerQuickSummon();
       }
     });
     const bootStatePromise = window.fairyDesktop.getState

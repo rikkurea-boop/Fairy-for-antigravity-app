@@ -222,6 +222,7 @@ function protocolUrlToControlCmd(rawUrl) {
     if (route === 'instant' || route === 'butler') return 'open-instant';
     if (route === 'toggle' || route === 'bubble') return 'toggle-bubble';
     if (route === 'read-clipboard' || route === 'clipboard') return 'read-clipboard';
+    if (route === 'recall' || route === 'summon') return 'peer-recall';
     if (route === 'settings') return 'open-settings';
   } catch {
     // Ignore invalid URL.
@@ -347,6 +348,16 @@ function dispatchControlCommand(cmd) {
       })
       .catch(() => {});
     return { ok: true, executed: 'read-clipboard' };
+  }
+  if (clean === 'peer-recall') {
+    executeButlerAction({ action: 'peer-recall', persona: 'both' })
+      .then((res) => {
+        if (res && !res.inTransit && !res.queued && (res.quip || res.chip || !res.ok)) {
+          emitEvent('fairy:butler-event', res);
+        }
+      })
+      .catch(() => {});
+    return { ok: true, executed: 'peer-recall' };
   }
   const allowedUiCmds = new Set([
     'replay-boot',

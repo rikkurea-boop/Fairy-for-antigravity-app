@@ -229,6 +229,7 @@ pub fn protocol_url_to_control_cmd(raw_url: &str) -> Option<&'static str> {
         "instant" | "butler" => Some("open-instant"),
         "toggle" | "bubble" => Some("toggle-bubble"),
         "read-clipboard" | "clipboard" => Some("read-clipboard"),
+        "recall" | "summon" => Some("peer-recall"),
         "settings" => Some("open-settings"),
         _ => None,
     }
@@ -299,6 +300,20 @@ async fn handle_local_cmd(
             StatusCode::OK,
             [(header::CONTENT_TYPE, "application/json")],
             r#"{"ok":true,"executed":"read-clipboard"}"#,
+        )
+            .into_response();
+    }
+
+    if cmd_str == "peer-recall" {
+        if let Some(obj) = parsed.as_object_mut() {
+            obj.entry("cmd".to_string())
+                .or_insert_with(|| Value::String("peer-recall".to_string()));
+        }
+        state.engine.call_detached("localCmd", parsed);
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            r#"{"ok":true,"executed":"peer-recall"}"#,
         )
             .into_response();
     }

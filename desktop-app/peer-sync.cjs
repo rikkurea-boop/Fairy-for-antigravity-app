@@ -22,6 +22,7 @@ const MAX_HTTP_DROP_BYTES = 16 * 1024 * 1024;
 const DISCONNECT_FAILSAFE_MS = 15_000;
 const SATELLITE_HANDSHAKE_MS = 2_500;
 const SATELLITE_GRACE_MS = 3_500;
+const SUMMON_TRANSIT_MS = 380;
 const VAULT_MAX_ITEMS = 60;
 
 function isTailscaleIp(ip) {
@@ -411,6 +412,10 @@ function createPeerSyncManager(opts = {}) {
     0,
     opts.satelliteGraceMs !== undefined ? Number(opts.satelliteGraceMs) : SATELLITE_GRACE_MS,
   );
+  const summonTransitMs = Math.max(
+    0,
+    opts.summonTransitMs !== undefined ? Number(opts.summonTransitMs) : SUMMON_TRANSIT_MS,
+  );
 
   let started = false;
   let httpServer = null;
@@ -427,6 +432,7 @@ function createPeerSyncManager(opts = {}) {
   let satelliteHandshakeTimer = null;
   let satelliteGraceActive = false;
   let satelliteGraceTimer = null;
+  let pendingRecallTimer = null;
   let latencyMs = 0;
   let hostStateSnapshot = null;
   let lastBroadcastSig = '';
@@ -757,8 +763,19 @@ function createPeerSyncManager(opts = {}) {
           persona: ev.persona,
           exitEdge: ev.exitEdge,
           yRatio: ev.yRatio,
+          dashDurationMs: Number(ev.dashDurationMs) || 0,
           toDeviceName: ev.toDeviceName || 'máy kia',
           quip: `— Đã dịch chuyển ${ev.persona === 'youkai' ? 'Youkai' : 'Fairy'} sang ${ev.toDeviceName || 'máy kia'}.`,
+        });
+      } else if (ev.type === 'portal-summon-pending') {
+        emitButlerEvent({
+          kind: 'peer-summon-pending',
+          mood: 'idle',
+          persona: ev.persona || 'both',
+          entryEdge: ev.entryEdge,
+          yRatio: Number(ev.yRatio) || 0.5,
+          dashDurationMs: Number(ev.dashDurationMs) || 0,
+          fromDeviceName: ev.fromDeviceName || 'máy kia',
         });
       }
       return;
@@ -823,46 +840,79 @@ function createPeerSyncManager(opts = {}) {
     return { ok: true, owners: { ...owners }, targetDeviceId: dstId, toDeviceName: dstName };
   }
 
-  function applyHubRecall({ persona = 'both', targetDeviceId }) {
+  function applyHubRecall({ persona = 'both', targetDeviceId, yRatio = 0.5 }) {
     const cfg = readCfg();
     ensureDefaultOwners();
     const dstId = targetDeviceId || cfg.deviceId;
     const cleanPersona = persona === 'fairy' || persona === 'youkai' ? persona : 'both';
     const prevFairy = owners.fairy;
     const prevYoukai = owners.youkai;
-
-    if (cleanPersona === 'both') {
-      owners.fairy = dstId;
-      owners.youkai = dstId;
-    } else {
-      owners[cleanPersona] = dstId;
+    const prevRemote = prevFairy !== dstId ? prevFairy : (prevYoukai !== dstId ? prevYoukai : '');
+    if (!prevRemote || prevRemote === dstId) {
+      return { ok: true, alreadyLocal: true, owners: { ...owners } };
     }
 
-    const dstEdge = dstId === cfg.deviceId ? cfg.peerEdge : (peers.get(dstId)?.peerEdge || oppositeEdge(cfg.peerEdge));
+    const dstPrefEdge = dstId === cfg.deviceId ? cfg.peerEdge : (peers.get(dstId)?.peerEdge || oppositeEdge(cfg.peerEdge));
+    const srcPrefEdge = prevRemote === cfg.deviceId ? cfg.peerEdge : (peers.get(prevRemote)?.peerEdge || oppositeEdge(dstPrefEdge));
+    const exitEdge = srcPrefEdge === 'left' || srcPrefEdge === 'right' ? srcPrefEdge : oppositeEdge(dstPrefEdge);
+    const entryEdge = dstPrefEdge === 'left' || dstPrefEdge === 'right' ? dstPrefEdge : oppositeEdge(exitEdge);
+    const srcName = prevRemote === cfg.deviceId ? cfg.deviceName : (peers.get(prevRemote)?.deviceName || 'máy kia');
     const dstName = dstId === cfg.deviceId ? cfg.deviceName : (peers.get(dstId)?.deviceName || 'Satellite');
-    const prevRemote = prevFairy !== dstId ? prevFairy : (prevYoukai !== dstId ? prevYoukai : '');
+    const safeY = Math.min(0.88, Math.max(0.12, Number(yRatio) || 0.5));
 
-    broadcastToPeers({ type: 'owners-sync', owners });
-    if (prevRemote && prevRemote !== dstId) {
-      sendPortalEventToDevice(prevRemote, {
-        type: 'portal-depart',
+    clearTimeout(pendingRecallTimer);
+    pendingRecallTimer = null;
+
+    const finishHandoff = () => {
+      clearTimeout(pendingRecallTimer);
+      pendingRecallTimer = null;
+      if (!started) return;
+      if (cleanPersona === 'both') {
+        owners.fairy = dstId;
+        owners.youkai = dstId;
+      } else {
+        owners[cleanPersona] = dstId;
+      }
+      broadcastToPeers({ type: 'owners-sync', owners });
+      sendPortalEventToDevice(dstId, {
+        type: 'portal-arrive',
         persona: cleanPersona,
-        exitEdge: oppositeEdge(dstEdge),
-        yRatio: 0.5,
-        toDeviceId: dstId,
-        toDeviceName: dstName,
+        entryEdge,
+        yRatio: safeY,
+        fromDeviceId: prevRemote,
+        fromDeviceName: srcName,
         owners,
       });
-    }
-    sendPortalEventToDevice(dstId, {
-      type: 'portal-arrive',
+      pushState();
+    };
+
+    sendPortalEventToDevice(prevRemote, {
+      type: 'portal-depart',
       persona: cleanPersona,
-      entryEdge: dstEdge,
-      yRatio: 0.5,
-      fromDeviceName: prevRemote === cfg.deviceId ? cfg.deviceName : (peers.get(prevRemote)?.deviceName || 'máy kia'),
-      owners,
+      exitEdge,
+      yRatio: safeY,
+      dashDurationMs: summonTransitMs,
+      toDeviceId: dstId,
+      toDeviceName: dstName,
+      ...(summonTransitMs > 0 ? {} : { owners }),
     });
-    pushState();
+
+    if (summonTransitMs > 0) {
+      sendPortalEventToDevice(dstId, {
+        type: 'portal-summon-pending',
+        persona: cleanPersona,
+        entryEdge,
+        yRatio: safeY,
+        dashDurationMs: summonTransitMs,
+        fromDeviceId: prevRemote,
+        fromDeviceName: srcName,
+      });
+      pendingRecallTimer = setTimeout(finishHandoff, summonTransitMs);
+      if (typeof pendingRecallTimer.unref === 'function') pendingRecallTimer.unref();
+      return { ok: true, inTransit: true, dashDurationMs: summonTransitMs, owners: { ...owners } };
+    }
+
+    finishHandoff();
     return { ok: true, owners: { ...owners } };
   }
 
@@ -1276,6 +1326,7 @@ function createPeerSyncManager(opts = {}) {
             applyHubRecall({
               persona: msg.persona,
               targetDeviceId: msg.targetDeviceId || registeredId,
+              yRatio: msg.yRatio,
             });
             return;
           }
@@ -1536,10 +1587,23 @@ function createPeerSyncManager(opts = {}) {
               persona: msg.persona || 'both',
               exitEdge: msg.exitEdge || cfg.peerEdge,
               yRatio: Number(msg.yRatio) || 0.5,
+              dashDurationMs: Number(msg.dashDurationMs) || 0,
               toDeviceName: msg.toDeviceName || hubInfo.deviceName || 'PC',
               quip: `— Đã bước qua Cổng Hollow về ${msg.toDeviceName || 'PC'}.`,
             });
-            pushState();
+            if (msg.owners) pushState();
+            return;
+          }
+          if (msg.type === 'portal-summon-pending') {
+            emitButlerEvent({
+              kind: 'peer-summon-pending',
+              mood: 'idle',
+              persona: msg.persona || 'both',
+              entryEdge: msg.entryEdge || cfg.peerEdge,
+              yRatio: Number(msg.yRatio) || 0.5,
+              dashDurationMs: Number(msg.dashDurationMs) || 0,
+              fromDeviceName: msg.fromDeviceName || hubInfo.deviceName || 'PC',
+            });
             return;
           }
           if (msg.type === 'remote-speak' && msg.wavPath) {
@@ -1633,6 +1697,8 @@ function createPeerSyncManager(opts = {}) {
     started = false;
     clearTimeout(hostRetryTimer);
     hostRetryTimer = null;
+    clearTimeout(pendingRecallTimer);
+    pendingRecallTimer = null;
     clearClientTimers();
     clearSatelliteStandbyTimers();
     satelliteGraceActive = false;
@@ -1690,13 +1756,13 @@ function createPeerSyncManager(opts = {}) {
     return { ok: true, queued: true };
   }
 
-  function requestRecall({ persona = 'both' } = {}) {
+  function requestRecall({ persona = 'both', yRatio = 0.5 } = {}) {
     const cfg = readCfg();
     if (!isConnected()) return { ok: false, error: 'not_connected' };
     if (cfg.role === 'hub') {
-      return applyHubRecall({ persona, targetDeviceId: cfg.deviceId });
+      return applyHubRecall({ persona, targetDeviceId: cfg.deviceId, yRatio });
     }
-    clientWs.sendJson({ type: 'recall', persona, targetDeviceId: cfg.deviceId });
+    clientWs.sendJson({ type: 'recall', persona, targetDeviceId: cfg.deviceId, yRatio });
     return { ok: true, queued: true };
   }
 
@@ -2555,8 +2621,28 @@ function createPeerActionHandler({
     }
 
     if (action === 'peer-recall') {
-      const res = peerSync.requestRecall({ persona: req?.persona || 'both' });
+      const res = peerSync.requestRecall({ persona: req?.persona || 'both', yRatio: req?.yRatio });
       if (typeof pushState === 'function') pushState();
+      if (res?.inTransit || res?.queued) {
+        return {
+          ok: true,
+          kind: 'peer-recall',
+          ...res,
+          mood: 'smug',
+          quip: '',
+          chip: '🌀 ĐANG TRIỆU HỒI',
+        };
+      }
+      if (res?.alreadyLocal) {
+        return {
+          ok: true,
+          kind: 'peer-recall',
+          ...res,
+          mood: 'idle',
+          quip: '',
+          chip: 'ĐÃ Ở MÁY NÀY',
+        };
+      }
       return {
         ok: Boolean(res?.ok),
         kind: 'peer-recall',

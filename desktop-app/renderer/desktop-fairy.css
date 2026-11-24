@@ -1811,6 +1811,11 @@ html, body {
   border-color: #ff4ca2;
   background: rgba(16, 28, 52, 0.96);
 }
+.fz3-portal-dock.is-summoning {
+  border-color: #57e8ff;
+  background: rgba(18, 42, 74, 0.98);
+  animation: fz3-summon-pulse 0.36s ease-in-out infinite alternate;
+}
 .fz3-portal-dock b { font-size: 13px; color: #57e8ff; line-height: 1; }
 .fz3-portal-dock span {
   font-size: 8.5px;
@@ -1820,6 +1825,16 @@ html, body {
   text-orientation: mixed;
 }
 
+.fz3-core.is-portal-dash[data-dash-dir="left"] {
+  transform: translate(-50%, -50%) scaleX(1.26) scaleY(0.84) skewX(12deg);
+  filter: brightness(1.35) drop-shadow(18px 0 14px rgba(87, 232, 255, 0.72));
+  transition: transform 90ms ease-out, filter 90ms ease-out;
+}
+.fz3-core.is-portal-dash[data-dash-dir="right"] {
+  transform: translate(-50%, -50%) scaleX(1.26) scaleY(0.84) skewX(-12deg);
+  filter: brightness(1.35) drop-shadow(-18px 0 14px rgba(255, 76, 162, 0.72));
+  transition: transform 90ms ease-out, filter 90ms ease-out;
+}
 .fz3-core.is-portal-depart {
   animation: fz3-portal-warp-out 260ms cubic-bezier(0.55, 0, 0.85, 0.35) forwards;
 }
@@ -2026,6 +2041,10 @@ html, body {
 @keyframes fz3-portal-warp-in {
   0% { opacity: 0; filter: brightness(1.8); transform: translate(-50%, -50%) scale(0.32, 1.35); }
   100% { opacity: 1; filter: brightness(1); transform: translate(-50%, -50%) scale(1); }
+}
+@keyframes fz3-summon-pulse {
+  from { transform: translateY(-50%) scale(1.02); box-shadow: 0 0 16px rgba(87, 232, 255, 0.75); }
+  to { transform: translateY(-50%) scale(1.1); border-color: #ff4ca2; box-shadow: 0 0 26px rgba(255, 76, 162, 0.92), 0 0 14px rgba(87, 232, 255, 0.8); }
 }
 
 /* ---------- Keyframes ---------- */

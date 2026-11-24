@@ -221,6 +221,13 @@ fn dispatch_control_command(app: &AppHandle, cmd: &str) {
         );
         return;
     }
+    if clean == "peer-recall" {
+        show_overlay_window(app, false);
+        state
+            .engine
+            .call_detached("localCmd", json!({ "cmd": "peer-recall" }));
+        return;
+    }
     show_overlay_window(app, false);
     let _ = app.emit("fairy:cmd", clean.to_string());
 }
@@ -489,6 +496,7 @@ async fn quit_app(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(
 }
 
 fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let i_recall = MenuItem::with_id(app, "peer-recall", "🧲 Gọi nhanh Fairy về máy này (Alt+Shift+G)", true, None::<&str>)?;
     let i_boot = MenuItem::with_id(app, "replay-boot", "▶ Phát lại Boot + Âm thanh", true, None::<&str>)?;
     let i_greet = MenuItem::with_id(app, "replay-greet", "◈ Hiện lời chào H.D.D", true, None::<&str>)?;
     let i_persona = MenuItem::with_id(app, "switch-persona", "🎭 Đổi AI: Fairy ↔ Youkai", true, None::<&str>)?;
@@ -507,7 +515,7 @@ fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let menu = Menu::with_items(
         app,
         &[
-            &i_boot, &i_greet, &i_persona, &i_bubble, &i_instant, &i_brief, &i_clip, &i_pomo,
+            &i_recall, &i_boot, &i_greet, &i_persona, &i_bubble, &i_instant, &i_brief, &i_clip, &i_pomo,
             &sep1,
             &i_set, &i_reset, &i_eye,
             &sep2,
@@ -578,6 +586,17 @@ fn setup_shortcuts(app: &AppHandle) {
     let sc_ctrl_f = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyF);
     let sc_alt_a = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyA);
     let sc_alt_r = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyR);
+    let sc_alt_g = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyG);
+    #[cfg(target_os = "macos")]
+    let sc_ctrl_alt_j = Shortcut::new(
+        Some(Modifiers::SUPER | Modifiers::ALT | Modifiers::SHIFT),
+        Code::KeyJ,
+    );
+    #[cfg(not(target_os = "macos"))]
+    let sc_ctrl_alt_j = Shortcut::new(
+        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
+        Code::KeyJ,
+    );
 
     let plugin = tauri_plugin_global_shortcut::Builder::new()
         .with_handler(move |app_handle, shortcut, event| {
@@ -590,6 +609,8 @@ fn setup_shortcuts(app: &AppHandle) {
                 dispatch_control_command(app_handle, "open-instant");
             } else if *shortcut == sc_alt_r {
                 dispatch_control_command(app_handle, "read-clipboard");
+            } else if *shortcut == sc_alt_g || *shortcut == sc_ctrl_alt_j {
+                dispatch_control_command(app_handle, "peer-recall");
             }
         })
         .build();
@@ -600,6 +621,8 @@ fn setup_shortcuts(app: &AppHandle) {
         let _ = gs.register(sc_ctrl_f);
         let _ = gs.register(sc_alt_a);
         let _ = gs.register(sc_alt_r);
+        let _ = gs.register(sc_alt_g);
+        let _ = gs.register(sc_ctrl_alt_j);
     }
 }
 

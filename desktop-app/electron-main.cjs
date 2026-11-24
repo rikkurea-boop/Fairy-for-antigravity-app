@@ -247,6 +247,7 @@ function protocolUrlToControlCmd(rawUrl) {
     if (route === 'instant' || route === 'butler') return 'open-instant';
     if (route === 'toggle' || route === 'bubble') return 'toggle-bubble';
     if (route === 'read-clipboard' || route === 'clipboard') return 'read-clipboard';
+    if (route === 'recall' || route === 'summon') return 'peer-recall';
     if (route === 'settings') return 'open-settings';
   } catch {}
   return '';
@@ -404,6 +405,14 @@ function dispatchControlCommand(cmd) {
       }
     }).catch(() => {});
     return { ok: true, executed: 'read-clipboard' };
+  }
+  if (clean === 'peer-recall') {
+    executeButlerAction({ action: 'peer-recall', persona: 'both' }).then((res) => {
+      if (res && !res.inTransit && !res.queued && (res.quip || res.chip || !res.ok) && mainWin && !mainWin.isDestroyed()) {
+        mainWin.webContents.send('fairy:butler-event', res);
+      }
+    }).catch(() => {});
+    return { ok: true, executed: 'peer-recall' };
   }
   const allowedUiCmds = new Set([
     'replay-boot',
@@ -1876,7 +1885,9 @@ function createTray() {
   const shortcutHint = IS_MAC ? 'Cmd/Option+Shift+F' : 'Alt+Shift+F';
   const instantHint = IS_MAC ? 'Cmd/Option+Shift+A' : 'Alt+Shift+A';
   const readClipHint = IS_MAC ? 'Cmd/Option+Shift+R' : 'Alt+Shift+R';
+  const recallHint = IS_MAC ? 'Option+Shift+G' : 'Alt+Shift+G';
   const contextMenu = Menu.buildFromTemplate([
+    { label: `🧲 Gọi nhanh Fairy về máy này (${recallHint})`, click: () => sendCmd('peer-recall') },
     { label: '▶ Phát lại Boot + Âm thanh', click: () => sendCmd('replay-boot') },
     { label: '◈ Hiện lời chào H.D.D', click: () => sendCmd('replay-greet') },
     { label: '🎭 Đổi AI: Fairy ↔ Youkai', click: () => sendCmd('switch-persona') },
@@ -3420,8 +3431,13 @@ app.whenReady().then(async () => {
     const extraHotkeys = [
       ['Alt+Shift+A', openInstant],
       ['Alt+Shift+R', readClipNow],
-      ['CommandOrControl+Alt+Shift+J', () => handlePeerAction('peer-recall', { persona: 'both' }).catch(() => {})],
-      ...(IS_MAC ? [['CommandOrControl+Option+A', openInstant], ['CommandOrControl+Option+R', readClipNow]] : []),
+      ['Alt+Shift+G', () => dispatchControlCommand('peer-recall')],
+      ['CommandOrControl+Alt+Shift+J', () => dispatchControlCommand('peer-recall')],
+      ...(IS_MAC ? [
+        ['CommandOrControl+Option+A', openInstant],
+        ['CommandOrControl+Option+R', readClipNow],
+        ['CommandOrControl+Option+G', () => dispatchControlCommand('peer-recall')],
+      ] : []),
     ];
     for (const [acc, fn] of extraHotkeys) {
       try {
