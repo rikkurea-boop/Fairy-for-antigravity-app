@@ -179,6 +179,21 @@
   const coreChipEl = $('core-toast-chip');
   const partnerChipEl = $('partner-toast-chip');
   const settingsModal = $('settings-modal');
+  const portalRiftEl = $('peer-portal-rift');
+  const portalFillEl = $('peer-portal-fill');
+  const portalDockEl = $('peer-portal-dock');
+  const btnPeerJumpEl = $('btn-peer-jump');
+
+  let peerState = null;
+  let draftPeerCfg = null;
+  const portalDragState = {
+    active: false,
+    edge: 'left',
+    yRatio: 0.5,
+    startAt: 0,
+    triggered: false,
+    persona: 'fairy',
+  };
 
   $('eye-halo-slot').innerHTML = buildHaloSvg('halo');
   $('eye-pulse-slot').innerHTML = PULSE_SVG;
@@ -286,16 +301,25 @@
     }
   }
 
+  function isPersonaOwnedLocally(persona) {
+    if (!peerState || !peerState.connected || !peerState.localPersonas) return true;
+    return peerState.localPersonas[persona === 'youkai' ? 'youkai' : 'fairy'] !== false;
+  }
+
   function syncDuoPartnerVisibility() {
-    if (!partnerCoreEl) return;
-    const show = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden);
-    const wasHidden = partnerCoreEl.classList.contains('hidden');
-    partnerCoreEl.classList.toggle('hidden', !show);
-    layerEl.dataset.duo = duoMode ? '1' : '0';
-    if (show && wasHidden && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
-      window.fairyDesktop.syncInteractiveRects();
-    } else if (!show && !wasHidden && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
-      window.fairyDesktop.syncInteractiveRects();
+    const localMain = !eyeHidden && isPersonaOwnedLocally(activePersona);
+    const localPartner = Boolean(duoMode && !eyeHidden && isPersonaOwnedLocally(partnerPersona));
+    const wasCoreHidden = coreEl.classList.contains('hidden');
+    coreEl.classList.toggle('hidden', !localMain);
+    if (partnerCoreEl) {
+      const wasPartnerHidden = partnerCoreEl.classList.contains('hidden');
+      partnerCoreEl.classList.toggle('hidden', !(phase === 'dock' && dockSettled && localPartner));
+      layerEl.dataset.duo = duoMode ? '1' : '0';
+      if (window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+        if (wasCoreHidden !== !localMain || wasPartnerHidden !== !(phase === 'dock' && dockSettled && localPartner)) {
+          window.fairyDesktop.syncInteractiveRects();
+        }
+      }
     }
   }
 
@@ -1123,15 +1147,70 @@
     syncWindowFocusability();
     syncDuoPartnerVisibility();
     const pos = ensureDockScreenPos();
-    const duoVisible = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden);
+    const localMainVisible = !eyeHidden && isPersonaOwnedLocally(activePersona);
+    const duoVisible = Boolean(duoMode && phase === 'dock' && dockSettled && !eyeHidden && isPersonaOwnedLocally(partnerPersona));
+    const singleLocalIsPartner = !localMainVisible && duoVisible;
     partnerSide = (pos.x + DUO_GAP + EYE_MARGIN > displayBounds.x + displayBounds.width) ? -1 : 1;
-    const partnerScreenX = duoVisible ? (pos.x + partnerSide * DUO_GAP) : pos.x;
-    const leftCoreScreenX = Math.min(pos.x, partnerScreenX);
-    const rightCoreScreenX = Math.max(pos.x, partnerScreenX);
+    const partnerScreenX = duoVisible ? (singleLocalIsPartner ? pos.x : (pos.x + partnerSide * DUO_GAP)) : pos.x;
+    const leftCoreScreenX = Math.min(localMainVisible ? pos.x : partnerScreenX, duoVisible ? partnerScreenX : pos.x);
+    const rightCoreScreenX = Math.max(localMainVisible ? pos.x : partnerScreenX, duoVisible ? partnerScreenX : pos.x);
     const bubbleOpen = !bubbleEl.classList.contains('hidden');
     const verticalBubble = bubbleOpen && isVerticalBubbleMode();
 
+    const peerEdge = peerState?.peerEdge === 'right' ? 'right' : 'left';
     const wantFullscreen = phase === 'boot' || phase === 'greet' || !dockSettled || !settingsModal.classList.contains('hidden');
+    const allEyesRemote = Boolean(
+      phase === 'dock' &&
+      dockSettled &&
+      !localMainVisible &&
+      !duoVisible &&
+      peerState?.connected &&
+      peerState?.remoteHasAny
+    );
+
+    if (portalDockEl) {
+      portalDockEl.dataset.edge = peerEdge;
+      const showDockHandle = Boolean(
+        peerState?.connected &&
+        peerState?.remoteHasAny &&
+        (allEyesRemote || wantFullscreen)
+      );
+      const wasDockHidden = portalDockEl.classList.contains('hidden');
+      portalDockEl.classList.toggle('hidden', !showDockHandle);
+      if ($('peer-dock-label')) {
+        $('peer-dock-label').textContent = peerState?.peerName ? `Về (${peerState.peerName.slice(0, 8)})` : 'Triệu hồi';
+      }
+      if (wasDockHidden !== !showDockHandle && window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+        window.fairyDesktop.syncInteractiveRects();
+      }
+    }
+
+    if (allEyesRemote && !wantFullscreen && !bubbleOpen && !wheelOpen) {
+      const dockW = 44;
+      const dockH = 116;
+      const dockX = peerEdge === 'right' ? (displayBounds.x + displayBounds.width - dockW) : displayBounds.x;
+      const dockY = Math.round(Math.min(Math.max(pos.y - Math.round(dockH / 2), displayBounds.y + 8), displayBounds.y + displayBounds.height - dockH - 8));
+      lastWindowLayout = {
+        x: dockX,
+        y: dockY,
+        width: dockW,
+        height: dockH,
+        coreX: -200,
+        coreY: -200,
+        partnerX: -200,
+        flip: peerEdge === 'right',
+        side: peerEdge,
+        fullscreen: false,
+      };
+      if (window.fairyDesktop && window.fairyDesktop.setWindowRect) {
+        window.fairyDesktop.setWindowRect({ x: dockX, y: dockY, width: dockW, height: dockH });
+      }
+      if (window.fairyDesktop && window.fairyDesktop.syncInteractiveRects) {
+        window.fairyDesktop.syncInteractiveRects();
+      }
+      return;
+    }
+
     if (wantFullscreen) {
       const localX = pos.x - displayBounds.x;
       const localY = pos.y - displayBounds.y;
@@ -1617,6 +1696,31 @@
         fireTone('sawtooth', 55.5, 49.5, 0.96, 0.13, 0.20);
         fireNoiseBurst(0.28, 720, 0.20, 0.78);
       }
+    } catch {}
+  }
+
+  function playPortalJumpSfx() {
+    if (prefs.volume <= 0) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!youkaiAudioCtx) youkaiAudioCtx = new AC();
+      const ac = youkaiAudioCtx;
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      const vol = Math.min(1, prefs.volume / 100) * 0.22;
+      const now = ac.currentTime;
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(1180, now + 0.16);
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.28);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now);
+      osc.stop(now + 0.32);
     } catch {}
   }
 
@@ -4473,6 +4577,73 @@
     }
   }
 
+  function resetPortalEdgeDwell() {
+    portalDragState.active = false;
+    portalDragState.startAt = 0;
+    portalDragState.triggered = false;
+    if (portalRiftEl) portalRiftEl.classList.add('hidden');
+    if (portalFillEl) portalFillEl.style.height = '0%';
+  }
+
+  function handlePortalEdgeDrag(e, draggedPersona) {
+    if (!dragState || !dragState.moved || dragState.portalJumped || !peerState || !peerState.connected) {
+      if (portalDragState.active && !portalDragState.triggered) resetPortalEdgeDwell();
+      return false;
+    }
+    const edge = peerState.peerEdge === 'right' ? 'right' : 'left';
+    const half = DOCK_SIZE / 2 + 10;
+    const nearLeft = e.screenX <= displayBounds.x + 28 || (dockScreenPos.x <= displayBounds.x + half + 6 && e.screenX <= displayBounds.x + 60);
+    const nearRight = e.screenX >= displayBounds.x + displayBounds.width - 28 || (dockScreenPos.x >= displayBounds.x + displayBounds.width - half - 6 && e.screenX >= displayBounds.x + displayBounds.width - 60);
+    const atEdge = edge === 'left' ? nearLeft : nearRight;
+
+    if (!atEdge) {
+      if (portalDragState.active) resetPortalEdgeDwell();
+      return false;
+    }
+
+    const now = performance.now();
+    const yRatio = Math.min(0.88, Math.max(0.12, (dockScreenPos.y - displayBounds.y) / Math.max(1, displayBounds.height)));
+    if (!portalDragState.active) {
+      portalDragState.active = true;
+      portalDragState.edge = edge;
+      portalDragState.yRatio = yRatio;
+      portalDragState.startAt = now;
+      portalDragState.triggered = false;
+      portalDragState.persona = duoMode ? draggedPersona : 'both';
+    }
+    const pct = Math.min(1, (now - portalDragState.startAt) / 260);
+    if (portalRiftEl) {
+      portalRiftEl.dataset.edge = edge;
+      portalRiftEl.classList.remove('hidden');
+    }
+    if (portalFillEl) portalFillEl.style.height = `${Math.round(pct * 100)}%`;
+
+    if (pct >= 1 && !portalDragState.triggered) {
+      portalDragState.triggered = true;
+      dragState.portalJumped = true;
+      layerEl.dataset.dragging = '0';
+      const targetEl = draggedPersona === partnerPersona && duoMode ? partnerCoreEl : coreEl;
+      if (targetEl) {
+        targetEl.classList.remove('is-portal-arrive');
+        targetEl.classList.add('is-portal-depart');
+      }
+      playPortalJumpSfx();
+      const jumpPersona = duoMode ? draggedPersona : 'both';
+      setTimeout(() => {
+        if (targetEl) targetEl.classList.remove('is-portal-depart');
+        resetPortalEdgeDwell();
+        runButlerUiAction({
+          action: 'peer-jump',
+          persona: jumpPersona,
+          fromEdge: edge,
+          yRatio,
+        }, { openToastIfClosed: true, durationMs: 4200 });
+      }, 220);
+      return true;
+    }
+    return false;
+  }
+
   function startCoreDrag(targetEl, sourceKind, e) {
     if (phase !== 'dock' || e.button !== 0) return;
     if (wheelOpen) closeRadialWheel();
@@ -4527,7 +4698,7 @@
       }
       return;
     }
-    if (!prefs.drag) return;
+    if (!prefs.drag || dragState.portalJumped) return;
     if (!dragState.moved) {
       if (Math.abs(e.screenX - dragState.sx) < 3 && Math.abs(e.screenY - dragState.sy) < 3) return;
       dragState.moved = true;
@@ -4560,6 +4731,7 @@
 
     dockScreenPos = clampPos(e.screenX - dragState.dx, e.screenY - dragState.dy);
     syncWindowLayout();
+    handlePortalEdgeDrag(e, activePersona);
   });
 
   coreEl.addEventListener('pointerleave', () => {
@@ -4570,11 +4742,12 @@
   function finishDrag(e) {
     if (!dragState || dragState.id !== e.pointerId) return;
     clearTimeout(dragState.timer);
-    const { moved, holdUnlocked, source } = dragState;
+    const { moved, holdUnlocked, source, portalJumped } = dragState;
     dragState = null;
     layerEl.dataset.dragging = '0';
+    if (!portalJumped) resetPortalEdgeDwell();
 
-    if (e.type === 'pointercancel') {
+    if (e.type === 'pointercancel' || portalJumped) {
       syncWindowLayout();
       updateMousePassthrough(e.clientX, e.clientY);
       return;
@@ -4635,13 +4808,14 @@
         if (Math.hypot(e.screenX - dragState.sx, e.screenY - dragState.sy) > 14) clearTimeout(dragState.timer);
         return;
       }
-      if (!prefs.drag) return;
+      if (!prefs.drag || dragState.portalJumped) return;
       if (!dragState.moved) {
         if (Math.abs(e.screenX - dragState.sx) < 3 && Math.abs(e.screenY - dragState.sy) < 3) return;
         dragState.moved = true;
       }
       dockScreenPos = clampPos(e.screenX - dragState.dx, e.screenY - dragState.dy);
       syncWindowLayout();
+      handlePortalEdgeDrag(e, partnerPersona);
     });
     partnerCoreEl.addEventListener('pointerleave', () => {
       partnerPetState.lastAngle = null;
@@ -4964,9 +5138,28 @@
 
   let doneStamp = '';
   let dialogueStamp = '';
+  let lastPeerOwnersSig = '';
   function applyIncomingState(snap) {
     if (!snap || typeof snap !== 'object') return;
+    const incomingPeer = snap.butler && snap.butler.peerSync ? snap.butler.peerSync : null;
+    if (incomingPeer) {
+      peerState = incomingPeer;
+    }
+    if (peerState && peerState.role === 'satellite' && peerState.connected && peerState.hostState && (!snap.source || snap.source === 'none')) {
+      snap = {
+        ...snap,
+        mood: peerState.hostState.mood || snap.mood,
+        emotionMood: peerState.hostState.emotionMood || snap.emotionMood,
+        dialogueQuip: peerState.hostState.dialogueQuip || snap.dialogueQuip,
+        voiceActive: Boolean(peerState.hostState.voiceActive),
+      };
+    }
     liveState = snap;
+    const nextOwnersSig = peerState
+      ? `${peerState.connected ? 1 : 0}:${peerState.localPersonas?.fairy ? 1 : 0}:${peerState.localPersonas?.youkai ? 1 : 0}:${peerState.peerEdge || 'left'}`
+      : '';
+    const changedOwners = nextOwnersSig !== lastPeerOwnersSig;
+    lastPeerOwnersSig = nextOwnersSig;
     if (snap.butler && snap.butler.preferences) {
       butlerPrefs = { ...butlerPrefs, ...snap.butler.preferences };
       assistantMode = butlerPrefs.assistantMode === 'instant' ? 'instant' : 'antigravity';
@@ -4983,7 +5176,7 @@
       layerEl.dataset.duo = duoMode ? '1' : '0';
       mountPersonaEyeSvg(activePersona);
       syncPrefsUI();
-      if ((changedDuo || changedPersona) && phase === 'dock') {
+      if ((changedDuo || changedPersona || changedOwners) && phase === 'dock') {
         syncWindowLayout();
       }
       if (changedPersona && phase === 'boot') {
@@ -5044,8 +5237,8 @@
     layerEl.dataset.persona = activePersona;
     layerEl.dataset.duo = duoMode ? '1' : '0';
     coreEl.setAttribute('aria-label', activePersona === 'youkai' ? 'Youkai' : 'Fairy');
-    coreEl.classList.toggle('hidden', eyeHidden);
     syncDuoPartnerVisibility();
+    syncPeerUI(false);
 
     if ($('btn-persona-toggle')) {
       $('btn-persona-toggle').dataset.persona = activePersona;
@@ -5117,18 +5310,99 @@
       .catch(() => {});
   }
 
+  function syncPeerUI(forceInputs = false) {
+    const ps = peerState || butlerPrefs.peerSync || {};
+    if (btnPeerJumpEl) {
+      btnPeerJumpEl.classList.toggle('hidden', !peerState?.connected);
+    }
+    if (!draftPeerCfg || forceInputs) {
+      draftPeerCfg = {
+        enabled: ps.enabled !== false,
+        role: ps.role === 'satellite' ? 'satellite' : 'hub',
+        peerEdge: ps.peerEdge === 'right' ? 'right' : 'left',
+        hubHost: String(ps.hubHost || '100.103.45.69'),
+        pairToken: String(ps.pairToken || ''),
+        remoteTts: ps.remoteTts !== false,
+        remoteDrop: ps.remoteDrop !== false,
+      };
+    }
+    const statusEl = $('peer-status-badge');
+    if (statusEl) {
+      const conn = Boolean(peerState?.connected);
+      statusEl.dataset.connected = conn ? '1' : '0';
+      if (conn) {
+        const msTxt = peerState?.latencyMs ? ` (${peerState.latencyMs}ms)` : '';
+        statusEl.textContent = `● Đã kết nối: ${peerState.peerName || peerState.peerIp || 'Máy kia'}${msTxt}`;
+      } else if (peerState?.bindError) {
+        statusEl.textContent = `● ${peerState.bindError}`;
+      } else if (draftPeerCfg.role === 'hub') {
+        statusEl.textContent = `● Hub sẵn sàng · Chờ MacBook (${peerState?.tailscaleIp || 'Tailscale'}:${peerState?.port || 17432})`;
+      } else {
+        statusEl.textContent = `● Đang kết nối tới ${draftPeerCfg.hubHost}:${peerState?.port || 17432}...`;
+      }
+    }
+    if ($('peer-self-ip')) {
+      const ipTxt = peerState?.tailscaleIp || 'chưa thấy IP Tailscale';
+      $('peer-self-ip').textContent = `Máy này (${peerState?.deviceName || 'Node'}): ${ipTxt}`;
+    }
+    if ($('sw-peer-enabled')) $('sw-peer-enabled').dataset.on = draftPeerCfg.enabled ? '1' : '0';
+    if ($('sw-peer-remotetts')) $('sw-peer-remotetts').dataset.on = draftPeerCfg.remoteTts ? '1' : '0';
+    if ($('sw-peer-remotedrop')) $('sw-peer-remotedrop').dataset.on = draftPeerCfg.remoteDrop ? '1' : '0';
+    document.querySelectorAll('[data-peer-role]').forEach((b) => {
+      b.dataset.on = b.dataset.peerRole === draftPeerCfg.role ? '1' : '0';
+    });
+    document.querySelectorAll('[data-peer-edge]').forEach((b) => {
+      b.dataset.on = b.dataset.peerEdge === draftPeerCfg.peerEdge ? '1' : '0';
+    });
+    const peerPane = $('set-pane-peer');
+    const editingPeer = Boolean(peerPane && document.activeElement && peerPane.contains(document.activeElement));
+    if (forceInputs || (!editingPeer && settingsModal.classList.contains('hidden'))) {
+      if ($('inp-peer-host')) $('inp-peer-host').value = draftPeerCfg.hubHost;
+      if ($('inp-peer-token')) $('inp-peer-token').value = draftPeerCfg.pairToken;
+    } else if (!editingPeer) {
+      if ($('inp-peer-host') && !$('inp-peer-host').value && draftPeerCfg.hubHost) {
+        $('inp-peer-host').value = draftPeerCfg.hubHost;
+      }
+      if ($('inp-peer-token') && !$('inp-peer-token').value && draftPeerCfg.pairToken) {
+        $('inp-peer-token').value = draftPeerCfg.pairToken;
+      }
+    }
+    const listEl = $('peer-discovered-list');
+    if (listEl) {
+      const list = Array.isArray(peerState?.discoveredPeers) ? peerState.discoveredPeers : [];
+      listEl.innerHTML = '';
+      listEl.classList.toggle('hidden', list.length === 0);
+      for (const p of list.slice(0, 6)) {
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = 'fz3-peer-pill';
+        pill.dataset.online = p.online ? '1' : '0';
+        pill.textContent = `${p.hostName} (${p.ip})`;
+        pill.title = `${p.os || 'device'} · ${p.online ? 'Trực tuyến' : 'Ngoại tuyến'}`;
+        pill.addEventListener('click', () => {
+          draftPeerCfg.hubHost = p.ip;
+          if ($('inp-peer-host')) $('inp-peer-host').value = p.ip;
+        });
+        listEl.appendChild(pill);
+      }
+    }
+  }
+
   function setSettingsTab(tab = 'main') {
-    const activeTab = tab === 'advanced' ? 'advanced' : 'main';
+    const activeTab = (tab === 'advanced' || tab === 'peer') ? tab : 'main';
     document.querySelectorAll('[data-set-tab]').forEach((b) => {
       b.dataset.on = b.dataset.setTab === activeTab ? '1' : '0';
     });
     if ($('set-pane-main')) $('set-pane-main').classList.toggle('hidden', activeTab !== 'main');
     if ($('set-pane-advanced')) $('set-pane-advanced').classList.toggle('hidden', activeTab !== 'advanced');
+    if ($('set-pane-peer')) $('set-pane-peer').classList.toggle('hidden', activeTab !== 'peer');
+    if (activeTab === 'peer') syncPeerUI(true);
   }
 
   function openSettings() {
     closeBubble();
     setSettingsTab('main');
+    syncPeerUI(true);
     refreshStartupPref();
     settingsModal.classList.remove('hidden');
     setIgnoreMouse(false);
@@ -5579,6 +5853,123 @@
     if (window.fairyDesktop) window.fairyDesktop.quit();
   });
 
+  if (btnPeerJumpEl) {
+    btnPeerJumpEl.addEventListener('click', () => {
+      const targetPersona = duoMode ? activePersona : 'both';
+      const yRatio = Math.min(0.88, Math.max(0.12, (dockScreenPos?.y - displayBounds.y) / Math.max(1, displayBounds.height)));
+      runButlerUiAction({
+        action: 'peer-jump',
+        persona: targetPersona,
+        fromEdge: peerState?.peerEdge || 'left',
+        yRatio,
+      }, { openToastIfClosed: true, durationMs: 4200 });
+    });
+  }
+  if (portalDockEl) {
+    portalDockEl.addEventListener('click', () => {
+      runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
+    });
+  }
+  if ($('sw-peer-enabled')) {
+    $('sw-peer-enabled').addEventListener('click', () => {
+      syncPeerUI(false);
+      draftPeerCfg.enabled = !draftPeerCfg.enabled;
+      $('sw-peer-enabled').dataset.on = draftPeerCfg.enabled ? '1' : '0';
+    });
+  }
+  if ($('sw-peer-remotetts')) {
+    $('sw-peer-remotetts').addEventListener('click', () => {
+      syncPeerUI(false);
+      draftPeerCfg.remoteTts = !draftPeerCfg.remoteTts;
+      $('sw-peer-remotetts').dataset.on = draftPeerCfg.remoteTts ? '1' : '0';
+    });
+  }
+  if ($('sw-peer-remotedrop')) {
+    $('sw-peer-remotedrop').addEventListener('click', () => {
+      syncPeerUI(false);
+      draftPeerCfg.remoteDrop = !draftPeerCfg.remoteDrop;
+      $('sw-peer-remotedrop').dataset.on = draftPeerCfg.remoteDrop ? '1' : '0';
+    });
+  }
+  document.querySelectorAll('[data-peer-role]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncPeerUI(false);
+      draftPeerCfg.role = btn.dataset.peerRole === 'satellite' ? 'satellite' : 'hub';
+      draftPeerCfg.peerEdge = draftPeerCfg.role === 'satellite' ? 'right' : 'left';
+      document.querySelectorAll('[data-peer-role]').forEach((b) => { b.dataset.on = b.dataset.peerRole === draftPeerCfg.role ? '1' : '0'; });
+      document.querySelectorAll('[data-peer-edge]').forEach((b) => { b.dataset.on = b.dataset.peerEdge === draftPeerCfg.peerEdge ? '1' : '0'; });
+    });
+  });
+  document.querySelectorAll('[data-peer-edge]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncPeerUI(false);
+      draftPeerCfg.peerEdge = btn.dataset.peerEdge === 'right' ? 'right' : 'left';
+      document.querySelectorAll('[data-peer-edge]').forEach((b) => { b.dataset.on = b.dataset.peerEdge === draftPeerCfg.peerEdge ? '1' : '0'; });
+    });
+  });
+  if ($('btn-peer-discover')) {
+    $('btn-peer-discover').addEventListener('click', async () => {
+      await runButlerUiAction({ action: 'peer-discover' }, { openToastIfClosed: false });
+      syncPeerUI(false);
+    });
+  }
+  if ($('btn-peer-copy-token')) {
+    $('btn-peer-copy-token').addEventListener('click', () => {
+      const val = ($('inp-peer-token') && $('inp-peer-token').value.trim()) || peerState?.pairToken || '';
+      if (val && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).catch(() => {});
+      }
+      if ($('peer-status-badge')) $('peer-status-badge').textContent = `● Đã chép mã: ${val}`;
+    });
+  }
+  if ($('btn-peer-regen-token')) {
+    $('btn-peer-regen-token').addEventListener('click', async () => {
+      const res = await runButlerUiAction({ action: 'peer-regen-token' }, { openToastIfClosed: false });
+      if (res?.pairToken) {
+        draftPeerCfg = { ...(draftPeerCfg || {}), pairToken: res.pairToken };
+        if ($('inp-peer-token')) $('inp-peer-token').value = res.pairToken;
+      }
+      syncPeerUI(false);
+    });
+  }
+  if ($('btn-peer-save')) {
+    $('btn-peer-save').addEventListener('click', async () => {
+      syncPeerUI(false);
+      const patch = {
+        ...draftPeerCfg,
+        hubHost: ($('inp-peer-host') && $('inp-peer-host').value.trim()) || draftPeerCfg.hubHost || '100.103.45.69',
+        pairToken: (($('inp-peer-token') && $('inp-peer-token').value.trim()) || draftPeerCfg.pairToken || '').toUpperCase(),
+      };
+      draftPeerCfg = { ...patch };
+      await runButlerUiAction({ action: 'peer-update-config', peerSync: patch }, { openToastIfClosed: false });
+      syncPeerUI(true);
+    });
+  }
+  if ($('btn-peer-ping')) {
+    $('btn-peer-ping').addEventListener('click', async () => {
+      await runButlerUiAction({ action: 'peer-ping' }, { openToastIfClosed: false });
+      syncPeerUI(false);
+    });
+  }
+  if ($('btn-peer-jump-now')) {
+    $('btn-peer-jump-now').addEventListener('click', () => {
+      closeSettings();
+      runButlerUiAction({ action: 'peer-jump', persona: 'both', fromEdge: peerState?.peerEdge || 'left', yRatio: 0.5 }, { openToastIfClosed: true, durationMs: 4200 });
+    });
+  }
+  if ($('btn-peer-split-duo')) {
+    $('btn-peer-split-duo').addEventListener('click', () => {
+      closeSettings();
+      runButlerUiAction({ action: 'peer-split-duo' }, { openToastIfClosed: true, durationMs: 5500 });
+    });
+  }
+  if ($('btn-peer-recall-now')) {
+    $('btn-peer-recall-now').addEventListener('click', () => {
+      closeSettings();
+      runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
+    });
+  }
+
   function refreshDisplayBounds() {
     if (!window.fairyDesktop || !window.fairyDesktop.getDisplayBounds) return;
     window.fairyDesktop.getDisplayBounds()
@@ -5610,7 +6001,40 @@
     if (window.fairyDesktop.onButlerEvent) {
       window.fairyDesktop.onButlerEvent((evt) => {
         if (!evt) return;
-        presentButlerResult(evt, { openToastIfClosed: true, durationMs: 11000 });
+        if (evt.kind === 'peer-portal-arrive') {
+          if (phase !== 'dock') setPhase('dock');
+          const edge = evt.entryEdge === 'right' ? 'right' : 'left';
+          const yRatio = Math.min(0.88, Math.max(0.12, Number(evt.yRatio) || 0.5));
+          const targetY = displayBounds.y + Math.round(displayBounds.height * yRatio);
+          const half = DOCK_SIZE / 2 + 12;
+          const edgeX = edge === 'right' ? (displayBounds.x + displayBounds.width - half) : (displayBounds.x + half);
+          const insetX = edge === 'right' ? (displayBounds.x + displayBounds.width - half - 44) : (displayBounds.x + half + 44);
+          dockScreenPos = clampPos(edgeX, targetY);
+          syncWindowLayout();
+          playPortalJumpSfx();
+          const animEl = evt.persona === partnerPersona && !isPersonaOwnedLocally(activePersona) ? partnerCoreEl : coreEl;
+          if (animEl) {
+            animEl.classList.remove('is-portal-depart', 'is-portal-arrive');
+            void animEl.offsetWidth;
+            animEl.classList.add('is-portal-arrive');
+            setTimeout(() => animEl.classList.remove('is-portal-arrive'), 360);
+          }
+          const t0 = performance.now();
+          const slideStep = (nowTs) => {
+            const p = Math.min(1, (nowTs - t0) / 240);
+            const ease = 1 - Math.pow(1 - p, 3);
+            dockScreenPos = clampPos(edgeX + (insetX - edgeX) * ease, targetY);
+            syncWindowLayout();
+            if (p < 1) {
+              requestAnimationFrame(slideStep);
+            } else {
+              customPos = { x: dockScreenPos.x, y: dockScreenPos.y };
+              writePref(KEYS.pos, customPos);
+            }
+          };
+          requestAnimationFrame(slideStep);
+        }
+        presentButlerResult(evt, { openToastIfClosed: true, durationMs: 9000 });
       });
     }
     if (window.fairyDesktop.onCursor) {

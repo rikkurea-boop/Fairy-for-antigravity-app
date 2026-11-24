@@ -31,15 +31,21 @@ const {
   writeFileSync,
 } = require('node:fs');
 const { createServer, request: httpRequest } = require('node:http');
-const { homedir } = require('node:os');
-const { dirname, extname, join } = require('node:path');
+const { homedir, tmpdir } = require('node:os');
+const { basename, dirname, extname, join } = require('node:path');
 const {
   classifyForegroundApp,
   createButlerCore,
   createCompanionOrchestrator,
+  createPeerPairToken,
   formatCompactTokens,
   parseButlerCommand,
 } = require('./butler-core.cjs');
+const {
+  computePeerStatusSig,
+  createPeerActionHandler,
+  createPeerSyncManager,
+} = require('./peer-sync.cjs');
 
 const IS_SMOKE_TEST = process.env.FAIRY_SMOKE_TEST === '1';
 const FORCE_BOOT = process.argv.includes('--force-boot') || process.env.FAIRY_FORCE_BOOT === '1';
@@ -147,7 +153,7 @@ const butler = createButlerCore({ appDataDir: APP_DATA_DIR, brainDir: BRAIN_DIR 
 const companion = createCompanionOrchestrator({
   butler,
   isTtsEnabled: () => ttsEnabled && !IS_SMOKE_TEST,
-  enqueueSpeech: (txt) => enqueueFairySpeech(txt).catch(() => {}),
+  enqueueSpeech: (txt, opts) => enqueueFairySpeech(txt, opts).catch(() => {}),
   emitButlerEvent: (evt) => {
     if (mainWin && !mainWin.isDestroyed()) {
       mainWin.webContents.send('fairy:butler-event', evt);
@@ -155,6 +161,30 @@ const companion = createCompanionOrchestrator({
   },
   pushState: () => pushStateToRenderer(),
   executeHybridAction: (req) => executeHybridAction(req),
+});
+
+const peerSync = createPeerSyncManager({
+  getConfig: () => butler.loadMemory().preferences?.peerSync || {},
+  onUpdateConfig: (patch) => butler.updatePrefs({ peerSync: patch }),
+  emitSpeak: (payload) => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('fairy:speak', payload);
+    }
+  },
+  emitButlerEvent: (evt) => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('fairy:butler-event', evt);
+    }
+  },
+  pushState: () => pushStateToRenderer(),
+  voiceDir: join(PLUGIN_ROOT, 'assets', 'voice'),
+});
+
+const handlePeerAction = createPeerActionHandler({
+  peerSync,
+  butler,
+  pushState: () => pushStateToRenderer(),
+  createPeerPairToken,
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;
@@ -414,6 +444,54 @@ function handleLocalCmdRequest(req, res) {
   });
 }
 
+function handleDropUploadRequest(req, res, url) {
+  const MAX_DROP_BYTES = 25 * 1024 * 1024;
+  const chunks = [];
+  let total = 0;
+  let done = false;
+  req.on('data', (chunk) => {
+    if (done) return;
+    total += chunk.length;
+    if (total > MAX_DROP_BYTES) {
+      done = true;
+      res.writeHead(413, { 'Content-Type': 'application/json' });
+      res.end('{"ok":false,"error":"file_too_large"}');
+      try { req.destroy(); } catch {}
+      return;
+    }
+    chunks.push(chunk);
+  });
+  req.on('end', () => {
+    if (done) return;
+    done = true;
+    try {
+      const buf = Buffer.concat(chunks);
+      if (!buf.length) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end('{"ok":false,"error":"empty_body"}');
+        return;
+      }
+      const dropDir = join(tmpdir(), 'fairy-hdd-drops');
+      mkdirSync(dropDir, { recursive: true });
+      const rawName = url.searchParams.get('name') || 'dropped.bin';
+      const safeName = basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'dropped.bin';
+      const outPath = join(dropDir, `${Date.now()}-${safeName}`);
+      writeFileSync(outPath, buf);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, path: outPath, size: buf.length }));
+    } catch {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end('{"ok":false,"error":"write_failed"}');
+    }
+  });
+  req.on('error', () => {
+    if (!done) {
+      done = true;
+      try { res.writeHead(400); res.end(); } catch {}
+    }
+  });
+}
+
 function startLocalMediaServer() {
   return new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
@@ -426,6 +504,10 @@ function startLocalMediaServer() {
       }
       if (req.method === 'POST' && reqPath === '/api/cmd') {
         handleLocalCmdRequest(req, res);
+        return;
+      }
+      if (req.method === 'POST' && reqPath === '/api/drop-upload') {
+        handleDropUploadRequest(req, res, url);
         return;
       }
 
@@ -1152,6 +1234,7 @@ function discoverSidecarPort() {
       activeApp: currentActiveApp,
       hardware: companion.getHardwareVitals(),
       pomodoro: { ...pomodoroState },
+      peerSync: peerSync.getStatusSnapshot(),
     };
   }
 
@@ -1450,11 +1533,13 @@ function pushStateToRenderer() {
   const tu = b.tokenUsage || {};
   const hw = b.hardware || {};
   const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
+  const peerSig = computePeerStatusSig(b.peerSync);
+  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}|${peerSig}`;
   const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
   mainWin.webContents.send('fairy:state', snap);
+  peerSync.broadcastHostState(snap);
   scheduleSpeechFromSnapshot(snap);
 }
 
@@ -2364,9 +2449,41 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 60000) {
   });
 }
 
-async function enqueueFairySpeech(text) {
-  const cleaned = cleanTextForSpeech(text, 680);
+async function enqueueFairySpeech(text, opts = {}) {
+  const prefsNow = butler.loadMemory().preferences || {};
+  const maxLen = prefsNow.speechSummaryOnly !== false ? 240 : 680;
+  const cleaned = cleanTextForSpeech(text, maxLen);
   if (!cleaned || !ttsEnabled || IS_SMOKE_TEST) return { ok: false, skipped: true };
+  const persona = (opts?.persona === 'youkai' || opts?.persona === 'fairy')
+    ? opts.persona
+    : (prefsNow.activePersona === 'youkai' ? 'youkai' : 'fairy');
+
+  if (peerSync.shouldUseRemoteTts()) {
+    const remoteRes = await peerSync.requestRemoteTts({
+      text: cleaned,
+      persona,
+      maxChars: maxLen,
+      maxClauses: prefsNow.speechSummaryOnly !== false ? 2 : 3,
+    });
+    if (remoteRes && remoteRes.ok) {
+      if (mainWin && !mainWin.isDestroyed() && ttsEnabled) {
+        mainWin.webContents.send('fairy:speak', {
+          reqId: Date.now() % 100000,
+          persona,
+          url: remoteRes.url,
+          text: cleaned,
+          chunkIndex: 0,
+          totalChunks: 1,
+          replaceQueue: Boolean(opts?.replaceQueue),
+        });
+      }
+      return remoteRes;
+    }
+    if (IS_MAC && (!existsSync(TTS_PYTHON_EXE) || !existsSync(TTS_DAEMON_SCRIPT))) {
+      return remoteRes || { ok: false, error: 'remote_tts_unavailable' };
+    }
+  }
+
   if (ttsBusy) {
     const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1] || '';
     if (tail !== cleaned) {
@@ -2974,6 +3091,9 @@ async function executeButlerAction(req = {}) {
     return executeButlerAction({ ...parsed, action: parsed.type, speak: req?.speak });
   }
 
+  const peerRes = await handlePeerAction(action, req);
+  if (peerRes) return peerRes;
+
   const companionRes = await companion.executeCompanionAction(action, req, snap);
   if (companionRes) return companionRes;
 
@@ -3186,7 +3306,7 @@ async function executeButlerAction(req = {}) {
 
 ipcMain.on('fairy:set-tts', (_ev, enabled) => {
   ttsEnabled = Boolean(enabled);
-  if (ttsEnabled && !IS_SMOKE_TEST) startTtsWorker();
+  if (ttsEnabled && !IS_SMOKE_TEST && !peerSync.shouldUseRemoteTts() && existsSync(TTS_PYTHON_EXE)) startTtsWorker();
   syncAntigravityMuteState(true);
 });
 
@@ -3205,6 +3325,9 @@ ipcMain.handle('fairy:set-butler-prefs', (_ev, patch) => {
   }
   if (patch && patch.dailyTokenBudget !== undefined) {
     lastTokenScanAt = 0;
+  }
+  if (patch && patch.peerSync) {
+    peerSync.reconfigure();
   }
   pushStateToRenderer();
   return prefs;
@@ -3260,6 +3383,7 @@ app.whenReady().then(async () => {
     const extraHotkeys = [
       ['Alt+Shift+A', openInstant],
       ['Alt+Shift+R', readClipNow],
+      ['CommandOrControl+Alt+Shift+J', () => handlePeerAction('peer-recall', { persona: 'both' }).catch(() => {})],
       ...(IS_MAC ? [['CommandOrControl+Option+A', openInstant], ['CommandOrControl+Option+R', readClipNow]] : []),
     ];
     for (const [acc, fn] of extraHotkeys) {
@@ -3273,7 +3397,10 @@ app.whenReady().then(async () => {
   startTelemetryWatcher();
   startVoiceWorker();
   if (!IS_SMOKE_TEST) {
-    startTtsWorker();
+    peerSync.start();
+    if (!peerSync.shouldUseRemoteTts() && existsSync(TTS_PYTHON_EXE) && existsSync(TTS_DAEMON_SCRIPT)) {
+      startTtsWorker();
+    }
     scheduleNextUiaPoll(900);
     startButlerMonitors();
   }
@@ -3281,6 +3408,7 @@ app.whenReady().then(async () => {
 
 let shutdownUnmuteDone = false;
 app.on('will-quit', (e) => {
+  peerSync.stop();
   if (!shutdownUnmuteDone && IS_WIN && !IS_SMOKE_TEST && voiceWorkerReady && voiceWorker && voiceWorker.stdin && !voiceWorker.killed) {
     shutdownUnmuteDone = true;
     e.preventDefault();

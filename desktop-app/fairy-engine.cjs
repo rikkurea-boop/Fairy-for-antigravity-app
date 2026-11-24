@@ -19,18 +19,25 @@ const {
 } = require('node:fs');
 const { request: httpRequest } = require('node:http');
 const { homedir, tmpdir } = require('node:os');
-const { dirname, extname, join } = require('node:path');
+const { basename, dirname, extname, join } = require('node:path');
 const readline = require('node:readline');
 const { fileURLToPath } = require('node:url');
 const {
   classifyForegroundApp,
   createButlerCore,
   createCompanionOrchestrator,
+  createPeerPairToken,
   formatCompactTokens,
   getLocalDateKey,
   parseButlerCommand,
   pickDuoReaction,
 } = require('./butler-core.cjs');
+const {
+  concatWavBuffers,
+  computePeerStatusSig,
+  createPeerActionHandler,
+  createPeerSyncManager,
+} = require('./peer-sync.cjs');
 
 const IS_SMOKE_TEST = process.env.FAIRY_SMOKE_TEST === '1';
 const IS_SELF_TEST = process.argv.includes('--self-test');
@@ -192,6 +199,66 @@ const companion = createCompanionOrchestrator({
   pushState: () => pushStateToRenderer(),
   executeHybridAction: (req) => executeHybridAction(req),
   injectToAntigravityChat: (payload) => injectToAntigravityChat(payload),
+});
+
+async function synthesizeWavBufferForPeer(body = {}) {
+  const text = String(body?.text || '').trim();
+  if (!text) return { ok: false, error: 'empty_text' };
+  const persona = body?.persona === 'youkai' ? 'youkai' : 'fairy';
+  const maxChars = Math.max(120, Math.min(360, Number(body?.maxChars) || 240));
+  const maxClauses = Math.max(1, Math.min(2, Number(body?.maxClauses) || 2));
+  const res = await runTtsSynthesis(text, null, 35_000, persona, { maxChars, maxClauses });
+  if (!res || !res.ok) return { ok: false, error: res?.error || 'tts_failed' };
+  const files = Array.isArray(res.chunks) && res.chunks.length ? res.chunks : (res.out ? [res.out] : []);
+  const wavBuffer = concatWavBuffers(files);
+  if (!wavBuffer) return { ok: false, error: 'wav_read_failed' };
+  return { ok: true, wavBuffer, seedvc: Boolean(res.seedvc) };
+}
+
+async function handleRemoteDropFromPeer(payload = {}) {
+  const incomingPaths = Array.isArray(payload?.paths) ? [...payload.paths] : [];
+  if (payload?.fileBase64 && payload?.fileName) {
+    try {
+      const dropDir = join(tmpdir(), 'fairy-hdd-drops');
+      mkdirSync(dropDir, { recursive: true });
+      const safeBase = basename(String(payload.fileName)).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'peer.bin';
+      const buf = Buffer.from(String(payload.fileBase64), 'base64');
+      if (buf.length > 0 && buf.length <= 12 * 1024 * 1024) {
+        const outPath = join(dropDir, `peer-${Date.now()}-${safeBase}`);
+        writeFileSync(outPath, buf);
+        incomingPaths.unshift(outPath);
+      }
+    } catch {}
+  }
+  const snap = readSnapshot();
+  return companion.executeCompanionAction('drop-payload', {
+    paths: incomingPaths,
+    text: payload?.text || '',
+    url: payload?.url || '',
+    imageUrl: payload?.imageUrl || '',
+    imageDataUrl: payload?.imageDataUrl || '',
+    fromClipboard: Boolean(payload?.fromClipboard),
+    persona: payload?.persona,
+    autoSend: payload?.autoSend,
+  }, snap);
+}
+
+const peerSync = createPeerSyncManager({
+  getConfig: () => butler.loadMemory().preferences?.peerSync || {},
+  onUpdateConfig: (patch) => butler.updatePrefs({ peerSync: patch }),
+  emitSpeak: (payload) => emitEvent('fairy:speak', payload),
+  emitButlerEvent: (evt) => emitEvent('fairy:butler-event', evt),
+  pushState: () => pushStateToRenderer(),
+  voiceDir: join(PLUGIN_ROOT, 'assets', 'voice'),
+  synthesizeWavForPeer: synthesizeWavBufferForPeer,
+  handleRemoteDrop: handleRemoteDropFromPeer,
+});
+
+const handlePeerAction = createPeerActionHandler({
+  peerSync,
+  butler,
+  pushState: () => pushStateToRenderer(),
+  createPeerPairToken,
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;
@@ -993,6 +1060,7 @@ function buildButlerSnapshotField(activeConvId = '', forceTokenRefresh = false) 
     activeApp: currentActiveApp,
     hardware: companion.getHardwareVitals(),
     pomodoro: { ...pomodoroState },
+    peerSync: peerSync.getStatusSnapshot(),
   };
 }
 
@@ -1386,11 +1454,13 @@ function pushStateToRenderer() {
   const tu = b.tokenUsage || {};
   const hw = b.hardware || {};
   const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
+  const peerSig = computePeerStatusSig(b.peerSync);
+  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}|${peerSig}`;
   const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
   emitEvent('fairy:state', snap);
+  peerSync.broadcastHostState(snap);
   scheduleSpeechFromSnapshot(snap);
 }
 
@@ -2244,16 +2314,44 @@ async function enqueueFairySpeech(text, opts = {}) {
   try {
     while (current && current.text) {
       const active = current;
+      if (peerSync.shouldUseRemoteTts()) {
+        const remoteRes = await peerSync.requestRemoteTts({
+          text: active.text,
+          persona: active.persona,
+          maxChars: active.maxChars,
+          maxClauses: active.maxClauses,
+        });
+        if (remoteRes && remoteRes.ok && ttsEnabled) {
+          emitEvent('fairy:speak', {
+            reqId: Date.now() % 100000,
+            persona: active.persona,
+            url: remoteRes.url,
+            text: active.text,
+            chunkIndex: 0,
+            totalChunks: 1,
+            replaceQueue: Boolean(active.replaceQueue),
+          });
+          lastRes = remoteRes;
+          current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : null;
+          continue;
+        }
+      }
+      const isRemoteOwner = peerSync.isConnected() && !peerSync.isPersonaLocal(active.persona);
+      const deliverChunk = (chunkPayload) => {
+        if (!ttsEnabled) return;
+        const fullPayload = {
+          ...chunkPayload,
+          replaceQueue: Boolean(active.replaceQueue && (Number(chunkPayload.chunkIndex) || 0) === 0),
+        };
+        if (isRemoteOwner) {
+          peerSync.sendRemoteSpeakChunk(fullPayload);
+        } else {
+          emitEvent('fairy:speak', fullPayload);
+        }
+      };
       lastRes = await runTtsSynthesis(
         active.text,
-        (chunkPayload) => {
-          if (ttsEnabled) {
-            emitEvent('fairy:speak', {
-              ...chunkPayload,
-              replaceQueue: Boolean(active.replaceQueue && (Number(chunkPayload.chunkIndex) || 0) === 0),
-            });
-          }
-        },
+        deliverChunk,
         60000,
         active.persona,
         {
@@ -2263,14 +2361,13 @@ async function enqueueFairySpeech(text, opts = {}) {
         }
       );
       if (lastRes.ok && !lastRes.sawChunk && ttsEnabled) {
-        emitEvent('fairy:speak', {
+        deliverChunk({
           reqId: lastRes.reqId || 0,
           persona: lastRes.persona || active.persona,
           url: lastRes.url,
           text: lastRes.text || active.text,
           chunkIndex: 0,
           totalChunks: 1,
-          replaceQueue: Boolean(active.replaceQueue),
         });
       }
       current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : null;
@@ -2891,6 +2988,7 @@ function activateBackgroundWorkers() {
   startVoiceWorker();
   scheduleNextUiaPoll(900);
   startButlerMonitors();
+  peerSync.start();
   pushStateToRenderer();
 }
 
@@ -2967,6 +3065,9 @@ async function executeButlerAction(req = {}) {
     }
     return executeButlerAction({ ...parsed, action: parsed.type, speak: req?.speak, clipboardText: req?.clipboardText });
   }
+
+  const peerRes = await handlePeerAction(action, req);
+  if (peerRes) return peerRes;
 
   const companionRes = await companion.executeCompanionAction(action, req, snap);
   if (companionRes) return companionRes;
@@ -3182,6 +3283,7 @@ async function executeButlerAction(req = {}) {
 }
 
 async function shutdownEngine() {
+  peerSync.stop();
   companion.stopHardwareTimer();
   if (IS_WIN && !IS_SMOKE_TEST && voiceWorkerReady && voiceWorker && voiceWorker.stdin && !voiceWorker.killed) {
     await Promise.race([
@@ -3264,6 +3366,9 @@ async function dispatchRpcMethod(method, params = {}) {
       }
       if (params && params.dailyTokenBudget !== undefined) {
         lastTokenScanAt = 0;
+      }
+      if (params && params.peerSync) {
+        peerSync.reconfigure();
       }
       pushStateToRenderer();
       return prefs;

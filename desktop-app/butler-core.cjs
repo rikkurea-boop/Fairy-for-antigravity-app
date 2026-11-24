@@ -6,6 +6,7 @@
  * - Fairy ZZZ persona quips, foreground app classification & Vietnamese command parser
  */
 const { execFile, execFileSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const {
   closeSync,
   existsSync,
@@ -38,6 +39,67 @@ const DEFAULT_DAILY_BUDGET = 20_000_000;
 const VALID_BUDGETS = [5_000_000, 10_000_000, 20_000_000, 50_000_000, 100_000_000];
 const VALID_PERSONAS = ['fairy', 'youkai'];
 const VALID_CHATTER_LEVELS = ['lively', 'balanced', 'quiet'];
+const DEFAULT_PEER_PORT = 17432;
+const DEFAULT_PEER_HUB_HOST = '100.103.45.69';
+const PEER_TOKEN_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function createPeerPairToken() {
+  const buf = randomBytes(6);
+  let out = '';
+  for (let i = 0; i < 6; i += 1) {
+    out += PEER_TOKEN_ALPHABET[buf[i] % PEER_TOKEN_ALPHABET.length];
+  }
+  return out;
+}
+
+function createDefaultPeerSync() {
+  const isMac = process.platform === 'darwin';
+  const rawHost = String((typeof os.hostname === 'function' ? os.hostname() : '') || '').trim();
+  const deviceName = rawHost ? rawHost.slice(0, 48) : (isMac ? 'macbook' : 'home-pc');
+  return {
+    enabled: true,
+    role: isMac ? 'satellite' : 'hub',
+    deviceId: `dev-${randomBytes(4).toString('hex')}`,
+    deviceName,
+    hubHost: DEFAULT_PEER_HUB_HOST,
+    port: DEFAULT_PEER_PORT,
+    peerEdge: isMac ? 'right' : 'left',
+    pairToken: isMac ? '' : createPeerPairToken(),
+    remoteTts: true,
+    remoteDrop: true,
+  };
+}
+
+function normalizePeerSync(raw, fallback = null) {
+  const def = fallback || createDefaultPeerSync();
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const role = src.role === 'hub' || src.role === 'satellite' ? src.role : def.role;
+  const edge = src.peerEdge === 'left' || src.peerEdge === 'right' ? src.peerEdge : def.peerEdge;
+  const rawPort = Number(src.port);
+  const port = Number.isInteger(rawPort) && rawPort >= 1024 && rawPort <= 65535 ? rawPort : (def.port || DEFAULT_PEER_PORT);
+  const rawId = String(src.deviceId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  const deviceId = rawId || def.deviceId;
+  const rawName = String(src.deviceName || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+  const deviceName = rawName || def.deviceName;
+  const hubHost = String(src.hubHost !== undefined ? src.hubHost : def.hubHost).trim().slice(0, 128) || DEFAULT_PEER_HUB_HOST;
+  const rawToken = String(src.pairToken !== undefined ? src.pairToken : def.pairToken)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 24);
+  const pairToken = role === 'hub' ? (rawToken || def.pairToken || createPeerPairToken()) : rawToken;
+  return {
+    enabled: src.enabled !== undefined ? Boolean(src.enabled) : Boolean(def.enabled),
+    role,
+    deviceId,
+    deviceName,
+    hubHost,
+    port,
+    peerEdge: edge,
+    pairToken,
+    remoteTts: src.remoteTts !== undefined ? Boolean(src.remoteTts) : Boolean(def.remoteTts),
+    remoteDrop: src.remoteDrop !== undefined ? Boolean(src.remoteDrop) : Boolean(def.remoteDrop),
+  };
+}
 
 const AFFINITY_LEVELS = [
   { level: 1, minXp: 0, title: 'Kết nối Sơ cấp' },
@@ -575,6 +637,7 @@ function createEmptyMemory(now = Date.now()) {
       duoMode: false,
       dropAutoSend: false,
       speechSummaryOnly: true,
+      peerSync: createDefaultPeerSync(),
     },
     affinity: {
       xp: 0,
@@ -614,6 +677,7 @@ function normalizeMemoryShape(raw) {
     duoMode: Boolean(prefsRaw.duoMode),
     dropAutoSend: Boolean(prefsRaw.dropAutoSend),
     speechSummaryOnly: prefsRaw.speechSummaryOnly !== undefined ? Boolean(prefsRaw.speechSummaryOnly) : true,
+    peerSync: normalizePeerSync(prefsRaw.peerSync, base.preferences.peerSync),
   };
 
   const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
@@ -855,7 +919,11 @@ function parseButlerCommand(rawText) {
 function createButlerCore({ appDataDir, brainDir }) {
   const memoryFile = join(appDataDir, 'plugin_data', 'fairy-zzz', 'hdd-memory.json');
   const transcriptCache = new Map();
+  let needsInitialSave = false;
   let memory = loadMemoryFromDisk();
+  if (needsInitialSave) {
+    saveMemory();
+  }
   let lastSavedUsageSig = '';
   let lastSpikeSample = null;
   let lastSpikeAlertAt = 0;
@@ -866,11 +934,18 @@ function createButlerCore({ appDataDir, brainDir }) {
     try {
       if (existsSync(memoryFile)) {
         const parsed = JSON.parse(readFileSync(memoryFile, 'utf-8'));
-        return normalizeMemoryShape(parsed);
+        const normalized = normalizeMemoryShape(parsed);
+        const hadDeviceId = Boolean(parsed?.preferences?.peerSync?.deviceId);
+        const hadHubToken = normalized.preferences.peerSync.role !== 'hub' || Boolean(parsed?.preferences?.peerSync?.pairToken);
+        if (!hadDeviceId || !hadHubToken) {
+          needsInitialSave = true;
+        }
+        return normalized;
       }
     } catch {
       // Corrupt or unreadable memory file; reset cleanly.
     }
+    needsInitialSave = true;
     return createEmptyMemory();
   }
 
@@ -1015,6 +1090,10 @@ function createButlerCore({ appDataDir, brainDir }) {
     }
     if (VALID_CHATTER_LEVELS.includes(patch.chatterLevel)) {
       memory.preferences.chatterLevel = patch.chatterLevel;
+    }
+    if (patch.peerSync && typeof patch.peerSync === 'object') {
+      const merged = { ...(memory.preferences.peerSync || createDefaultPeerSync()), ...patch.peerSync };
+      memory.preferences.peerSync = normalizePeerSync(merged, memory.preferences.peerSync);
     }
     saveMemory();
     return memory.preferences;
@@ -2113,6 +2192,7 @@ module.exports = {
   formatHardwareCard,
   formatAffinityCard,
   shouldSpeakForInteraction,
+  createPeerPairToken,
   createCompanionOrchestrator,
   createButlerCore,
 };

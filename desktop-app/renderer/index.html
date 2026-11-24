@@ -98,6 +98,17 @@
       <span id="partner-toast-chip" class="fz3-core-chip hidden" aria-hidden="true"></span>
     </div>
 
+    <!-- Hollow Edge Portal Visual & One-Click Remote Recall Dock -->
+    <div id="peer-portal-rift" class="fz3-portal-rift hidden" data-edge="left" aria-hidden="true">
+      <div class="fz3-portal-core"></div>
+      <div class="fz3-portal-meter"><span id="peer-portal-fill"></span></div>
+      <span id="peer-portal-label" class="fz3-portal-label">CỔNG HOLLOW</span>
+    </div>
+    <button id="peer-portal-dock" type="button" class="fz3-portal-dock hidden" data-interactive="1" data-edge="left" title="Triệu hồi từ máy kia về đây (Ctrl+Alt+Shift+J)">
+      <b>⇄</b>
+      <span id="peer-dock-label">Triệu hồi</span>
+    </button>
+
     <!-- H.D.D Radial Hologram Wheel (Right-click on eye) -->
     <div id="radial-wheel" class="fz3-wheel hidden" role="menu" aria-label="Vòng lệnh Hologram H.D.D">
       <div class="fz3-wheel-ring" aria-hidden="true"></div>
@@ -128,6 +139,7 @@
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
         <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
+        <button id="btn-peer-jump" type="button" class="fz3-bubble-x hidden" title="Dịch chuyển qua Cổng Hollow sang máy kia">⇄</button>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
         <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
       </div>
@@ -188,6 +200,7 @@
         <div id="set-tabs" class="fz3-set-tabs" role="tablist">
           <button type="button" class="fz3-set-tab" data-set-tab="main" data-on="1">⚡ Trọng tâm</button>
           <button type="button" class="fz3-set-tab" data-set-tab="advanced" data-on="0">🛠 Nâng cao</button>
+          <button type="button" class="fz3-set-tab" data-set-tab="peer" data-on="0">🌐 Đa thiết bị</button>
         </div>
 
         <!-- Tab 1: Trọng tâm (Nhân vật, Song AI, Giọng nói, Khởi động) -->
@@ -371,6 +384,79 @@
               <button type="button" class="fz3-set-btn" data-preview-mood="done">Hoàn tất</button>
               <button type="button" class="fz3-set-btn" data-preview-mood="sleepy">Trực đêm</button>
             </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Đa thiết bị (Tailscale Mesh + Cổng Hollow) -->
+        <div id="set-pane-peer" class="fz3-set-pane hidden">
+          <div class="fz3-peer-status-card">
+            <div style="min-width:0">
+              <div id="peer-status-badge" class="fz3-peer-status" data-connected="0">● Đang chờ ghép đôi</div>
+              <div id="peer-self-ip" class="fz3-set-desc">IP Tailscale: đang dò...</div>
+            </div>
+            <button id="sw-peer-enabled" type="button" class="fz3-set-switch" data-on="1" title="Bật / Tắt kết nối Tailscale"></button>
+          </div>
+
+          <div class="fz3-set-row">
+            <div class="fz3-set-label">Vai trò máy này</div>
+            <div class="fz3-set-seg">
+              <button type="button" class="fz3-set-segbtn" data-peer-role="hub">🖥 Hub (PC)</button>
+              <button type="button" class="fz3-set-segbtn" data-peer-role="satellite">💻 Satellite (Mac)</button>
+            </div>
+          </div>
+
+          <div class="fz3-set-row">
+            <div>
+              <div class="fz3-set-label">Mép mở Cổng Hollow</div>
+              <div class="fz3-set-desc">Kéo mắt chạm cạnh này ~0.3s để bay sang máy kia</div>
+            </div>
+            <div class="fz3-set-seg">
+              <button type="button" class="fz3-set-segbtn" data-peer-edge="left">◀ Trái</button>
+              <button type="button" class="fz3-set-segbtn" data-peer-edge="right">Phải ▶</button>
+            </div>
+          </div>
+
+          <div class="fz3-set-row fz3-set-stack">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%">
+              <span class="fz3-set-label">Địa chỉ IP Tailscale của PC (Hub)</span>
+              <button id="btn-peer-discover" type="button" class="fz3-set-btn">🔍 Quét máy</button>
+            </div>
+            <input id="inp-peer-host" type="text" class="fz3-set-input" placeholder="100.103.45.69" autocomplete="off">
+            <div id="peer-discovered-list" class="fz3-peer-pills hidden"></div>
+          </div>
+
+          <div class="fz3-set-row fz3-set-stack">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%">
+              <span class="fz3-set-label">Mã ghép đôi 6 ký tự (Token)</span>
+              <div style="display:flex;gap:5px">
+                <button id="btn-peer-copy-token" type="button" class="fz3-set-btn">Chép</button>
+                <button id="btn-peer-regen-token" type="button" class="fz3-set-btn">Đổi mã</button>
+              </div>
+            </div>
+            <input id="inp-peer-token" type="text" class="fz3-set-input fz3-set-input-mono" maxlength="24" placeholder="Nhập mã từ PC" autocomplete="off">
+          </div>
+
+          <div class="fz3-set-grid2">
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Giọng Seed-VC từ PC</span>
+              <button id="sw-peer-remotetts" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+            <div class="fz3-set-tile">
+              <span class="fz3-set-label">Ném file về chat PC</span>
+              <button id="sw-peer-remotedrop" type="button" class="fz3-set-switch" data-on="1"></button>
+            </div>
+          </div>
+
+          <div class="fz3-peer-btn-row">
+            <button id="btn-peer-save" type="button" class="fz3-set-btn is-primary">💾 Lưu &amp; Kết nối</button>
+            <button id="btn-peer-ping" type="button" class="fz3-set-btn">📡 Đo độ trễ</button>
+          </div>
+
+          <div class="fz3-set-section-title">Điều khiển nhanh xuyên thiết bị</div>
+          <div class="fz3-peer-btn-row">
+            <button id="btn-peer-jump-now" type="button" class="fz3-set-btn">⇄ Sang máy kia</button>
+            <button id="btn-peer-split-duo" type="button" class="fz3-set-btn">⚔ Tách đôi AI</button>
+            <button id="btn-peer-recall-now" type="button" class="fz3-set-btn">🧲 Triệu hồi về</button>
           </div>
         </div>
 
