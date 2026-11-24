@@ -191,6 +191,7 @@
 
   let peerState = null;
   let draftPeerCfg = null;
+  let wasStandbyPortalOnly = false;
   let vaultDrawerOpen = false;
   let localXhrTransfer = null;
   let lastVaultRenderSig = '';
@@ -310,8 +311,22 @@
   }
 
   function isPersonaOwnedLocally(persona) {
-    if (!peerState || !peerState.connected || !peerState.localPersonas) return true;
-    return peerState.localPersonas[persona === 'youkai' ? 'youkai' : 'fairy'] !== false;
+    if (!peerState) return true;
+    if (peerState.localPersonas) {
+      return peerState.localPersonas[persona === 'youkai' ? 'youkai' : 'fairy'] !== false;
+    }
+    return !peerState.standbyPortalOnly;
+  }
+
+  function isStandbyPortalOnly() {
+    if (!peerState) return false;
+    if (peerState.standbyPortalOnly) return true;
+    return Boolean(
+      peerState.connected &&
+      peerState.remoteHasAny &&
+      !isPersonaOwnedLocally('fairy') &&
+      !isPersonaOwnedLocally('youkai')
+    );
   }
 
   function syncDuoPartnerVisibility() {
@@ -1172,8 +1187,7 @@
       dockSettled &&
       !localMainVisible &&
       !duoVisible &&
-      peerState?.connected &&
-      peerState?.remoteHasAny
+      (isStandbyPortalOnly() || (peerState?.connected && peerState?.remoteHasAny))
     );
 
     if (portalDockEl) {
@@ -4156,7 +4170,7 @@
   }
 
   function playLiveSpeakAudio(payload) {
-    if (!payload || !payload.url || !prefs.tts) return;
+    if (!payload || !payload.url || !prefs.tts || isStandbyPortalOnly()) return;
     if (phase === 'boot' || phase === 'greet' || !dockSettled) {
       pendingSpeakQueue.push(payload);
       if (pendingSpeakQueue.length > 16) pendingSpeakQueue.shift();
@@ -4228,10 +4242,10 @@
   }
 
   function scheduleAutoBriefing() {
-    if (autoBriefingDone || butlerPrefs.autoBriefing === false) return;
+    if (autoBriefingDone || butlerPrefs.autoBriefing === false || isStandbyPortalOnly()) return;
     autoBriefingDone = true;
     setTimeout(async () => {
-      if (phase !== 'dock' || !dockSettled || !window.fairyDesktop || !window.fairyDesktop.butlerAction) return;
+      if (phase !== 'dock' || !dockSettled || isStandbyPortalOnly() || !window.fairyDesktop || !window.fairyDesktop.butlerAction) return;
       if (greetAudio && !greetAudio.ended) {
         setTimeout(() => {
           window.fairyDesktop.butlerAction({ action: 'briefing-now', auto: true }).then((res) => {
@@ -4251,7 +4265,11 @@
     }, 2400);
   }
 
-  function setPhase(nextPhase) {
+  function setPhase(nextPhase, opts = {}) {
+    if ((nextPhase === 'boot' || nextPhase === 'greet') && isStandbyPortalOnly() && !opts?.force) {
+      nextPhase = 'dock';
+      opts = { ...opts, instant: true };
+    }
     clearTimeout(bootFailsafe);
     clearTimeout(greetTimer);
     clearTimeout(dockSettleTimer);
@@ -4311,7 +4329,7 @@
       scheduleBlinkLoop();
       scheduleGlitchLoop();
       scheduleFlickerLoop();
-      const shouldAnimateDock = prevPhase === 'boot' || prevPhase === 'greet';
+      const shouldAnimateDock = !opts?.instant && !isStandbyPortalOnly() && (prevPhase === 'boot' || prevPhase === 'greet');
       if (shouldAnimateDock) {
         dockSettled = false;
         layerEl.dataset.settled = '0';
@@ -4838,25 +4856,21 @@
   }
 
   if (radialWheelEl) {
-    radialWheelEl.addEventListener('click', async (e) => {
+    radialWheelEl.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-wheel-action]');
       if (!btn) return;
       const act = btn.dataset.wheelAction;
       closeRadialWheel();
       if (act === 'settings') {
         openSettings();
-      } else if (act === 'voice') {
-        executeDoubleClickAction();
-      } else if (act === 'clipboard') {
-        runButlerUiAction({ action: 'read-clipboard' }, { openToastIfClosed: true, durationMs: 9000 });
-      } else if (act === 'pomodoro') {
-        const running = Boolean(liveState.butler?.pomodoro?.active && liveState.butler?.pomodoro?.remainingSec > 0);
-        runButlerUiAction({ action: running ? 'pomodoro-stop' : 'pomodoro-start', minutes: 25 }, { openToastIfClosed: true, durationMs: 7000 });
-      } else if (act === 'coin') {
-        const res = await runButlerUiAction({ action: 'coin-flip' }, { openToastIfClosed: true, durationMs: 7000 });
-        if (res?.chip) showCoreChip(res.chip, 2400);
       } else if (act === 'persona') {
         runButlerUiAction({ action: 'set-persona', persona: 'toggle' }, { openToastIfClosed: true, durationMs: 7500 });
+      } else if (act === 'vault') {
+        vaultDrawerOpen = true;
+        openBubble('usage');
+        renderVaultUI();
+        syncWindowLayout();
+        runButlerUiAction({ action: 'peer-vault-refresh' });
       }
     });
   }
@@ -5172,6 +5186,20 @@
     if (incomingPeer) {
       peerState = incomingPeer;
     }
+    const standbyNow = isStandbyPortalOnly();
+    layerEl.dataset.standby = standbyNow ? '1' : '0';
+    if (standbyNow) {
+      if (!wasStandbyPortalOnly) {
+        closeBubble();
+        closeRadialWheel();
+      }
+      if (phase !== 'dock' || !dockSettled) {
+        setPhase('dock', { instant: true });
+      }
+    } else if (wasStandbyPortalOnly) {
+      scheduleAutoBriefing();
+    }
+    wasStandbyPortalOnly = standbyNow;
     if (peerState && peerState.role === 'satellite' && peerState.connected && peerState.hostState && (!snap.source || snap.source === 'none')) {
       snap = {
         ...snap,
@@ -5244,7 +5272,7 @@
       if (!bubbleEl.dataset.richLock) $('b-quip').textContent = snap.dialogueQuip;
     }
 
-    if (phase === 'dock' && snap.mood === 'done') {
+    if (!standbyNow && phase === 'dock' && snap.mood === 'done') {
       const stamp = String(snap.updatedAt || Date.now());
       if (stamp !== doneStamp) {
         doneStamp = stamp;
@@ -6112,6 +6140,11 @@
     portalDockEl.addEventListener('click', () => {
       runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
     });
+    portalDockEl.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openSettings();
+    });
   }
   if ($('sw-peer-enabled')) {
     $('sw-peer-enabled').addEventListener('click', () => {
@@ -6330,8 +6363,17 @@
     if (window.fairyDesktop.onButlerEvent) {
       window.fairyDesktop.onButlerEvent((evt) => {
         if (!evt) return;
+        const standbyEvt = isStandbyPortalOnly();
         if (evt.kind === 'peer-vault-new' || evt.kind === 'peer-vault-downloaded') {
           renderVaultUI();
+        }
+        if (
+          standbyEvt &&
+          evt.kind !== 'peer-portal-arrive' &&
+          evt.kind !== 'peer-vault-new' &&
+          evt.kind !== 'peer-vault-downloaded'
+        ) {
+          return;
         }
         if (evt.kind === 'peer-portal-arrive') {
           if (phase !== 'dock') setPhase('dock');
@@ -6432,13 +6474,37 @@
         runButlerUiAction({ action: 'briefing-now', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
       }
     });
-    window.fairyDesktop.getState().then(applyIncomingState).catch(() => {});
+    const bootStatePromise = window.fairyDesktop.getState
+      ? Promise.race([
+          window.fairyDesktop.getState().catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 700)),
+        ])
+      : Promise.resolve(null);
     refreshDisplayBounds();
     refreshStartupPref();
+    syncPrefsUI();
+    applyDockPos(customPos);
+    bootStageEl.classList.add('hidden');
+    layerEl.style.opacity = '0';
+    window.fairyDesktop.notifyReady();
+    bootStatePromise.then((initialSnap) => {
+      if (initialSnap) applyIncomingState(initialSnap);
+      layerEl.style.opacity = '1';
+      if (isStandbyPortalOnly()) {
+        layerEl.dataset.standby = '1';
+        setPhase('dock', { instant: true });
+      } else {
+        delete layerEl.dataset.standby;
+        setPhase(phase);
+      }
+    }).catch(() => {
+      layerEl.style.opacity = '1';
+      setPhase(phase);
+    });
+    return;
   }
 
   syncPrefsUI();
   applyDockPos(customPos);
   setPhase(phase);
-  if (window.fairyDesktop) window.fairyDesktop.notifyReady();
 })();

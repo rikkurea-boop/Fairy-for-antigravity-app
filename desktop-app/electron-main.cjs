@@ -2483,6 +2483,9 @@ async function enqueueFairySpeech(text, opts = {}) {
   const maxLen = prefsNow.speechSummaryOnly !== false ? 240 : 680;
   const cleaned = cleanTextForSpeech(text, maxLen);
   if (!cleaned || !ttsEnabled || IS_SMOKE_TEST) return { ok: false, skipped: true };
+  if (peerSync.getStatusSnapshot().role === 'satellite' && !peerSync.hasLocalAny()) {
+    return { ok: false, skipped: true, standbyPortalOnly: true };
+  }
   const persona = (opts?.persona === 'youkai' || opts?.persona === 'fairy')
     ? opts.persona
     : (prefsNow.activePersona === 'youkai' ? 'youkai' : 'fairy');
@@ -2933,6 +2936,7 @@ function readMacForegroundApp() {
 
 async function pollActiveApp() {
   if (IS_SMOKE_TEST || (!IS_WIN && !IS_MAC)) return;
+  if (!peerSync.hasLocalAny()) return;
   try {
     let raw = null;
     if (IS_WIN) {
@@ -2964,7 +2968,7 @@ async function pollActiveApp() {
 }
 
 function pollProactiveAlerts() {
-  if (IS_SMOKE_TEST || overlayPhase !== 'dock') return;
+  if (IS_SMOKE_TEST || overlayPhase !== 'dock' || !peerSync.hasLocalAny()) return;
   const snap = readSnapshot();
   if (snap.voiceActive) return;
   const tokenUsage = snap.butler?.tokenUsage || getCachedTokenUsage(snap.conversationId, false);
@@ -2988,7 +2992,7 @@ function isReadableClipboardCandidate(raw, cleaned) {
 }
 
 function pollClipboardWatcher() {
-  if (IS_SMOKE_TEST) return;
+  if (IS_SMOKE_TEST || !peerSync.hasLocalAny()) return;
   const prefs = butler.loadMemory().preferences;
   if (!prefs.clipboardWatch) return;
   let txt = '';
@@ -3127,6 +3131,9 @@ async function executeButlerAction(req = {}) {
   if (companionRes) return companionRes;
 
   if (action === 'briefing-now') {
+    if (req?.auto && !peerSync.hasLocalAny()) {
+      return { ok: true, kind: 'briefing', skippedStandby: true, quip: '', speechText: '' };
+    }
     const usage = getCachedTokenUsage(snap.conversationId, true);
     const hw = companion.getHardwareVitals() || (await companion.sampleHardware());
     const briefing = butler.generateSessionBriefing({
@@ -3393,6 +3400,7 @@ ipcMain.on('fairy:quit', () => app.quit());
 app.whenReady().then(async () => {
   if (!IS_SMOKE_TEST) {
     butler.recordSessionStart();
+    peerSync.start();
   }
   const port = await startLocalMediaServer();
   createOverlayWindow(port);
@@ -3426,8 +3434,7 @@ app.whenReady().then(async () => {
   startTelemetryWatcher();
   startVoiceWorker();
   if (!IS_SMOKE_TEST) {
-    peerSync.start();
-    if (!peerSync.shouldUseRemoteTts() && existsSync(TTS_PYTHON_EXE) && existsSync(TTS_DAEMON_SCRIPT)) {
+    if (peerSync.hasLocalAny() && !peerSync.shouldUseRemoteTts() && existsSync(TTS_PYTHON_EXE) && existsSync(TTS_DAEMON_SCRIPT)) {
       startTtsWorker();
     }
     scheduleNextUiaPoll(900);

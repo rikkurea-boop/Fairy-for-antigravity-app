@@ -20,6 +20,8 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
 const MAX_HTTP_DROP_BYTES = 16 * 1024 * 1024;
 const DISCONNECT_FAILSAFE_MS = 15_000;
+const SATELLITE_HANDSHAKE_MS = 2_500;
+const SATELLITE_GRACE_MS = 3_500;
 const VAULT_MAX_ITEMS = 60;
 
 function isTailscaleIp(ip) {
@@ -401,6 +403,14 @@ function createPeerSyncManager(opts = {}) {
   const downloadsDir = String(opts.downloadsDir || join(os.homedir(), 'Downloads')).trim();
   const bindHostOverride = String(opts.bindHost || '').trim();
   const disconnectFailsafeMs = Number(opts.disconnectFailsafeMs) || DISCONNECT_FAILSAFE_MS;
+  const satelliteHandshakeMs = Math.max(
+    0,
+    opts.satelliteHandshakeMs !== undefined ? Number(opts.satelliteHandshakeMs) : SATELLITE_HANDSHAKE_MS,
+  );
+  const satelliteGraceMs = Math.max(
+    0,
+    opts.satelliteGraceMs !== undefined ? Number(opts.satelliteGraceMs) : SATELLITE_GRACE_MS,
+  );
 
   let started = false;
   let httpServer = null;
@@ -413,6 +423,10 @@ function createPeerSyncManager(opts = {}) {
   let clientPingTimer = null;
   let clientRetryDelayMs = 1500;
   let lastConnected = false;
+  let satelliteHandshaked = false;
+  let satelliteHandshakeTimer = null;
+  let satelliteGraceActive = false;
+  let satelliteGraceTimer = null;
   let latencyMs = 0;
   let hostStateSnapshot = null;
   let lastBroadcastSig = '';
@@ -683,12 +697,26 @@ function createPeerSyncManager(opts = {}) {
     return Boolean(lastConnected && clientWs && clientWs.isOpen());
   }
 
+  function isSatelliteConfigured(cfg = readCfg()) {
+    return Boolean(cfg.enabled && cfg.role === 'satellite' && cfg.hubHost && cfg.pairToken);
+  }
+
   function isPersonaLocal(persona) {
     const cfg = readCfg();
-    if (!isConnected()) return true;
     const p = persona === 'youkai' ? 'youkai' : 'fairy';
+    if (isSatelliteConfigured(cfg)) {
+      if (!satelliteHandshaked) return false;
+      if (!isConnected()) return !satelliteGraceActive;
+      ensureDefaultOwners();
+      return owners[p] === cfg.deviceId;
+    }
+    if (!isConnected()) return true;
     ensureDefaultOwners();
     return owners[p] === cfg.deviceId;
+  }
+
+  function hasLocalAny() {
+    return isPersonaLocal('fairy') || isPersonaLocal('youkai');
   }
 
   function shouldUseRemoteTts() {
@@ -1313,6 +1341,48 @@ function createPeerSyncManager(opts = {}) {
     clientPingTimer = null;
   }
 
+  function clearSatelliteStandbyTimers() {
+    clearTimeout(satelliteHandshakeTimer);
+    satelliteHandshakeTimer = null;
+    clearTimeout(satelliteGraceTimer);
+    satelliteGraceTimer = null;
+  }
+
+  function armSatelliteHandshake() {
+    clearSatelliteStandbyTimers();
+    satelliteGraceActive = false;
+    satelliteHandshaked = false;
+    if (satelliteHandshakeMs <= 0) {
+      satelliteHandshaked = true;
+      return;
+    }
+    satelliteHandshakeTimer = setTimeout(() => {
+      satelliteHandshakeTimer = null;
+      if (!started) return;
+      if (!isConnected() && !satelliteHandshaked) {
+        satelliteHandshaked = true;
+        pushState();
+      }
+    }, satelliteHandshakeMs);
+    if (typeof satelliteHandshakeTimer.unref === 'function') satelliteHandshakeTimer.unref();
+  }
+
+  function startSatelliteGrace() {
+    clearTimeout(satelliteGraceTimer);
+    satelliteGraceTimer = null;
+    if (!started || !isSatelliteConfigured() || satelliteGraceMs <= 0) {
+      satelliteGraceActive = false;
+      return;
+    }
+    satelliteGraceActive = true;
+    satelliteGraceTimer = setTimeout(() => {
+      satelliteGraceTimer = null;
+      satelliteGraceActive = false;
+      if (!isConnected()) pushState();
+    }, satelliteGraceMs);
+    if (typeof satelliteGraceTimer.unref === 'function') satelliteGraceTimer.unref();
+  }
+
   function scheduleClientReconnect() {
     const cfg = readCfg();
     if (!started || !cfg.enabled || cfg.role !== 'satellite' || !cfg.hubHost || !cfg.pairToken) return;
@@ -1391,6 +1461,12 @@ function createPeerSyncManager(opts = {}) {
         onMessage: (msg) => {
           if (msg.__pong) return;
           if (msg.type === 'welcome') {
+            satelliteHandshaked = true;
+            satelliteGraceActive = false;
+            clearTimeout(satelliteHandshakeTimer);
+            satelliteHandshakeTimer = null;
+            clearTimeout(satelliteGraceTimer);
+            satelliteGraceTimer = null;
             hubInfo = {
               deviceId: String(msg.hubDeviceId || ''),
               deviceName: String(msg.hubDeviceName || cfg.hubHost),
@@ -1472,9 +1548,16 @@ function createPeerSyncManager(opts = {}) {
         },
         onClose: () => {
           const wasConn = lastConnected;
+          const cfgNow = readCfg();
+          const ownedAnyBeforeClose = Boolean(
+            cfgNow.deviceId && (owners.fairy === cfgNow.deviceId || owners.youkai === cfgNow.deviceId),
+          );
           lastConnected = false;
           if (clientWs === ws) clientWs = null;
           clearClientTimers();
+          if (wasConn && satelliteHandshaked && !ownedAnyBeforeClose) {
+            startSatelliteGrace();
+          }
           if (wasConn) pushState();
           scheduleClientReconnect();
         },
@@ -1528,9 +1611,22 @@ function createPeerSyncManager(opts = {}) {
     started = true;
     const cfg = readCfg();
     ensureDefaultOwners();
-    if (!cfg.enabled) return;
-    if (cfg.role === 'hub') startHubServer();
-    else connectSatelliteClient();
+    if (!cfg.enabled) {
+      clearSatelliteStandbyTimers();
+      satelliteGraceActive = false;
+      satelliteHandshaked = true;
+      return;
+    }
+    if (cfg.role === 'hub') {
+      clearSatelliteStandbyTimers();
+      satelliteGraceActive = false;
+      satelliteHandshaked = true;
+      startHubServer();
+    } else {
+      if (isSatelliteConfigured(cfg)) armSatelliteHandshake();
+      else satelliteHandshaked = true;
+      connectSatelliteClient();
+    }
   }
 
   function stop() {
@@ -1538,6 +1634,9 @@ function createPeerSyncManager(opts = {}) {
     clearTimeout(hostRetryTimer);
     hostRetryTimer = null;
     clearClientTimers();
+    clearSatelliteStandbyTimers();
+    satelliteGraceActive = false;
+    satelliteHandshaked = !isSatelliteConfigured();
     for (const t of disconnectTimers.values()) clearTimeout(t);
     disconnectTimers.clear();
     for (const p of peers.values()) {
@@ -2115,6 +2214,13 @@ function createPeerSyncManager(opts = {}) {
     const connected = isConnected();
     const localFairy = isPersonaLocal('fairy');
     const localYoukai = isPersonaLocal('youkai');
+    const localAny = localFairy || localYoukai;
+    const satConfigured = isSatelliteConfigured(cfg);
+    const satHandshaked = satConfigured ? satelliteHandshaked : true;
+    const standbyPortalOnly = !localAny && (
+      connected ||
+      (satConfigured && (!satHandshaked || satelliteGraceActive))
+    );
     const currentVault = publicVaultList();
     return {
       enabled: cfg.enabled,
@@ -2138,6 +2244,8 @@ function createPeerSyncManager(opts = {}) {
       owners: { ...owners },
       localPersonas: { fairy: localFairy, youkai: localYoukai },
       remoteHasAny: connected && (!localFairy || !localYoukai),
+      satelliteHandshaked: satHandshaked,
+      standbyPortalOnly,
       hostState: cfg.role === 'satellite' ? hostStateSnapshot : null,
       discoveredPeers,
       vaultItems: currentVault,
@@ -2153,6 +2261,7 @@ function createPeerSyncManager(opts = {}) {
     reconfigure,
     isConnected,
     isPersonaLocal,
+    hasLocalAny,
     shouldUseRemoteTts,
     shouldForwardDropToHub,
     requestPortalJump,
@@ -2257,6 +2366,8 @@ function computePeerStatusSig(ps) {
     ps.bindError || '',
     lp.fairy ? 1 : 0,
     lp.youkai ? 1 : 0,
+    ps.satelliteHandshaked !== false ? 1 : 0,
+    ps.standbyPortalOnly ? 1 : 0,
     ps.discoveredPeers?.length || 0,
     hs,
     vaultSig,

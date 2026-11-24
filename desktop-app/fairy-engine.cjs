@@ -2336,6 +2336,9 @@ async function enqueueFairySpeech(text, opts = {}) {
     return { ok: true, mocked: true, entry };
   }
   if (!cleaned || !ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return { ok: false, skipped: true };
+  if (peerSync.getStatusSnapshot().role === 'satellite' && !peerSync.hasLocalAny()) {
+    return { ok: false, skipped: true, standbyPortalOnly: true };
+  }
   const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
   const reqPersona = (cfg.persona === 'youkai' || cfg.persona === 'fairy') ? cfg.persona : defaultPersona;
   const entry = {
@@ -2922,6 +2925,7 @@ function readMacForegroundApp() {
 
 async function pollActiveApp() {
   if (IS_SMOKE_TEST || IS_SELF_TEST || (!IS_WIN && !IS_MAC)) return;
+  if (!peerSync.hasLocalAny()) return;
   try {
     let raw = null;
     if (IS_WIN) {
@@ -2953,7 +2957,7 @@ async function pollActiveApp() {
 }
 
 function pollProactiveAlerts() {
-  if (IS_SMOKE_TEST || IS_SELF_TEST || overlayPhase !== 'dock') return;
+  if (IS_SMOKE_TEST || IS_SELF_TEST || overlayPhase !== 'dock' || !peerSync.hasLocalAny()) return;
   const snap = readSnapshot();
   if (snap.voiceActive) return;
   const tokenUsage = snap.butler?.tokenUsage || getCachedTokenUsage(snap.conversationId, false);
@@ -2975,6 +2979,7 @@ function isReadableClipboardCandidate(raw, cleaned) {
 }
 
 function handleClipboardTextChange(txt) {
+  if (!peerSync.hasLocalAny()) return;
   const prefs = butler.loadMemory().preferences;
   if (!prefs.clipboardWatch) return;
   if (!txt || txt === lastSeenClipboardText) return;
@@ -3016,7 +3021,14 @@ function startButlerMonitors() {
 }
 
 function scheduleLazyTtsWarmup(delayMs = 1500) {
-  if (IS_SMOKE_TEST || IS_SELF_TEST || ttsWorker || !ttsEnabled) return;
+  if (
+    IS_SMOKE_TEST ||
+    IS_SELF_TEST ||
+    ttsWorker ||
+    !ttsEnabled ||
+    !peerSync.hasLocalAny() ||
+    peerSync.shouldUseRemoteTts()
+  ) return;
   if (delayMs <= 0) {
     if (lazyTtsTimer) {
       clearTimeout(lazyTtsTimer);
@@ -3131,6 +3143,9 @@ async function executeButlerAction(req = {}) {
   if (companionRes) return companionRes;
 
   if (action === 'briefing-now') {
+    if (req?.auto && !peerSync.hasLocalAny()) {
+      return { ok: true, kind: 'briefing', skippedStandby: true, quip: '', speechText: '' };
+    }
     const usage = getCachedTokenUsage(snap.conversationId, true);
     const hw = companion.getHardwareVitals() || (await companion.sampleHardware());
     const briefing = butler.generateSessionBriefing({
@@ -3514,8 +3529,12 @@ if (IS_SELF_TEST) {
   };
 } else {
   if (!IS_SMOKE_TEST) {
+    // Khởi động peerSync ngay lập tức để Satellite xác định standby trước khi UI Boot Intro chạy.
+    peerSync.start();
     // Pre-warm ngầm VieNeu-TTS + Seed-VC 44.1kHz ngay từ lúc Boot/Greet để câu thoại đầu tiên luôn dùng giọng mới.
-    scheduleLazyTtsWarmup(1500);
+    if (peerSync.hasLocalAny() && !peerSync.shouldUseRemoteTts()) {
+      scheduleLazyTtsWarmup(1500);
+    }
     // Fallback kích hoạt nền sau 2s phòng trường hợp UI bỏ qua giai đoạn boot hoặc cần đọc telemetry sớm.
     backgroundFallbackTimer = setTimeout(() => {
       activateBackgroundWorkers();
