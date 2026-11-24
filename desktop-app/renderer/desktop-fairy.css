@@ -1869,6 +1869,152 @@ html, body {
 .fz3-peer-pill:hover { background: rgba(87, 232, 255, 0.24); }
 .fz3-peer-btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
 
+.fz3-vault-btn {
+  position: relative;
+  border: 1px solid rgba(87, 232, 255, 0.35);
+  background: rgba(14, 30, 56, 0.78);
+  color: #dff8ff;
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 7px;
+  padding: 3px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.fz3-vault-btn:hover,
+.fz3-vault-btn[data-on="1"] {
+  border-color: #57e8ff;
+  background: rgba(87, 232, 255, 0.22);
+}
+.fz3-vault-badge {
+  font-size: 9px;
+  font-weight: 700;
+  color: #041322;
+  background: #57e8ff;
+  border-radius: 999px;
+  padding: 1px 4px;
+  line-height: 1.1;
+}
+.fz3-vault-box {
+  margin-top: 7px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(87, 232, 255, 0.32);
+  background: rgba(8, 17, 34, 0.9);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.fz3-vault-box[data-drop-hover="1"] {
+  border-color: #5ef2b6;
+  box-shadow: 0 0 0 2px rgba(94, 242, 182, 0.28);
+}
+.fz3-vault-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.fz3-vault-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9ae8ff;
+}
+.fz3-vault-head-acts {
+  display: flex;
+  gap: 4px;
+}
+.fz3-vault-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fz3-vault-prog-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  color: #bfefff;
+}
+.fz3-vault-prog-meta span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fz3-vault-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+.fz3-vault-list-set {
+  margin-top: 6px;
+  max-height: 170px;
+}
+.fz3-vault-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(110, 175, 255, 0.22);
+  background: rgba(18, 32, 58, 0.72);
+}
+.fz3-vault-meta {
+  min-width: 0;
+  flex: 1;
+}
+.fz3-vault-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: #eef8ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fz3-vault-sub {
+  font-size: 9.5px;
+  color: #93b7db;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fz3-vault-acts {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.fz3-vault-act {
+  border: 1px solid rgba(110, 200, 255, 0.35);
+  background: rgba(87, 232, 255, 0.14);
+  color: #dff8ff;
+  border-radius: 6px;
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.fz3-vault-act:hover {
+  background: rgba(87, 232, 255, 0.3);
+}
+.fz3-vault-act.is-del:hover {
+  border-color: rgba(255, 110, 140, 0.65);
+  background: rgba(255, 76, 130, 0.24);
+}
+.fz3-vault-empty {
+  font-size: 10.5px;
+  color: #88a9cc;
+  text-align: center;
+  padding: 8px 4px;
+  border: 1px dashed rgba(110, 175, 255, 0.22);
+  border-radius: 8px;
+}
+
 @keyframes fz3-portal-pulse {
   from { transform: scaleY(0.92); opacity: 0.8; }
   to { transform: scaleY(1.06); opacity: 1; }

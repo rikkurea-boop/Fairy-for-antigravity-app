@@ -183,9 +183,17 @@
   const portalFillEl = $('peer-portal-fill');
   const portalDockEl = $('peer-portal-dock');
   const btnPeerJumpEl = $('btn-peer-jump');
+  const btnPeerVaultEl = $('btn-peer-vault');
+  const bVaultCountEl = $('b-vault-count');
+  const bVaultBoxEl = $('b-vault-box');
+  const bVaultListEl = $('b-vault-list');
+  const setVaultListEl = $('set-vault-list');
 
   let peerState = null;
   let draftPeerCfg = null;
+  let vaultDrawerOpen = false;
+  let localXhrTransfer = null;
+  let lastVaultRenderSig = '';
   const portalDragState = {
     active: false,
     edge: 'left',
@@ -4930,12 +4938,20 @@
       const dt = e.dataTransfer;
       if (!dt) return;
       const targetPersona = typeof getPersonaFn === 'function' ? getPersonaFn() : activePersona;
-      const droppedFiles = Array.from(dt.files || []).slice(0, 4);
+      const droppedFiles = Array.from(dt.files || []).slice(0, 6);
       const resolvedPaths = [];
+      const heavyLocalPaths = [];
+      const heavyWebFiles = [];
 
       for (const f of droppedFiles) {
-        if (f && typeof f.path === 'string' && f.path.trim()) {
-          resolvedPaths.push(f.path.trim());
+        const localPath = resolveLocalDropPath(f);
+        if (f && f.size > VAULT_HEAVY_BYTES) {
+          if (localPath) heavyLocalPaths.push(localPath);
+          else heavyWebFiles.push(f);
+          continue;
+        }
+        if (localPath) {
+          resolvedPaths.push(localPath);
           continue;
         }
         if (f && f.size > 0) {
@@ -4952,6 +4968,17 @@
             }
           } catch {}
         }
+      }
+
+      if (heavyLocalPaths.length > 0) {
+        const vaultRes = await runButlerUiAction({
+          action: 'peer-vault-share',
+          paths: heavyLocalPaths,
+        }, { openToastIfClosed: true, durationMs: 8500 });
+        if (vaultRes?.chip && chipFn) chipFn(vaultRes.chip, 2400);
+      }
+      for (const wf of heavyWebFiles) {
+        await uploadWebFileToVaultXhr(wf, chipFn);
       }
 
       const htmlAssets = extractDroppedHtmlAssets(dt.getData('text/html') || '');
@@ -5310,11 +5337,227 @@
       .catch(() => {});
   }
 
+  const VAULT_HEAVY_BYTES = 10 * 1024 * 1024;
+
+  function resolveLocalDropPath(file) {
+    if (!file) return '';
+    try {
+      const p = window.fairyDesktop?.getPathForFile?.(file);
+      if (typeof p === 'string' && p.trim()) return p.trim();
+    } catch {}
+    return (typeof file.path === 'string' && file.path.trim()) ? file.path.trim() : '';
+  }
+
+  function formatVaultBytesUi(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function resolveVaultHttpEndpoint() {
+    const ps = peerState || butlerPrefs.peerSync || {};
+    const host = ps.role === 'hub'
+      ? String(ps.tailscaleIp || ps.bindHost || '').trim()
+      : String(ps.hubHost || '').trim();
+    const port = Number(ps.port) || 17432;
+    const token = String(ps.pairToken || '').trim();
+    return { ps, host, port, token };
+  }
+
+  function applyVaultProgressToBox(boxEl, nameEl, pctEl, barEl, xfer) {
+    if (!boxEl) return;
+    if (!xfer) {
+      boxEl.classList.add('hidden');
+      return;
+    }
+    boxEl.classList.remove('hidden');
+    const dirLabel = xfer.direction === 'download' ? '↓ Đang tải' : '↑ Đang gửi';
+    const pct = Math.min(100, Math.max(0, Number(xfer.percent) || 0));
+    if (nameEl) nameEl.textContent = `${dirLabel}: ${xfer.name || 'tệp'}`;
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (barEl) barEl.style.width = `${pct}%`;
+  }
+
+  function renderVaultProgress() {
+    const xfer = localXhrTransfer || peerState?.activeTransfer || null;
+    applyVaultProgressToBox($('b-vault-progress'), $('b-vault-prog-name'), $('b-vault-prog-pct'), $('b-vault-prog-bar'), xfer);
+    applyVaultProgressToBox($('set-vault-progress'), $('set-vault-prog-name'), $('set-vault-prog-pct'), $('set-vault-prog-bar'), xfer);
+  }
+
+  function renderVaultListContainer(containerEl, items, role) {
+    if (!containerEl) return;
+    containerEl.innerHTML = '';
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.className = 'fz3-vault-empty';
+      empty.textContent = 'Kho trống · Kéo tệp nặng vào mắt Fairy hoặc bấm + Chọn tệp';
+      containerEl.appendChild(empty);
+      return;
+    }
+    for (const it of items.slice(0, 24)) {
+      const row = document.createElement('div');
+      row.className = 'fz3-vault-item';
+
+      const meta = document.createElement('div');
+      meta.className = 'fz3-vault-meta';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'fz3-vault-name';
+      nameEl.textContent = it.name || 'file.bin';
+      nameEl.title = it.name || '';
+      const subEl = document.createElement('div');
+      subEl.className = 'fz3-vault-sub';
+      subEl.textContent = `${formatVaultBytesUi(it.size)} · từ ${it.fromDeviceName || 'Peer'}`;
+      meta.appendChild(nameEl);
+      meta.appendChild(subEl);
+
+      const acts = document.createElement('div');
+      acts.className = 'fz3-vault-acts';
+      const isDirectLocalHub = role === 'hub' && !it.isManagedCopy;
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'fz3-vault-act';
+      dlBtn.dataset.vaultDl = it.id;
+      dlBtn.dataset.openAfter = isDirectLocalHub ? '1' : '0';
+      dlBtn.textContent = isDirectLocalHub ? '📂 Mở' : '📥 Tải';
+      dlBtn.title = isDirectLocalHub ? 'Mở tệp gốc trên máy này' : 'Tải về thư mục Downloads';
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'fz3-vault-act is-del';
+      delBtn.dataset.vaultDel = it.id;
+      delBtn.textContent = '✕';
+      delBtn.title = 'Gỡ khỏi Kho Tệp (giữ nguyên tệp gốc nếu chưa sao chép)';
+
+      acts.appendChild(dlBtn);
+      acts.appendChild(delBtn);
+      row.appendChild(meta);
+      row.appendChild(acts);
+      containerEl.appendChild(row);
+    }
+  }
+
+  function renderVaultUI() {
+    const ps = peerState || butlerPrefs.peerSync || {};
+    const items = Array.isArray(ps.vaultItems) ? ps.vaultItems : [];
+    const role = ps.role === 'satellite' ? 'satellite' : 'hub';
+    const hasFeature = Boolean(peerState && (ps.enabled !== false || ps.connected || items.length > 0));
+
+    if (btnPeerVaultEl) {
+      btnPeerVaultEl.classList.toggle('hidden', !hasFeature);
+      btnPeerVaultEl.dataset.on = vaultDrawerOpen ? '1' : '0';
+    }
+    if (bVaultCountEl) {
+      bVaultCountEl.classList.toggle('hidden', items.length === 0);
+      bVaultCountEl.textContent = String(items.length);
+    }
+    if (bVaultBoxEl) {
+      bVaultBoxEl.classList.toggle('hidden', !(hasFeature && vaultDrawerOpen));
+    }
+
+    renderVaultProgress();
+
+    const sig = `${role}:${items.map((it) => `${it.id}:${it.size}:${it.isManagedCopy ? 1 : 0}`).join('|')}`;
+    if (sig !== lastVaultRenderSig) {
+      lastVaultRenderSig = sig;
+      renderVaultListContainer(bVaultListEl, items, role);
+      renderVaultListContainer(setVaultListEl, items, role);
+      if (!bubbleEl.classList.contains('hidden')) syncWindowLayout();
+    }
+  }
+
+  function uploadWebFileToVaultXhr(file, chipFn) {
+    return new Promise((resolve) => {
+      const { ps, host, port, token } = resolveVaultHttpEndpoint();
+      if (!host || !token) {
+        presentButlerResult({
+          mood: 'alert',
+          quip: 'Chưa có địa chỉ Tailscale Hub hoặc Token để gửi tệp. Hãy kiểm tra tab Đa thiết bị hoặc bấm + Chọn tệp.',
+        }, { openToastIfClosed: true, durationMs: 6500 });
+        resolve({ ok: false, error: 'missing_endpoint' });
+        return;
+      }
+      const q = new URLSearchParams({
+        name: file.name || 'dropped.bin',
+        fromId: ps.deviceId || 'local',
+        from: ps.deviceName || 'WebView',
+        size: String(file.size || 0),
+      });
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `http://${host}:${port}/api/peer/vault/upload?${q.toString()}`, true);
+      xhr.setRequestHeader('X-HDD-Token', token);
+      xhr.setRequestHeader('X-HDD-Size', String(file.size || 0));
+
+      localXhrTransfer = {
+        id: 'xhr-up',
+        name: file.name || 'dropped.bin',
+        direction: 'upload',
+        bytesDone: 0,
+        bytesTotal: Number(file.size) || 0,
+        percent: 0,
+      };
+      renderVaultProgress();
+
+      xhr.upload.onprogress = (ev) => {
+        const total = ev.lengthComputable ? ev.total : (Number(file.size) || ev.loaded || 0);
+        const pct = total > 0 ? Math.min(100, Math.round((ev.loaded / total) * 100)) : 0;
+        localXhrTransfer = {
+          id: 'xhr-up',
+          name: file.name || 'dropped.bin',
+          direction: 'upload',
+          bytesDone: ev.loaded,
+          bytesTotal: total,
+          percent: pct,
+        };
+        renderVaultProgress();
+      };
+
+      const finish = (resObj) => {
+        localXhrTransfer = null;
+        renderVaultProgress();
+        resolve(resObj);
+      };
+
+      xhr.onload = async () => {
+        let parsed = null;
+        try { parsed = JSON.parse(xhr.responseText || '{}'); } catch {}
+        if (xhr.status >= 200 && xhr.status < 300 && parsed?.ok) {
+          await runButlerUiAction({ action: 'peer-vault-refresh' });
+          presentButlerResult({
+            mood: 'smug',
+            quip: `— Ting~ Đã đẩy ${file.name || 'tệp'} (${formatVaultBytesUi(file.size)}) vào Kho Tệp H.D.D.`,
+            chip: '📦 +KHO TỆP',
+          }, { openToastIfClosed: true, durationMs: 7000 });
+          if (chipFn) chipFn('📦 +KHO TỆP', 2400);
+          finish({ ok: true, item: parsed.item });
+        } else {
+          presentButlerResult({
+            mood: 'alert',
+            quip: `Gửi tệp vào Kho Tệp thất bại (HTTP ${xhr.status}).`,
+          }, { openToastIfClosed: true, durationMs: 6500 });
+          finish({ ok: false, error: `http_${xhr.status}` });
+        }
+      };
+
+      xhr.onerror = () => {
+        presentButlerResult({
+          mood: 'alert',
+          quip: 'Không kết nối được tới Tailscale File Vault. Hãy kiểm tra Tailscale hoặc tường lửa.',
+        }, { openToastIfClosed: true, durationMs: 6500 });
+        finish({ ok: false, error: 'xhr_error' });
+      };
+
+      xhr.send(file);
+    });
+  }
+
   function syncPeerUI(forceInputs = false) {
     const ps = peerState || butlerPrefs.peerSync || {};
     if (btnPeerJumpEl) {
       btnPeerJumpEl.classList.toggle('hidden', !peerState?.connected);
     }
+    renderVaultUI();
     if (!draftPeerCfg || forceInputs) {
       draftPeerCfg = {
         enabled: ps.enabled !== false,
@@ -5969,6 +6212,92 @@
       runButlerUiAction({ action: 'peer-recall', persona: 'both' }, { openToastIfClosed: true, durationMs: 4200 });
     });
   }
+  if (btnPeerVaultEl) {
+    btnPeerVaultEl.addEventListener('click', () => {
+      vaultDrawerOpen = !vaultDrawerOpen;
+      renderVaultUI();
+      if (!bubbleEl.classList.contains('hidden')) syncWindowLayout();
+      if (vaultDrawerOpen) runButlerUiAction({ action: 'peer-vault-refresh' });
+    });
+  }
+  const triggerVaultPick = async () => {
+    const res = await runButlerUiAction({ action: 'peer-vault-pick' }, { openToastIfClosed: true, durationMs: 7500 });
+    if (res?.chip) showCoreChip(res.chip, 2400);
+  };
+  if ($('btn-vault-pick')) $('btn-vault-pick').addEventListener('click', triggerVaultPick);
+  if ($('btn-peer-vault-pick')) $('btn-peer-vault-pick').addEventListener('click', triggerVaultPick);
+  if ($('btn-vault-open-dl')) {
+    $('btn-vault-open-dl').addEventListener('click', () => {
+      runButlerUiAction({ action: 'peer-vault-open-downloads' }, { openToastIfClosed: true, durationMs: 4500 });
+    });
+  }
+  if ($('btn-peer-vault-dl-dir')) {
+    $('btn-peer-vault-dl-dir').addEventListener('click', () => {
+      runButlerUiAction({ action: 'peer-vault-open-downloads' }, { openToastIfClosed: true, durationMs: 4500 });
+    });
+  }
+  if ($('btn-peer-vault-refresh')) {
+    $('btn-peer-vault-refresh').addEventListener('click', () => {
+      runButlerUiAction({ action: 'peer-vault-refresh' });
+    });
+  }
+
+  function bindVaultListClicks(el) {
+    if (!el) return;
+    el.addEventListener('click', async (e) => {
+      const dlBtn = e.target.closest('[data-vault-dl]');
+      if (dlBtn) {
+        const res = await runButlerUiAction({
+          action: 'peer-vault-download',
+          id: dlBtn.dataset.vaultDl,
+          openAfter: dlBtn.dataset.openAfter === '1',
+        }, { openToastIfClosed: true, durationMs: 7500 });
+        if (res?.chip) showCoreChip(res.chip, 2400);
+        return;
+      }
+      const delBtn = e.target.closest('[data-vault-del]');
+      if (delBtn) {
+        await runButlerUiAction({ action: 'peer-vault-remove', id: delBtn.dataset.vaultDel }, { openToastIfClosed: true, durationMs: 4500 });
+      }
+    });
+  }
+  bindVaultListClicks(bVaultListEl);
+  bindVaultListClicks(setVaultListEl);
+
+  if (bVaultBoxEl) {
+    ['dragenter', 'dragover'].forEach((evName) => {
+      bVaultBoxEl.addEventListener(evName, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        bVaultBoxEl.dataset.dropHover = '1';
+      });
+    });
+    bVaultBoxEl.addEventListener('dragleave', () => {
+      delete bVaultBoxEl.dataset.dropHover;
+    });
+    bVaultBoxEl.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      delete bVaultBoxEl.dataset.dropHover;
+      const files = Array.from(e.dataTransfer?.files || []).slice(0, 8);
+      if (!files.length) return;
+      const localPaths = [];
+      const webFiles = [];
+      for (const f of files) {
+        const p = resolveLocalDropPath(f);
+        if (p) localPaths.push(p);
+        else if (f.size >= 0) webFiles.push(f);
+      }
+      if (localPaths.length) {
+        const res = await runButlerUiAction({ action: 'peer-vault-share', paths: localPaths }, { openToastIfClosed: true, durationMs: 7500 });
+        if (res?.chip) showCoreChip(res.chip, 2400);
+      }
+      for (const wf of webFiles) {
+        await uploadWebFileToVaultXhr(wf, showCoreChip);
+      }
+    });
+  }
 
   function refreshDisplayBounds() {
     if (!window.fairyDesktop || !window.fairyDesktop.getDisplayBounds) return;
@@ -6001,6 +6330,9 @@
     if (window.fairyDesktop.onButlerEvent) {
       window.fairyDesktop.onButlerEvent((evt) => {
         if (!evt) return;
+        if (evt.kind === 'peer-vault-new' || evt.kind === 'peer-vault-downloaded') {
+          renderVaultUI();
+        }
         if (evt.kind === 'peer-portal-arrive') {
           if (phase !== 'dock') setPhase('dock');
           const edge = evt.entryEdge === 'right' ? 'right' : 'left';

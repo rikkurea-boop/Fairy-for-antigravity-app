@@ -9,6 +9,7 @@ const {
   Menu,
   Tray,
   clipboard,
+  dialog,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -163,6 +164,28 @@ const companion = createCompanionOrchestrator({
   executeHybridAction: (req) => executeHybridAction(req),
 });
 
+async function openPathNativeElectron(targetPath) {
+  if (!targetPath || !existsSync(targetPath)) return 'Đường dẫn không tồn tại';
+  try {
+    return await shell.openPath(targetPath);
+  } catch (err) {
+    return err?.message || 'open_failed';
+  }
+}
+
+async function pickLocalFilesElectron() {
+  try {
+    const res = await dialog.showOpenDialog(mainWin && !mainWin.isDestroyed() ? mainWin : undefined, {
+      title: 'Chọn tệp đưa vào Kho Tệp H.D.D',
+      properties: ['openFile', 'multiSelections'],
+    });
+    if (res.canceled || !Array.isArray(res.filePaths)) return [];
+    return res.filePaths.filter((p) => p && existsSync(p));
+  } catch {
+    return [];
+  }
+}
+
 const peerSync = createPeerSyncManager({
   getConfig: () => butler.loadMemory().preferences?.peerSync || {},
   onUpdateConfig: (patch) => butler.updatePrefs({ peerSync: patch }),
@@ -178,6 +201,10 @@ const peerSync = createPeerSyncManager({
   },
   pushState: () => pushStateToRenderer(),
   voiceDir: join(PLUGIN_ROOT, 'assets', 'voice'),
+  vaultDir: join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'vault'),
+  downloadsDir: (() => {
+    try { return app.getPath('downloads'); } catch { return join(homedir(), 'Downloads'); }
+  })(),
 });
 
 const handlePeerAction = createPeerActionHandler({
@@ -185,6 +212,8 @@ const handlePeerAction = createPeerActionHandler({
   butler,
   pushState: () => pushStateToRenderer(),
   createPeerPairToken,
+  pickLocalFiles: pickLocalFilesElectron,
+  openPathNative: openPathNativeElectron,
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;

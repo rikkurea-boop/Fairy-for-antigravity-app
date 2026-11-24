@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('fairyDesktop', {
   setIgnoreMouse: (ignore) => ipcRenderer.send('fairy:set-ignore-mouse', Boolean(ignore)),
@@ -53,6 +53,14 @@ contextBridge.exposeInMainWorld('fairyDesktop', {
     const handler = (_event, payload) => cb(payload);
     ipcRenderer.on('fairy:butler-event', handler);
     return () => ipcRenderer.removeListener('fairy:butler-event', handler);
+  },
+  getPathForFile: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function') {
+        return webUtils.getPathForFile(file) || '';
+      }
+    } catch (_) {}
+    return (file && typeof file.path === 'string') ? file.path : '';
   },
   quit: () => ipcRenderer.send('fairy:quit'),
 });

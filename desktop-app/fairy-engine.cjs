@@ -134,6 +134,60 @@ function openPathNative(targetPath) {
   });
 }
 
+function pickLocalFilesNative() {
+  return new Promise((resolve) => {
+    if (IS_WIN) {
+      const psScript = [
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$dlg = New-Object System.Windows.Forms.OpenFileDialog',
+        '$dlg.Title = "Chon tep dua vao Kho Tep H.D.D"',
+        '$dlg.Multiselect = $true',
+        '$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }',
+        'if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {',
+        '  $dlg.FileNames | ForEach-Object { [Console]::Out.WriteLine($_) }',
+        '}',
+        '$owner.Dispose()',
+      ].join('; ');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', psScript],
+        { encoding: 'utf8', timeout: 180_000, windowsHide: true },
+        (err, stdout) => {
+          if (err) {
+            resolve([]);
+            return;
+          }
+          resolve(
+            String(stdout || '')
+              .split(/\r?\n/)
+              .map((s) => s.trim())
+              .filter((p) => p && existsSync(p))
+          );
+        }
+      );
+      return;
+    }
+    if (IS_MAC) {
+      const osa = 'set xs to choose file with prompt "Chon tep dua vao Kho Tep H.D.D" with multiple selections allowed\nset out to ""\nrepeat with x in xs\nset out to out & (POSIX path of x) & linefeed\nend repeat\nreturn out';
+      execFile('osascript', ['-e', osa], { encoding: 'utf8', timeout: 180_000 }, (err, stdout) => {
+        if (err) {
+          resolve([]);
+          return;
+        }
+        resolve(
+          String(stdout || '')
+            .split(/\r?\n/)
+            .map((s) => s.trim())
+            .filter((p) => p && existsSync(p))
+        );
+      });
+      return;
+    }
+    resolve([]);
+  });
+}
+
 function openExternalNative(urlStr) {
   return new Promise((resolve, reject) => {
     try {
@@ -250,6 +304,8 @@ const peerSync = createPeerSyncManager({
   emitButlerEvent: (evt) => emitEvent('fairy:butler-event', evt),
   pushState: () => pushStateToRenderer(),
   voiceDir: join(PLUGIN_ROOT, 'assets', 'voice'),
+  vaultDir: join(APP_DATA_DIR, 'plugin_data', 'fairy-zzz', 'vault'),
+  downloadsDir: join(homedir(), 'Downloads'),
   synthesizeWavForPeer: synthesizeWavBufferForPeer,
   handleRemoteDrop: handleRemoteDropFromPeer,
 });
@@ -259,6 +315,8 @@ const handlePeerAction = createPeerActionHandler({
   butler,
   pushState: () => pushStateToRenderer(),
   createPeerPairToken,
+  pickLocalFiles: pickLocalFilesNative,
+  openPathNative,
 });
 let cachedTokenUsage = null;
 let lastTokenScanAt = 0;

@@ -139,6 +139,7 @@
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
         <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
         <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
+        <button id="btn-peer-vault" type="button" class="fz3-vault-btn hidden" title="Kho Tệp H.D.D (Tailscale)">📦<span id="b-vault-count" class="fz3-vault-badge hidden">0</span></button>
         <button id="btn-peer-jump" type="button" class="fz3-bubble-x hidden" title="Dịch chuyển qua Cổng Hollow sang máy kia">⇄</button>
         <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
         <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
@@ -162,6 +163,25 @@
       </div>
       <div id="b-quip" class="fz3-bubble-sub"></div>
       <div id="b-notes-box" class="fz3-notes-box fz3-bubble-detail hidden"></div>
+      <div id="b-vault-box" class="fz3-vault-box hidden">
+        <div class="fz3-vault-head">
+          <span class="fz3-vault-title">📦 Kho Tệp H.D.D (Tailscale)</span>
+          <div class="fz3-vault-head-acts">
+            <button id="btn-vault-pick" type="button" class="fz3-mini-act" title="Chọn tệp đưa vào kho">+ Chọn tệp</button>
+            <button id="btn-vault-open-dl" type="button" class="fz3-mini-act" title="Mở thư mục Downloads">📂</button>
+          </div>
+        </div>
+        <div id="b-vault-progress" class="fz3-vault-progress hidden">
+          <div class="fz3-vault-prog-meta">
+            <span id="b-vault-prog-name">Đang truyền...</span>
+            <span id="b-vault-prog-pct">0%</span>
+          </div>
+          <div class="fz3-power-track" aria-hidden="true">
+            <span id="b-vault-prog-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
+          </div>
+        </div>
+        <div id="b-vault-list" class="fz3-vault-list"></div>
+      </div>
       <form id="b-chat-form" class="fz3-b-chat">
         <input id="b-chat-input" type="text" class="fz3-b-input" placeholder="Nhắn hoặc gửi lệnh..." autocomplete="off">
         <button id="b-chat-send" type="submit" class="fz3-b-send">Gửi</button>
@@ -458,6 +478,23 @@
             <button id="btn-peer-split-duo" type="button" class="fz3-set-btn">⚔ Tách đôi AI</button>
             <button id="btn-peer-recall-now" type="button" class="fz3-set-btn">🧲 Triệu hồi về</button>
           </div>
+
+          <div class="fz3-set-section-title">Kho Tệp H.D.D (Truyền trực tiếp qua Tailscale)</div>
+          <div class="fz3-peer-btn-row">
+            <button id="btn-peer-vault-pick" type="button" class="fz3-set-btn is-primary">📦 Gửi tệp vào Kho</button>
+            <button id="btn-peer-vault-dl-dir" type="button" class="fz3-set-btn">📂 Downloads</button>
+            <button id="btn-peer-vault-refresh" type="button" class="fz3-set-btn">↻ Làm mới</button>
+          </div>
+          <div id="set-vault-progress" class="fz3-vault-progress hidden">
+            <div class="fz3-vault-prog-meta">
+              <span id="set-vault-prog-name">Đang truyền...</span>
+              <span id="set-vault-prog-pct">0%</span>
+            </div>
+            <div class="fz3-power-track" aria-hidden="true">
+              <span id="set-vault-prog-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
+            </div>
+          </div>
+          <div id="set-vault-list" class="fz3-vault-list fz3-vault-list-set"></div>
         </div>
 
         <div class="fz3-set-actions">
