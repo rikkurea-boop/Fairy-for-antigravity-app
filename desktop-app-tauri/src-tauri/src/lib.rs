@@ -603,84 +603,92 @@ fn setup_shortcuts(app: &AppHandle) {
     }
 }
 
-fn start_hover_recovery_loop(app: AppHandle) {
+fn get_cursor_physical(win: &WebviewWindow) -> Option<(f64, f64)> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::POINT;
         use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
-        tauri::async_runtime::spawn(async move {
-            let mut tick: u32 = 0;
-            let mut last_gx: f64 = -99999.0;
-            let mut last_gy: f64 = -99999.0;
-            loop {
-                tokio::time::sleep(std::time::Duration::from_millis(33)).await;
-                tick = tick.wrapping_add(1);
-                let state = app.state::<AppState>();
-                let in_dock = state
-                    .overlay_phase
-                    .lock()
-                    .map(|p| *p == "dock")
-                    .unwrap_or(false);
-                if !in_dock {
-                    continue;
-                }
-                let Some(win) = app.get_webview_window("main") else {
-                    continue;
-                };
-                let Ok(win_pos) = win.outer_position() else {
-                    continue;
-                };
-                let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
-                let mut pt = POINT { x: 0, y: 0 };
-                let got_pos = unsafe { GetCursorPos(&mut pt) != 0 };
-                if !got_pos {
-                    continue;
-                }
-                let sx = pt.x as f64 / scale;
-                let sy = pt.y as f64 / scale;
-                let lx = (pt.x as f64 - win_pos.x as f64) / scale;
-                let ly = (pt.y as f64 - win_pos.y as f64) / scale;
-
-                if tick % 2 == 0 && ((sx - last_gx).abs() >= 4.0 || (sy - last_gy).abs() >= 4.0) {
-                    last_gx = sx;
-                    last_gy = sy;
-                    let _ = win.emit(
-                        "fairy:cursor",
-                        json!({
-                            "screenX": sx.round(),
-                            "screenY": sy.round(),
-                            "localX": lx.round(),
-                            "localY": ly.round(),
-                        }),
-                    );
-                }
-
-                if state.ignore_mouse.load(Ordering::Relaxed) {
-                    let hit = state
-                        .interactive_rects
-                        .lock()
-                        .map(|rects| {
-                            rects.iter().any(|r| {
-                                lx >= r.x - 10.0
-                                    && lx <= r.x + r.width + 10.0
-                                    && ly >= r.y - 10.0
-                                    && ly <= r.y + r.height + 10.0
-                            })
-                        })
-                        .unwrap_or(false);
-                    if hit {
-                        state.ignore_mouse.store(false, Ordering::Relaxed);
-                        let _ = win.set_ignore_cursor_events(false);
-                    }
-                }
-            }
-        });
+        let _ = win;
+        let mut pt = POINT { x: 0, y: 0 };
+        let ok = unsafe { GetCursorPos(&mut pt) != 0 };
+        if ok {
+            Some((pt.x as f64, pt.y as f64))
+        } else {
+            None
+        }
     }
     #[cfg(not(windows))]
     {
-        let _ = app;
+        win.cursor_position().ok().map(|p| (p.x, p.y))
     }
+}
+
+fn start_hover_recovery_loop(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut tick: u32 = 0;
+        let mut last_gx: f64 = -99999.0;
+        let mut last_gy: f64 = -99999.0;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(33)).await;
+            tick = tick.wrapping_add(1);
+            let state = app.state::<AppState>();
+            let in_dock = state
+                .overlay_phase
+                .lock()
+                .map(|p| *p == "dock")
+                .unwrap_or(false);
+            if !in_dock {
+                continue;
+            }
+            let Some(win) = app.get_webview_window("main") else {
+                continue;
+            };
+            let Ok(win_pos) = win.outer_position() else {
+                continue;
+            };
+            let scale = win.scale_factor().unwrap_or(1.0).max(0.5);
+            let Some((px, py)) = get_cursor_physical(&win) else {
+                continue;
+            };
+            let sx = px / scale;
+            let sy = py / scale;
+            let lx = (px - win_pos.x as f64) / scale;
+            let ly = (py - win_pos.y as f64) / scale;
+
+            if tick % 2 == 0 && ((sx - last_gx).abs() >= 4.0 || (sy - last_gy).abs() >= 4.0) {
+                last_gx = sx;
+                last_gy = sy;
+                let _ = win.emit(
+                    "fairy:cursor",
+                    json!({
+                        "screenX": sx.round(),
+                        "screenY": sy.round(),
+                        "localX": lx.round(),
+                        "localY": ly.round(),
+                    }),
+                );
+            }
+
+            if state.ignore_mouse.load(Ordering::Relaxed) {
+                let hit = state
+                    .interactive_rects
+                    .lock()
+                    .map(|rects| {
+                        rects.iter().any(|r| {
+                            lx >= r.x - 10.0
+                                && lx <= r.x + r.width + 10.0
+                                && ly >= r.y - 10.0
+                                && ly <= r.y + r.height + 10.0
+                        })
+                    })
+                    .unwrap_or(false);
+                if hit {
+                    state.ignore_mouse.store(false, Ordering::Relaxed);
+                    let _ = win.set_ignore_cursor_events(false);
+                }
+            }
+        }
+    });
 }
 
 fn start_clipboard_watcher(app: AppHandle) {
@@ -733,6 +741,12 @@ pub fn run() {
 
     builder
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = app
+                    .handle()
+                    .set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             let repo_root = find_repo_root();
             if !smoke_test {
                 if let Ok(exe) = std::env::current_exe() {

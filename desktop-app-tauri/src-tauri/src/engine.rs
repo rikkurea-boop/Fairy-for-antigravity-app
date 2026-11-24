@@ -32,6 +32,21 @@ fn resolve_node_exe() -> PathBuf {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let local_bin = PathBuf::from(home).join(".local").join("bin").join("node");
+            if local_bin.exists() {
+                return local_bin;
+            }
+        }
+        for candidate in ["/opt/homebrew/bin/node", "/usr/local/bin/node"] {
+            let p = PathBuf::from(candidate);
+            if p.exists() {
+                return p;
+            }
+        }
+    }
     PathBuf::from("node")
 }
 
