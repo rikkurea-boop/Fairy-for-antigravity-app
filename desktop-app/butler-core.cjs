@@ -574,6 +574,7 @@ function createEmptyMemory(now = Date.now()) {
       eyeRestReminder: true,
       duoMode: false,
       dropAutoSend: false,
+      speechSummaryOnly: true,
     },
     affinity: {
       xp: 0,
@@ -612,6 +613,7 @@ function normalizeMemoryShape(raw) {
     eyeRestReminder: prefsRaw.eyeRestReminder !== undefined ? Boolean(prefsRaw.eyeRestReminder) : true,
     duoMode: Boolean(prefsRaw.duoMode),
     dropAutoSend: Boolean(prefsRaw.dropAutoSend),
+    speechSummaryOnly: prefsRaw.speechSummaryOnly !== undefined ? Boolean(prefsRaw.speechSummaryOnly) : true,
   };
 
   const affInfo = computeAffinityInfo({ ...base.affinity, ...(raw.affinity || {}) });
@@ -1004,6 +1006,7 @@ function createButlerCore({ appDataDir, brainDir }) {
     if (patch.eyeRestReminder !== undefined) memory.preferences.eyeRestReminder = Boolean(patch.eyeRestReminder);
     if (patch.duoMode !== undefined) memory.preferences.duoMode = Boolean(patch.duoMode);
     if (patch.dropAutoSend !== undefined) memory.preferences.dropAutoSend = Boolean(patch.dropAutoSend);
+    if (patch.speechSummaryOnly !== undefined) memory.preferences.speechSummaryOnly = Boolean(patch.speechSummaryOnly);
     if (patch.assistantMode === 'instant' || patch.assistantMode === 'antigravity') {
       memory.preferences.assistantMode = patch.assistantMode;
     }

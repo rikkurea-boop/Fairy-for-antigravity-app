@@ -656,10 +656,12 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
     if (!lastChat) return null;
 
     let lastVoiceLine = null;
+    let lastUserVoiceTime = 0;
     let ownerChat = lastChat;
     const recentUserTexts = [];
     for (let c = chats.length - 1; c >= 0; c -= 1) {
       const chat = chats[c];
+      const chatStartMs = chat?.startedAt ? Date.parse(chat.startedAt) || 0 : 0;
       const lines = Array.isArray(chat?.lines) ? chat.lines : [];
       for (let i = lines.length - 1; i >= 0; i -= 1) {
         const item = lines[i];
@@ -667,11 +669,16 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
         if (!lastVoiceLine && item.role === 'ROLE_VOICE') {
           lastVoiceLine = item;
           ownerChat = chat;
-        } else if (item.role === 'ROLE_USER' && recentUserTexts.length < 16) {
-          recentUserTexts.push(item.text.trim().slice(0, 340));
+        } else if (item.role === 'ROLE_USER') {
+          if (!lastUserVoiceTime) {
+            lastUserVoiceTime = (item.time ? Date.parse(item.time) : 0) || chatStartMs || st.mtimeMs;
+          }
+          if (recentUserTexts.length < 16) {
+            recentUserTexts.push(item.text.trim().slice(0, 340));
+          }
         }
       }
-      if (lastVoiceLine && recentUserTexts.length >= 16) break;
+      if (lastVoiceLine && lastUserVoiceTime && recentUserTexts.length >= 16) break;
     }
     registerKnownUserSpeech(recentUserTexts);
 
@@ -693,6 +700,7 @@ function parseVoiceChatFile(filePath, now = Date.now(), maxStaleMs = Infinity) {
       voiceSessionEnded,
       lastVoiceText,
       lastVoiceTime,
+      lastUserVoiceTime,
       recentUserTexts,
       summary: String(lastChat.summary || '').trim(),
       mtimeMs: st.mtimeMs,
@@ -706,7 +714,7 @@ function readLatestVoiceChatState(convId, now = Date.now()) {
   const MAX_VOICE_AGE_MS = 10 * 60 * 1000;
   try {
     if (!existsSync(VOICE_CHATS_DIR)) {
-      return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+      return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
     }
     let exact = null;
     if (convId && CONV_ID_RE.test(convId)) {
@@ -725,9 +733,9 @@ function readLatestVoiceChatState(convId, now = Date.now()) {
         bestStamp = stamp;
       }
     }
-    return best || { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+    return best || { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
   } catch {
-    return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0 };
+    return { voiceConvId: '', voiceActive: false, lastVoiceText: '', lastVoiceTime: 0, lastUserVoiceTime: 0 };
   }
 }
 
@@ -1064,6 +1072,7 @@ function readSnapshot() {
       voiceSessionEnded: false,
       lastVoiceText: '',
       lastVoiceTime: 0,
+      lastUserVoiceTime: 0,
       liveTalkerText: uiaFreshText?.text || '',
       liveTalkerTime: uiaFreshText ? `uia:${uiaFreshText.seq}` : '',
       liveTalkerComplete: Boolean(uiaFreshText?.complete),
@@ -1160,6 +1169,7 @@ function readSnapshot() {
     vcFileEnded,
     lastVoiceText: voiceChat.lastVoiceText || '',
     lastVoiceTime: Number(voiceChat.lastVoiceTime) || 0,
+    lastUserVoiceTime: Number(voiceChat.lastUserVoiceTime) || 0,
     liveTalkerText,
     liveTalkerTime,
     liveTalkerComplete,
@@ -1185,9 +1195,40 @@ function readSnapshot() {
   };
 }
 
+const SUMMARY_MAX_CHARS = 240;
+const SUMMARY_MAX_SENTENCES = 2;
+
+function isSpeechSummaryOnly() {
+  return butler.loadMemory().preferences?.speechSummaryOnly !== false;
+}
+
+function trimAtClauseBoundary(str, maxLen) {
+  const s = String(str || '').trim();
+  const limit = Math.max(12, Number(maxLen) || SUMMARY_MAX_CHARS);
+  if (!s || s.length <= limit) return s;
+  const budget = Math.max(10, limit - 1);
+  const head = s.slice(0, budget);
+  const minCut = Math.max(30, Math.round(budget * 0.55));
+  let cut = -1;
+  for (const m of head.matchAll(/[,;—–:]\s+/g)) {
+    if (m.index >= minCut) cut = m.index;
+  }
+  if (cut < minCut) {
+    const lastSpace = head.lastIndexOf(' ');
+    if (lastSpace >= minCut) cut = lastSpace;
+  }
+  const sliced = (cut >= minCut ? head.slice(0, cut) : head).replace(/[,;:\-—–\s]+$/, '').trim();
+  if (!sliced) return s.slice(0, limit).trim();
+  if (/[.!?…]$/.test(sliced)) return sliced.slice(0, limit);
+  return `${sliced.slice(0, budget)}.`;
+}
+
 function buildSpeechSummaryFromModel(raw) {
   const txt = String(raw || '').replace(/```[\s\S]*?```/g, ' ').trim();
   if (!txt) return '';
+  const summaryOnly = isSpeechSummaryOnly();
+  const maxLen = summaryOnly ? SUMMARY_MAX_CHARS : 360;
+  const maxSentences = summaryOnly ? SUMMARY_MAX_SENTENCES : 4;
   const lines = txt.split(/\r?\n/);
   const leadLines = [];
   const headingItems = [];
@@ -1198,7 +1239,7 @@ function buildSpeechSummaryFromModel(raw) {
       if (inLead && leadLines.length > 0) inLead = false;
       continue;
     }
-    const isStruct = /^(?:#{1,6}\s+|\d+[.)]\s+|[-*•>]\s+|\|)/.test(trimmed);
+    const isStruct = /^(?:#{1,6}\s+|\d+[.)]\s+|[-*•>]\s+|\||---+|===+|\*\*[^*]{2,60}:\*\*\s*$)/.test(trimmed);
     if (isStruct) {
       inLead = false;
       const h = trimmed.replace(/^#{1,6}\s*\d*[.)]?\s*/, '').replace(/^\d+[.)]\s*/, '');
@@ -1207,12 +1248,20 @@ function buildSpeechSummaryFromModel(raw) {
     }
     if (inLead) leadLines.push(trimmed);
   }
-  const leadSpeech = leadLines.length ? cleanTextForSpeech(leadLines.join(' ')) : '';
-  if (leadSpeech && leadSpeech.length >= 25) return leadSpeech;
-  if (headingItems.length) {
-    return cleanTextForSpeech(`Tôi đã hoàn tất các hạng mục: ${headingItems.slice(0, 3).join('; ')}.`);
+  if (leadLines.length) {
+    const rawLead = leadLines.join(' ').trim();
+    const leadSpeech = cleanTextForSpeech(rawLead, maxLen, { maxSentences });
+    if (leadSpeech && leadSpeech.length >= 25) {
+      if (rawLead.endsWith(':') && leadSpeech.length < 65 && headingItems.length) {
+        return cleanTextForSpeech(`${leadSpeech.replace(/[:.]+$/, '')}: ${headingItems.slice(0, 3).join('; ')}.`, maxLen, { maxSentences });
+      }
+      return leadSpeech;
+    }
   }
-  return cleanTextForSpeech(txt);
+  if (headingItems.length) {
+    return cleanTextForSpeech(`Tôi đã hoàn tất các hạng mục: ${headingItems.slice(0, 3).join('; ')}. Chi tiết ở khung chat, thưa Master.`, maxLen, { maxSentences });
+  }
+  return cleanTextForSpeech(txt, maxLen, { maxSentences });
 }
 
 function stripSpeechMarkdown(raw) {
@@ -1238,42 +1287,91 @@ function stripSpeechMarkdown(raw) {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-function cleanTextForSpeech(raw, maxLen = 360) {
+function cleanTextForSpeech(raw, maxLen = 360, opts = {}) {
   const s = stripSpeechMarkdown(raw);
   if (!s) return '';
+  const maxSentences = Number.isFinite(opts?.maxSentences) ? opts.maxSentences : Infinity;
   const parts = s.split(/(?<=[.!?…])\s+/).filter((p) => p.replace(/[^A-Za-zÀ-ỹ0-9]/g, '').length >= 3);
+  if (!parts.length) return trimAtClauseBoundary(s, maxLen);
   let picked = '';
+  let count = 0;
   const softFloor = Math.max(120, Math.round(maxLen * 0.78));
   for (const p of parts) {
-    if (picked && picked.length + p.length + 1 > maxLen) break;
+    if (count >= maxSentences) break;
+    if (!picked && p.length > maxLen) {
+      return trimAtClauseBoundary(p, maxLen);
+    }
+    if (picked && picked.length + p.length + 1 > maxLen) {
+      if (count === 1 && picked.length < 65 && maxSentences >= 2 && maxLen - picked.length - 1 >= 55) {
+        const extra = trimAtClauseBoundary(p, maxLen - picked.length - 1);
+        if (extra) picked = `${picked} ${extra}`;
+      }
+      break;
+    }
     picked = picked ? `${picked} ${p}` : p;
+    count += 1;
     if (picked.length >= softFloor) break;
   }
-  return (picked || s.slice(0, maxLen)).trim();
+  return (picked || trimAtClauseBoundary(s, maxLen)).trim();
 }
 
 function extractUnspokenSpeech(rawText, maxLen = 680, opts = {}) {
   const s = stripSpeechMarkdown(rawText);
   if (!s) return { text: '', sentences: [] };
   const requireStrictAi = Boolean(opts?.requireStrictAi);
+  const maxSentences = Number.isFinite(opts?.maxSentences) ? opts.maxSentences : Infinity;
+  const allowClauseTrim = opts?.allowClauseTrim !== false;
   const parts = s.split(/(?<=[.!?…])\s+/).filter((p) => p.replace(/[^A-Za-zÀ-ỹ0-9]/g, '').length >= 4);
   if (!parts.length) {
     if (s.replace(/[^A-Za-zÀ-ỹ0-9]/g, '').length < 4) return { text: '', sentences: [] };
     if (isKnownUserSpeech(s) || isAlreadySpokenNorm(normalizeSpeechKey(s))) return { text: '', sentences: [] };
     if (requireStrictAi && !isAssistantVoiceSubtitle(s)) return { text: '', sentences: [] };
-    return { text: s.slice(0, maxLen).trim(), sentences: [s.slice(0, maxLen).trim()] };
+    const trimmed = s.length > maxLen ? (allowClauseTrim ? trimAtClauseBoundary(s, maxLen) : '') : s.trim();
+    return trimmed ? { text: trimmed, sentences: [trimmed] } : { text: '', sentences: [] };
   }
   const kept = [];
   const seenLocal = new Set();
   let acc = '';
   for (const part of parts) {
+    if (kept.length >= maxSentences) break;
     const cleanPart = part.trim();
     const norm = normalizeSpeechKey(cleanPart);
     if (!norm || norm.length < 4) continue;
     if (seenLocal.has(norm)) continue;
     if (isKnownUserSpeech(cleanPart) || isAlreadySpokenNorm(norm)) continue;
     if (requireStrictAi && !isAssistantVoiceSubtitle(cleanPart)) continue;
-    if (acc && acc.length + cleanPart.length + 1 > maxLen) break;
+    if (cleanPart.length > maxLen) {
+      if (kept.length === 0) {
+        if (!allowClauseTrim) break;
+        const cutFirst = trimAtClauseBoundary(cleanPart, maxLen);
+        if (cutFirst) {
+          seenLocal.add(normalizeSpeechKey(cutFirst));
+          kept.push(cutFirst);
+          acc = cutFirst;
+        }
+        break;
+      }
+      if (allowClauseTrim && acc.length < 65 && maxLen - acc.length - 1 >= 55 && kept.length < maxSentences) {
+        const cutExtra = trimAtClauseBoundary(cleanPart, maxLen - acc.length - 1);
+        if (cutExtra) {
+          seenLocal.add(normalizeSpeechKey(cutExtra));
+          kept.push(cutExtra);
+          acc = `${acc} ${cutExtra}`;
+        }
+      }
+      break;
+    }
+    if (acc && acc.length + cleanPart.length + 1 > maxLen) {
+      if (allowClauseTrim && acc.length < 65 && maxLen - acc.length - 1 >= 55 && kept.length < maxSentences) {
+        const cutExtra = trimAtClauseBoundary(cleanPart, maxLen - acc.length - 1);
+        if (cutExtra) {
+          seenLocal.add(normalizeSpeechKey(cutExtra));
+          kept.push(cutExtra);
+          acc = `${acc} ${cutExtra}`;
+        }
+      }
+      break;
+    }
     seenLocal.add(norm);
     kept.push(cleanPart);
     acc = acc ? `${acc} ${cleanPart}` : cleanPart;
@@ -1288,7 +1386,7 @@ function pushStateToRenderer() {
   const tu = b.tokenUsage || {};
   const hw = b.hardware || {};
   const hwSig = `${Math.round((hw.cpuPct || 0) / 5)}|${Math.round((hw.ramPct || 0) / 5)}|${hw.gpu ? `${Math.round((hw.gpu.utilPct || 0) / 5)}:${hw.gpu.tempC || 0}` : ''}`;
-  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
+  const bSig = `${tu.todayUncached || 0}|${tu.budgetPct || 0}|${b.preferences?.assistantMode || ''}|${b.preferences?.activePersona || 'fairy'}|${b.preferences?.duoMode ? 1 : 0}|${b.preferences?.speechSummaryOnly !== false ? 1 : 0}|${b.preferences?.chatterLevel || 'lively'}|${b.preferences?.clipboardWatch ? 1 : 0}|${b.preferences?.dailyTokenBudget || 0}|${b.affinity?.xp || 0}|${b.pinnedNotes?.length || 0}|${b.pomodoro?.remainingSec || 0}|${b.activeApp?.appName || ''}|${b.activeApp?.category || ''}|${hwSig}`;
   const key = `${snap.mood}|${snap.emotionMood}|${snap.updatedAt}|${snap.toolCount}|${snap.invocationCount}|${snap.conversationId}|${snap.voiceConvId || ''}|${snap.lastToolError}|${snap.dialogueQuip}|${snap.lastReplySpeech}|${snap.liveTalkerText}|${snap.liveTalkerTime}|${snap.voiceActive}|${snap.voiceSessionEnded}|${snap.lastVoiceText}|${snap.lastVoiceTime}|${snap.sidecarPort}|${snap.recentConversations?.length || 0}|${bSig}`;
   if (key === lastStateKey) return;
   lastStateKey = key;
@@ -1845,9 +1943,83 @@ function getConvSpokenState(convId) {
       lastStopKey: '',
       lastText: '',
       incompletePrefix: '',
+      turnSpokenChars: 0,
+      turnSpokenSentences: 0,
+      turnLastSpokenAt: 0,
+      turnExhausted: false,
+      turnSpokenBy: '',
+      lastVoiceStreamActivityAt: 0,
+      lastObservedInvCount: 0,
+      lastObservedDoneAt: 0,
+      lastObservedEvent: '',
+      lastObservedPrompt: '',
+      lastObservedUserVoiceTime: 0,
     });
   }
   return spokenStateByConv.get(key);
+}
+
+function resetConvTurnBudget(st) {
+  if (!st) return;
+  st.turnSpokenChars = 0;
+  st.turnSpokenSentences = 0;
+  st.turnExhausted = false;
+  st.turnSpokenBy = '';
+}
+
+function syncConvTurnBudget(st, snap, now = Date.now()) {
+  if (!st || !snap) return false;
+  const normPrompt = normalizeSpeechKey(snap.lastPromptPreview || '');
+  const invCount = Number(snap.invocationCount) || 0;
+  const doneAt = Number(snap.doneAt) || 0;
+  const lastEv = String(snap.lastEvent || '');
+  const userVoiceTime = Number(snap.lastUserVoiceTime) || 0;
+
+  let shouldReset = false;
+  if (normPrompt && st.lastObservedPrompt && normPrompt !== st.lastObservedPrompt) {
+    shouldReset = true;
+  } else if (invCount > 0 && st.lastObservedInvCount > 0 && invCount > st.lastObservedInvCount) {
+    shouldReset = true;
+  } else if (
+    lastEv === 'PreInvocation' &&
+    st.lastObservedEvent !== 'PreInvocation' &&
+    (st.lastObservedEvent !== '' || (Number(st.turnSpokenChars) || 0) > 0)
+  ) {
+    shouldReset = true;
+  } else if (userVoiceTime > 0 && st.lastObservedUserVoiceTime > 0 && userVoiceTime > st.lastObservedUserVoiceTime) {
+    shouldReset = true;
+  } else if (
+    doneAt > 0 &&
+    st.lastObservedDoneAt > 0 &&
+    doneAt > st.lastObservedDoneAt + 3000 &&
+    now - (Number(st.turnLastSpokenAt) || 0) > 10_000
+  ) {
+    shouldReset = true;
+  }
+
+  if (normPrompt) st.lastObservedPrompt = normPrompt;
+  if (invCount > st.lastObservedInvCount) st.lastObservedInvCount = invCount;
+  if (doneAt > st.lastObservedDoneAt) st.lastObservedDoneAt = doneAt;
+  if (userVoiceTime > st.lastObservedUserVoiceTime) st.lastObservedUserVoiceTime = userVoiceTime;
+  if (lastEv) st.lastObservedEvent = lastEv;
+
+  if (shouldReset) {
+    resetConvTurnBudget(st);
+  }
+  return shouldReset;
+}
+
+function markAllSentencesSeen(rawText, now = Date.now()) {
+  const s = stripSpeechMarkdown(rawText);
+  if (!s) return;
+  markSpokenVoiceNorm(s, now);
+  const parts = s.split(/(?<=[.!?…])\s+/);
+  for (const part of parts) {
+    const clean = part.trim();
+    if (clean.replace(/[^A-Za-zÀ-ỹ0-9]/g, '').length >= 4) {
+      markSpokenVoiceNorm(clean, now);
+    }
+  }
 }
 
 function rejectPendingTts(reason) {
@@ -1934,9 +2106,12 @@ function startTtsWorker() {
   }
 }
 
-function runTtsSynthesis(text, onChunk = null, timeoutMs = 75000, personaOverride = '') {
+function runTtsSynthesis(text, onChunk = null, timeoutMs = 75000, personaOverride = '', synthOpts = {}) {
   return new Promise((resolve) => {
-    const cleaned = cleanTextForSpeech(text, 680);
+    const maxChars = Math.max(120, Math.min(680, Number(synthOpts?.maxChars) || 680));
+    const maxClauses = Math.max(1, Math.min(4, Number(synthOpts?.maxClauses) || 3));
+    const maxSentences = Number.isFinite(synthOpts?.maxSentences) ? synthOpts.maxSentences : Infinity;
+    const cleaned = cleanTextForSpeech(text, maxChars, { maxSentences });
     if (!cleaned || IS_SMOKE_TEST || IS_SELF_TEST) {
       resolve({ ok: false, error: 'empty_or_smoke' });
       return;
@@ -1971,7 +2146,7 @@ function runTtsSynthesis(text, onChunk = null, timeoutMs = 75000, personaOverrid
       },
     });
     try {
-      ttsWorker.stdin.write(`${JSON.stringify({ id, text: cleaned, out: outPath, persona })}\n`, 'utf-8');
+      ttsWorker.stdin.write(`${JSON.stringify({ id, text: cleaned, out: outPath, persona, maxChars, maxClauses })}\n`, 'utf-8');
     } catch {
       clearTimeout(timer);
       ttsPending.delete(id);
@@ -1997,14 +2172,42 @@ function maybeAppendDuoReaction(entry) {
     persona: react.persona,
     skipDuoReact: true,
     duoHint: react.category || '',
+    isConversationReply: false,
+    replaceQueue: false,
+    maxChars: 360,
+    maxClauses: 2,
+    maxSentences: Infinity,
   });
   if (ttsSpeechQueue.length > 8) ttsSpeechQueue.shift();
 }
 
 async function enqueueFairySpeech(text, opts = {}) {
-  const cleaned = cleanTextForSpeech(text, 680);
-  if (!cleaned || !ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return { ok: false, skipped: true };
   const cfg = (opts && typeof opts === 'object') ? opts : {};
+  const isConvReply = Boolean(cfg.isConversationReply);
+  const compactSummary = isConvReply && isSpeechSummaryOnly();
+  const maxLen = compactSummary ? SUMMARY_MAX_CHARS : 680;
+  const maxSentences = compactSummary ? SUMMARY_MAX_SENTENCES : Infinity;
+  const maxClauses = compactSummary ? 2 : 3;
+  const cleaned = cleanTextForSpeech(text, maxLen, { maxSentences });
+  if (typeof global.__fairyTestEnqueueHook === 'function') {
+    if (!cleaned || !ttsEnabled) return { ok: false, skipped: true };
+    const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
+    const reqPersona = (cfg.persona === 'youkai' || cfg.persona === 'fairy') ? cfg.persona : defaultPersona;
+    const entry = {
+      text: cleaned,
+      persona: reqPersona,
+      skipDuoReact: Boolean(cfg.skipDuoReact),
+      duoHint: String(cfg.duoHint || ''),
+      isConversationReply: isConvReply,
+      replaceQueue: Boolean(cfg.replaceQueue),
+      maxChars: maxLen,
+      maxClauses,
+      maxSentences,
+    };
+    global.__fairyTestEnqueueHook(entry);
+    return { ok: true, mocked: true, entry };
+  }
+  if (!cleaned || !ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return { ok: false, skipped: true };
   const defaultPersona = butler.loadMemory().preferences?.activePersona === 'youkai' ? 'youkai' : 'fairy';
   const reqPersona = (cfg.persona === 'youkai' || cfg.persona === 'fairy') ? cfg.persona : defaultPersona;
   const entry = {
@@ -2012,9 +2215,19 @@ async function enqueueFairySpeech(text, opts = {}) {
     persona: reqPersona,
     skipDuoReact: Boolean(cfg.skipDuoReact),
     duoHint: String(cfg.duoHint || ''),
+    isConversationReply: isConvReply,
+    replaceQueue: Boolean(cfg.replaceQueue),
+    maxChars: maxLen,
+    maxClauses,
+    maxSentences,
   };
 
   if (ttsBusy) {
+    if (entry.replaceQueue && ttsSpeechQueue.length > 0) {
+      const kept = ttsSpeechQueue.filter((item) => !item.isConversationReply);
+      ttsSpeechQueue.length = 0;
+      ttsSpeechQueue.push(...kept);
+    }
     const tail = ttsSpeechQueue[ttsSpeechQueue.length - 1];
     if (!tail || tail.text !== entry.text || tail.persona !== entry.persona) {
       ttsSpeechQueue.push(entry);
@@ -2034,10 +2247,20 @@ async function enqueueFairySpeech(text, opts = {}) {
       lastRes = await runTtsSynthesis(
         active.text,
         (chunkPayload) => {
-          if (ttsEnabled) emitEvent('fairy:speak', chunkPayload);
+          if (ttsEnabled) {
+            emitEvent('fairy:speak', {
+              ...chunkPayload,
+              replaceQueue: Boolean(active.replaceQueue && (Number(chunkPayload.chunkIndex) || 0) === 0),
+            });
+          }
         },
         60000,
-        active.persona
+        active.persona,
+        {
+          maxChars: active.maxChars,
+          maxClauses: active.maxClauses,
+          maxSentences: active.maxSentences,
+        }
       );
       if (lastRes.ok && !lastRes.sawChunk && ttsEnabled) {
         emitEvent('fairy:speak', {
@@ -2047,6 +2270,7 @@ async function enqueueFairySpeech(text, opts = {}) {
           text: lastRes.text || active.text,
           chunkIndex: 0,
           totalChunks: 1,
+          replaceQueue: Boolean(active.replaceQueue),
         });
       }
       current = ttsEnabled && ttsSpeechQueue.length > 0 ? ttsSpeechQueue.shift() : null;
@@ -2108,7 +2332,7 @@ function getStopCandidate(snap) {
   return { key: `${snap.conversationId}:${stamp}:${text.slice(0, 60)}`, text };
 }
 
-function dispatchVoiceCandidate(cand, st) {
+function dispatchVoiceCandidate(cand, st, source = 'voice', budgetSt = st) {
   if (!ttsEnabled || !cand || !cand.key || spokenVoiceKeys.has(cand.key)) return;
   markSpokenVoiceKey(cand.key);
 
@@ -2122,6 +2346,66 @@ function dispatchVoiceCandidate(cand, st) {
   }
 
   if (isKnownUserSpeech(rawSource) || isKnownUserSpeech(cand.rawText)) return;
+
+  const b = budgetSt || st;
+  const now = Date.now();
+  const summaryOnly = isSpeechSummaryOnly();
+  if (summaryOnly) {
+    const streamSilentMs = b.lastVoiceStreamActivityAt > 0 ? now - b.lastVoiceStreamActivityAt : 0;
+    const spokenSilentMs = b.turnLastSpokenAt > 0 ? now - b.turnLastSpokenAt : 0;
+    if (b.lastVoiceStreamActivityAt > 0 && streamSilentMs > 12_000 && spokenSilentMs > 12_000) {
+      resetConvTurnBudget(b);
+    }
+    b.lastVoiceStreamActivityAt = now;
+
+    if (b.turnExhausted) {
+      markAllSentencesSeen(rawSource, now);
+      return;
+    }
+
+    const remChars = Math.max(0, SUMMARY_MAX_CHARS - (Number(b.turnSpokenChars) || 0));
+    const remSentences = Math.max(0, SUMMARY_MAX_SENTENCES - (Number(b.turnSpokenSentences) || 0));
+    if (remSentences <= 0 || remChars < 35) {
+      b.turnExhausted = true;
+      markAllSentencesSeen(rawSource, now);
+      return;
+    }
+
+    const { text: unspoken, sentences } = extractUnspokenSpeech(rawSource, remChars, {
+      requireStrictAi: Boolean(cand.fromUia),
+      maxSentences: remSentences,
+      allowClauseTrim: (Number(b.turnSpokenChars) || 0) < 110,
+    });
+    if (!unspoken || unspoken.replace(/[^A-Za-zÀ-ỹ0-9]/g, '').length < 4) {
+      if ((Number(b.turnSpokenChars) || 0) >= 110 && (!cand.fromUia || isAssistantVoiceSubtitle(rawSource))) {
+        b.turnExhausted = true;
+        markAllSentencesSeen(rawSource, now);
+      }
+      return;
+    }
+    if (unspoken === st.lastText || unspoken === b.lastText) return;
+
+    const isFirstOfTurn = (Number(b.turnSpokenChars) || 0) === 0;
+    st.lastText = unspoken;
+    b.lastText = unspoken;
+    b.turnSpokenChars = (Number(b.turnSpokenChars) || 0) + unspoken.length;
+    b.turnSpokenSentences = (Number(b.turnSpokenSentences) || 0) + Math.max(1, sentences.length);
+    b.turnLastSpokenAt = now;
+    b.turnSpokenBy = source;
+    if (
+      b.turnSpokenSentences >= SUMMARY_MAX_SENTENCES ||
+      b.turnSpokenChars >= Math.round(SUMMARY_MAX_CHARS * 0.72)
+    ) {
+      b.turnExhausted = true;
+      markAllSentencesSeen(rawSource, now);
+    }
+    for (const s of sentences) markSpokenVoiceNorm(s, now);
+    markSpokenVoiceNorm(unspoken, now);
+    enqueueFairySpeech(unspoken, { isConversationReply: true, replaceQueue: isFirstOfTurn }).catch(() => {});
+    return;
+  }
+
+  b.lastVoiceStreamActivityAt = now;
   const { text: unspoken, sentences } = extractUnspokenSpeech(rawSource, 680, {
     requireStrictAi: Boolean(cand.fromUia),
   });
@@ -2129,9 +2413,9 @@ function dispatchVoiceCandidate(cand, st) {
   if (unspoken === st.lastText) return;
 
   st.lastText = unspoken;
-  for (const s of sentences) markSpokenVoiceNorm(s);
-  markSpokenVoiceNorm(unspoken);
-  enqueueFairySpeech(unspoken).catch(() => {});
+  for (const s of sentences) markSpokenVoiceNorm(s, now);
+  markSpokenVoiceNorm(unspoken, now);
+  enqueueFairySpeech(unspoken, { isConversationReply: true }).catch(() => {});
 }
 
 function scheduleSpeechFromSnapshot(snap) {
@@ -2151,6 +2435,7 @@ function scheduleSpeechFromSnapshot(snap) {
     convState.lastStopKey = stopInit.key;
     convState.lastText = voiceInit.text || vcInit.text || stopInit.text || '';
     vcState.lastText = convState.lastText;
+    syncConvTurnBudget(convState, snap);
     markSpokenVoiceNorm(voiceInit.text);
     markSpokenVoiceNorm(voiceInit.rawText);
     markSpokenVoiceNorm(vcInit.text);
@@ -2160,6 +2445,7 @@ function scheduleSpeechFromSnapshot(snap) {
     markSpokenVoiceNorm(stopInit.text);
     return;
   }
+  syncConvTurnBudget(convState, snap);
   if (!ttsEnabled || IS_SMOKE_TEST || IS_SELF_TEST) return;
 
   // Luồng 1: Phụ đề trực tiếp (UIA / Hook)
@@ -2168,13 +2454,13 @@ function scheduleSpeechFromSnapshot(snap) {
     if (voiceInit.complete) {
       clearTimeout(voiceDebounceTimer);
       voiceDebounceTimer = null;
-      dispatchVoiceCandidate(voiceInit, convState);
+      dispatchVoiceCandidate(voiceInit, convState, 'voice', convState);
     } else {
       clearTimeout(voiceDebounceTimer);
       const capturedVoice = { ...voiceInit };
       voiceDebounceTimer = setTimeout(() => {
         voiceDebounceTimer = null;
-        dispatchVoiceCandidate(capturedVoice, convState);
+        dispatchVoiceCandidate(capturedVoice, convState, 'voice', convState);
       }, 320);
     }
   }
@@ -2187,7 +2473,7 @@ function scheduleSpeechFromSnapshot(snap) {
     const capturedVcState = vcState;
     vcDebounceTimer = setTimeout(() => {
       vcDebounceTimer = null;
-      dispatchVoiceCandidate(capturedVc, capturedVcState);
+      dispatchVoiceCandidate(capturedVc, capturedVcState, 'vc', convState);
     }, 160);
   }
 
@@ -2200,18 +2486,53 @@ function scheduleSpeechFromSnapshot(snap) {
     }
     clearTimeout(stopDebounceTimer);
     stopDebounceTimer = setTimeout(() => {
-      const latest = readSnapshot();
+      const latest = typeof global.__fairyTestSnapshotProvider === 'function'
+        ? global.__fairyTestSnapshotProvider()
+        : readSnapshot();
       const cand = getStopCandidate(latest);
-      const st = getConvSpokenState(latest?.conversationId);
+      const st = getConvSpokenState(latest?.conversationId || latest?.voiceConvId);
       if (!ttsEnabled || !cand.key || cand.key === st.lastStopKey) return;
+      syncConvTurnBudget(st, latest);
       st.lastStopKey = cand.key;
       st.incompletePrefix = '';
+      const summaryOnly = isSpeechSummaryOnly();
+      if (summaryOnly) {
+        if (st.turnExhausted || st.turnSpokenBy === 'stop') {
+          markAllSentencesSeen(cand.text);
+          return;
+        }
+        const remChars = Math.max(0, SUMMARY_MAX_CHARS - (Number(st.turnSpokenChars) || 0));
+        const remSentences = Math.max(0, SUMMARY_MAX_SENTENCES - (Number(st.turnSpokenSentences) || 0));
+        if (remSentences <= 0 || remChars < 45) {
+          st.turnExhausted = true;
+          markAllSentencesSeen(cand.text);
+          return;
+        }
+        const isFirstOfTurn = (Number(st.turnSpokenChars) || 0) === 0;
+        const { text: unspoken, sentences } = extractUnspokenSpeech(cand.text, remChars, {
+          maxSentences: remSentences,
+          allowClauseTrim: isFirstOfTurn || (Number(st.turnSpokenChars) || 0) < 110,
+        });
+        if (unspoken && unspoken !== st.lastText) {
+          st.lastText = unspoken;
+          st.turnSpokenChars = (Number(st.turnSpokenChars) || 0) + unspoken.length;
+          st.turnSpokenSentences = (Number(st.turnSpokenSentences) || 0) + Math.max(1, sentences.length);
+          st.turnLastSpokenAt = Date.now();
+          st.turnSpokenBy = 'stop';
+          st.turnExhausted = true;
+          for (const s of sentences) markSpokenVoiceNorm(s);
+          markSpokenVoiceNorm(unspoken);
+          enqueueFairySpeech(unspoken, { isConversationReply: true, replaceQueue: isFirstOfTurn }).catch(() => {});
+        }
+        return;
+      }
+
       const { text: unspoken, sentences } = extractUnspokenSpeech(cand.text, 360);
       if (unspoken && unspoken !== st.lastText) {
         st.lastText = unspoken;
         for (const s of sentences) markSpokenVoiceNorm(s);
         markSpokenVoiceNorm(unspoken);
-        enqueueFairySpeech(unspoken).catch(() => {});
+        enqueueFairySpeech(unspoken, { isConversationReply: true }).catch(() => {});
       }
     }, 30);
   }
@@ -2988,6 +3309,46 @@ if (IS_SELF_TEST) {
   }
   process.stdout.write('FAIRY_ENGINE_SELF_TEST_OK\n');
   process.exit(0);
+} else if (require.main !== module && process.env.FAIRY_TEST_EXPORT === '1') {
+  module.exports = {
+    SUMMARY_MAX_CHARS,
+    SUMMARY_MAX_SENTENCES,
+    butler,
+    isSpeechSummaryOnly,
+    trimAtClauseBoundary,
+    buildSpeechSummaryFromModel,
+    stripSpeechMarkdown,
+    cleanTextForSpeech,
+    extractUnspokenSpeech,
+    getConvSpokenState,
+    resetConvTurnBudget,
+    syncConvTurnBudget,
+    markAllSentencesSeen,
+    dispatchVoiceCandidate,
+    scheduleSpeechFromSnapshot,
+    getVoiceCandidate,
+    getVcCandidate,
+    getStopCandidate,
+    registerKnownUserSpeech,
+    __setTestHooks: ({ onEnqueueSpeech, snapshotProvider, resetBaseline } = {}) => {
+      if (typeof onEnqueueSpeech === 'function') {
+        global.__fairyTestEnqueueHook = onEnqueueSpeech;
+      } else if (onEnqueueSpeech === null) {
+        delete global.__fairyTestEnqueueHook;
+      }
+      if (typeof snapshotProvider === 'function') {
+        global.__fairyTestSnapshotProvider = snapshotProvider;
+      } else if (snapshotProvider === null) {
+        delete global.__fairyTestSnapshotProvider;
+      }
+      if (resetBaseline) {
+        ttsBaselineReady = true;
+        spokenStateByConv.clear();
+        spokenVoiceKeys.clear();
+        spokenVoiceNorms.clear();
+      }
+    },
+  };
 } else {
   if (!IS_SMOKE_TEST) {
     // Pre-warm ngầm VieNeu-TTS + Seed-VC 44.1kHz ngay từ lúc Boot/Greet để câu thoại đầu tiên luôn dùng giọng mới.

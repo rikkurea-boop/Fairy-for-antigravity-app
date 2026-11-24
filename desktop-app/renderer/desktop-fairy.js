@@ -146,6 +146,7 @@
     eyeRestReminder: true,
     duoMode: false,
     dropAutoSend: false,
+    speechSummaryOnly: true,
   };
   let liveState = {
     conversationId: '',
@@ -4050,6 +4051,12 @@
       return;
     }
 
+    if (payload.replaceQueue && (Number(payload.chunkIndex) || 0) === 0) {
+      stopLiveSpeakAudio(true);
+      startSpeakChunkPlayback(payload);
+      return;
+    }
+
     // Xếp nối tiếp vào hàng đợi nếu câu hiện tại vẫn đang phát để tránh cắt ngang giữa chừng.
     if (liveSpeakAudio && !liveSpeakAudio.ended) {
       const preAudio = new Audio(payload.url);
@@ -5072,6 +5079,7 @@
     if ($('sw-elec-alert')) $('sw-elec-alert').dataset.on = butlerPrefs.electricityAlerts !== false ? '1' : '0';
     if ($('sw-clipwatch')) $('sw-clipwatch').dataset.on = butlerPrefs.clipboardWatch ? '1' : '0';
     if ($('sw-drop-autosend')) $('sw-drop-autosend').dataset.on = butlerPrefs.dropAutoSend ? '1' : '0';
+    if ($('sw-speech-summary')) $('sw-speech-summary').dataset.on = butlerPrefs.speechSummaryOnly !== false ? '1' : '0';
     if ($('sw-app-banter')) $('sw-app-banter').dataset.on = butlerPrefs.appBanter !== false ? '1' : '0';
     if ($('sw-hw-alert')) $('sw-hw-alert').dataset.on = butlerPrefs.hardwareAlerts !== false ? '1' : '0';
     $('rng-volume').value = String(prefs.volume);
@@ -5486,6 +5494,16 @@
       syncPrefsUI();
       if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
         await window.fairyDesktop.setButlerPrefs({ dropAutoSend: next }).catch(() => {});
+      }
+    });
+  }
+  if ($('sw-speech-summary')) {
+    $('sw-speech-summary').addEventListener('click', async () => {
+      const next = butlerPrefs.speechSummaryOnly === false;
+      butlerPrefs.speechSummaryOnly = next;
+      syncPrefsUI();
+      if (window.fairyDesktop && window.fairyDesktop.setButlerPrefs) {
+        await window.fairyDesktop.setButlerPrefs({ speechSummaryOnly: next }).catch(() => {});
       }
     });
   }

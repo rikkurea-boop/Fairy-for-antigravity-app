@@ -58,23 +58,44 @@ def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
     for part in parts:
         if not part or not re.search(r"[\wÀ-ỹ]", part, re.UNICODE):
             continue
-        if len(part) > 220:
+        rem_budget = max_chars - total_len
+        if len(clauses) >= max_clauses or rem_budget < 24:
+            break
+        clause_cap = min(220, max_chars)
+        if len(part) > clause_cap or len(part) > rem_budget:
             subparts = [sp.strip() for sp in re.split(r"(?<=[,;:])\s+", part) if sp.strip()]
             buf = ""
             for sp in subparts:
-                if buf and len(buf) + len(sp) + 1 > 210 and len(buf) >= 95:
+                cur_rem = max_chars - total_len
+                if len(clauses) >= max_clauses or cur_rem < 24:
+                    buf = ""
+                    break
+                cur_limit = min(210, cur_rem)
+                if len(sp) > cur_limit and not buf:
+                    words = sp[:cur_limit].rsplit(" ", 1)[0].strip() or sp[:cur_limit].strip()
+                    buf = words.rstrip(",;:-—– ")
+                    break
+                if buf and len(buf) + len(sp) + 1 > cur_limit and len(buf) >= min(95, cur_limit // 2):
                     clauses.append(tf.normalize_tts_pronunciation(buf))
                     total_len += len(buf) + 1
                     buf = sp
-                    if len(clauses) >= max_clauses or total_len >= max_chars:
+                    if len(clauses) >= max_clauses or (max_chars - total_len) < 24:
+                        buf = ""
                         break
-                else:
+                elif len(buf) + len(sp) + 1 <= cur_limit:
                     buf = f"{buf} {sp}".strip() if buf else sp
-            if buf and len(clauses) < max_clauses and total_len < max_chars:
-                if not re.search(r"[.,!?;:]$", buf):
-                    buf += "."
-                clauses.append(tf.normalize_tts_pronunciation(buf))
-                total_len += len(buf) + 1
+                else:
+                    break
+            rem_after = max(0, max_chars - total_len)
+            if buf and len(clauses) < max_clauses and rem_after >= 24:
+                if len(buf) > rem_after - (0 if re.search(r"[.,!?;:]$", buf) else 1):
+                    cap = max(12, rem_after - 1)
+                    buf = (buf[:cap].rsplit(" ", 1)[0] or buf[:cap]).rstrip(",;:-—– ")
+                if buf:
+                    if not re.search(r"[.,!?;:]$", buf):
+                        buf += "."
+                    clauses.append(tf.normalize_tts_pronunciation(buf))
+                    total_len += len(buf) + 1
             if len(clauses) >= max_clauses or total_len >= max_chars:
                 break
             continue
@@ -84,7 +105,7 @@ def split_speech_clauses(raw: str, max_chars: int = 460, max_clauses: int = 3):
             break
         clauses.append(tf.normalize_tts_pronunciation(part))
         total_len += len(part) + 1
-        if len(clauses) >= max_clauses:
+        if len(clauses) >= max_clauses or total_len >= max_chars:
             break
     return clauses
 
@@ -130,7 +151,11 @@ def main():
             req_id = req.get("id")
             out_path = str(req.get("out") or "").strip()
             persona = "youkai" if str(req.get("persona") or "").strip().lower() == "youkai" else "fairy"
-            clauses = split_speech_clauses(str(req.get("text") or ""))
+            req_max_chars = req.get("maxChars")
+            req_max_clauses = req.get("maxClauses")
+            max_chars = max(120, min(680, int(req_max_chars))) if isinstance(req_max_chars, (int, float)) else 460
+            max_clauses = max(1, min(4, int(req_max_clauses))) if isinstance(req_max_clauses, (int, float)) else 3
+            clauses = split_speech_clauses(str(req.get("text") or ""), max_chars=max_chars, max_clauses=max_clauses)
             if not out_path or not clauses:
                 emit_json({"id": req_id, "ok": False, "error": "empty_text_or_out"})
                 continue
