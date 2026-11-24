@@ -126,7 +126,7 @@
       <div class="fz3-portal-meter"><span id="peer-portal-fill"></span></div>
       <span id="peer-portal-label" class="fz3-portal-label">CỔNG HOLLOW</span>
     </div>
-    <button id="peer-portal-dock" type="button" class="fz3-portal-dock hidden" data-interactive="1" data-edge="left" title="Gọi nhanh Fairy về máy này (Click hoặc Alt+Shift+G) · Chuột phải: Cài đặt">
+    <button id="peer-portal-dock" type="button" class="fz3-portal-dock hidden" data-interactive="1" data-edge="left" title="Gọi nhanh Fairy về máy này (Click hoặc Alt+G / Option+G) · Chuột phải: Cài đặt">
       <b>⇄</b>
       <span id="peer-dock-label">Gọi Fairy</span>
     </button>
@@ -134,7 +134,7 @@
     <!-- H.D.D Radial Hologram Wheel (Right-click on eye) -->
     <div id="radial-wheel" class="fz3-wheel hidden" role="menu" aria-label="Vòng lệnh Hologram H.D.D">
       <div class="fz3-wheel-ring" aria-hidden="true"></div>
-      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="vault" style="--wx:0px;--wy:-82px" title="Mở Kho Tệp Tailscale · Lấy/Gửi dữ liệu giữa các máy">
+      <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="vault" style="--wx:0px;--wy:-82px" title="Mở Kho Dữ Liệu H.D.D · Lấy/Gửi dữ liệu giữa các máy">
         <b>📦</b><span>Kho Tệp</span>
       </button>
       <button type="button" class="fz3-wheel-node" data-interactive="1" data-wheel-action="persona" style="--wx:-74px;--wy:46px" title="Chuyển đổi Fairy ↔ Youkai">
@@ -145,42 +145,31 @@
       </button>
     </div>
 
-    <!-- DSH-style Status Bubble / Hybrid Chat + Instant Butler Bridge anchored next to Fairy Eye -->
+    <!-- Ultra-Minimalist Status Bubble / Kho Dữ Liệu H.D.D + Quick Chat -->
     <div id="bubble" class="fz3-bubble hidden" data-interactive="1" data-side="right" data-mode="usage" data-assistant="antigravity">
       <div class="fz3-bubble-head-row">
-        <span id="bubble-head" class="fz3-bubble-head">H.D.D</span>
+        <span id="bubble-head" class="fz3-bubble-head">FAIRY</span>
         <button id="btn-persona-toggle" type="button" class="fz3-hybrid-badge fz3-persona-badge" data-persona="fairy" title="Chuyển nhanh nhân vật: Fairy ↔ Youkai">FAIRY</button>
-        <button id="btn-duo-toggle" type="button" class="fz3-hybrid-badge fz3-duo-badge" data-on="0" title="Bật / Tắt Chế độ Song AI (Fairy + Youkai cùng xuất hiện)">DUO</button>
-        <span id="b-voice-badge" class="fz3-voice-badge hidden">ĐANG NGHE</span>
-        <button id="btn-peer-vault" type="button" class="fz3-vault-btn hidden" title="Kho Dữ Liệu H.D.D (Tệp · Link · Ảnh · Video)">📦<span id="b-vault-count" class="fz3-vault-badge hidden">0</span></button>
-        <button id="btn-peer-jump" type="button" class="fz3-bubble-x hidden" title="Dịch chuyển qua Cổng Hollow sang máy kia">⇄</button>
-        <button id="btn-expand-bubble" type="button" class="fz3-bubble-x" title="Mở rộng / Thu gọn">▾</button>
-        <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
+        <span id="b-voice-badge" class="fz3-voice-badge hidden" title="Voice Mode đang nghe" aria-label="Đang nghe"></span>
+        <div class="fz3-bubble-head-acts">
+          <button id="btn-peer-vault" type="button" class="fz3-vault-btn hidden" title="Kho Dữ Liệu H.D.D (Tệp · Link · Ảnh · Video)">📦<span id="b-vault-count" class="fz3-vault-badge hidden">0</span></button>
+          <button id="btn-peer-jump" type="button" class="fz3-bubble-x hidden" title="Dịch chuyển qua Cổng Hollow sang máy kia">⇄</button>
+          <button id="btn-b-settings" type="button" class="fz3-bubble-x" title="Cài đặt H.D.D">⚙</button>
+          <button id="btn-close-bubble" type="button" class="fz3-bubble-x" title="Đóng">✕</button>
+        </div>
       </div>
-      <div class="fz3-bubble-metrics fz3-bubble-detail">
-        <div class="fz3-bubble-row fz3-power-row">
-          <span class="fz3-bubble-k">Điện năng</span>
-          <span id="b-power-val" class="fz3-bubble-v">0 / 20M (0%)</span>
-        </div>
-        <div class="fz3-power-track" aria-hidden="true">
-          <span id="b-power-bar" class="fz3-power-fill" data-level="nominal" style="width:0%"></span>
-        </div>
-        <div id="b-hw-row" class="fz3-bubble-row">
-          <span class="fz3-bubble-k">Phần cứng</span>
-          <span id="b-hw-val" class="fz3-bubble-v">CPU 0% · RAM 0%</span>
-        </div>
-        <div id="b-context-row" class="fz3-bubble-row hidden">
-          <span id="b-context-key" class="fz3-bubble-k">Pomodoro</span>
-          <span id="b-context-val" class="fz3-bubble-v">25:00</span>
-        </div>
+      <div id="b-context-row" class="fz3-context-pill hidden">
+        <span id="b-context-key">Pomodoro</span>
+        <span id="b-context-val">25:00</span>
       </div>
       <div id="b-quip" class="fz3-bubble-sub"></div>
       <div id="b-notes-box" class="fz3-notes-box fz3-bubble-detail hidden"></div>
       <div id="b-vault-box" class="fz3-vault-box hidden">
         <div class="fz3-vault-head">
-          <span class="fz3-vault-title">📦 Kho Dữ Liệu H.D.D (Tailscale)</span>
+          <span class="fz3-vault-title">📦 Kho Dữ Liệu H.D.D</span>
           <div class="fz3-vault-head-acts">
-            <button id="btn-vault-pick" type="button" class="fz3-mini-act" title="Chọn tệp đưa vào kho">+ Chọn tệp</button>
+            <button id="btn-vault-pick" type="button" class="fz3-mini-act" title="Chọn tệp đưa vào kho">+ Tệp</button>
+            <button id="btn-vault-paste" type="button" class="fz3-mini-act" title="Dán từ Clipboard vào Kho (Ctrl+V / Cmd+V)">📋</button>
             <button id="btn-vault-open-dl" type="button" class="fz3-mini-act" title="Mở thư mục Downloads">📂</button>
           </div>
         </div>
@@ -200,22 +189,6 @@
         <button id="b-chat-send" type="submit" class="fz3-b-send">Gửi</button>
         <button id="btn-b-mic" type="button" class="fz3-b-mic" title="Bật Voice Mode (hoặc Đọc Clipboard ở Tức thì)">🔊</button>
       </form>
-      <div class="fz3-conv-row">
-        <select id="b-conv-select" class="fz3-conv-select" title="Chọn phiên Antigravity"></select>
-        <button id="btn-b-newconv" type="button" class="fz3-mini-act fz3-conv-new" title="Tạo phiên chat mới">+ Phiên</button>
-      </div>
-      <div id="b-butler-bar" class="fz3-butler-bar">
-        <button id="btn-b-duo" type="button" class="fz3-mini-act" title="Cho Fairy và Youkai đối đáp ngay">⚔ Đối đáp</button>
-        <button id="btn-butler-clip" type="button" class="fz3-mini-act" title="Đọc ngay nội dung Clipboard">🔊 Đọc Clip</button>
-        <button id="btn-butler-watch" type="button" class="fz3-mini-act" data-on="0" title="Tự đọc khi copy văn bản ở trình duyệt / app ngoài">👁 Tự đọc</button>
-        <button id="btn-butler-pomo" type="button" class="fz3-mini-act" data-on="0" title="Bắt đầu / Dừng Pomodoro 25 phút">⏱ 25p</button>
-      </div>
-      <div id="b-actions" class="fz3-bubble-actions">
-        <button id="btn-butler-brief" type="button" class="fz3-mini-act" title="Báo cáo H.D.D đầu phiên ngay">📋 Báo cáo</button>
-        <button id="btn-butler-folder" type="button" class="fz3-mini-act" title="Mở thư mục dự án hiện tại">📂 Thư mục</button>
-        <button id="btn-butler-git" type="button" class="fz3-mini-act" title="Kiểm tra trạng thái Git">🌿 Git</button>
-        <button id="btn-b-settings" type="button" class="fz3-mini-act">⚙ Cài đặt</button>
-      </div>
     </div>
 
     <!-- Settings Modal -->

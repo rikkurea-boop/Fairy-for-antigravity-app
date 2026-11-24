@@ -188,6 +188,137 @@ function pickLocalFilesNative() {
   });
 }
 
+function parseClipboardJsonStdout(stdout) {
+  const lines = String(stdout || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].startsWith('{')) {
+      try {
+        return JSON.parse(lines[i]);
+      } catch {
+        // Continue trying previous line.
+      }
+    }
+  }
+  return null;
+}
+
+function readClipboardPayloadNative() {
+  return new Promise((resolve) => {
+    if (IS_WIN) {
+      const psScript = [
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+        'Add-Type -AssemblyName System.Windows.Forms, System.Drawing',
+        '$res = @{ kind = "empty" }',
+        'if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {',
+        '  $files = @([System.Windows.Forms.Clipboard]::GetFileDropList() | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 8)',
+        '  if ($files.Count -gt 0) { $res = @{ kind = "files"; paths = @($files) } }',
+        '}',
+        'if ($res.kind -eq "empty" -and [System.Windows.Forms.Clipboard]::ContainsImage()) {',
+        '  $img = [System.Windows.Forms.Clipboard]::GetImage()',
+        '  if ($img) {',
+        '    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("fairy-clip-" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ".png")',
+        '    $img.Save($tmp, [System.Drawing.Imaging.ImageFormat]::Png)',
+        '    $img.Dispose()',
+        '    $res = @{ kind = "image-file"; path = $tmp; displayName = ("screenshot-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".png") }',
+        '  }',
+        '}',
+        'if ($res.kind -eq "empty" -and [System.Windows.Forms.Clipboard]::ContainsText()) {',
+        '  $txt = [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::UnicodeText)',
+        '  $html = [System.Windows.Forms.Clipboard]::GetText([System.Windows.Forms.TextDataFormat]::Html)',
+        '  if ($txt -or $html) { $res = @{ kind = "text"; text = [string]$txt; html = [string]$html } }',
+        '}',
+        '$res | ConvertTo-Json -Compress -Depth 4',
+      ].join('; ');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
+        { encoding: 'utf8', timeout: 5000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            resolve({ kind: 'empty' });
+            return;
+          }
+          resolve(parseClipboardJsonStdout(stdout) || { kind: 'empty' });
+        }
+      );
+      return;
+    }
+    if (IS_MAC) {
+      const jxa = [
+        'ObjC.import("AppKit");',
+        'ObjC.import("Foundation");',
+        'const pb = $.NSPasteboard.generalPasteboard;',
+        'const fm = $.NSFileManager.defaultManager;',
+        'let out = { kind: "empty" };',
+        'try {',
+        '  const urls = pb.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true }));',
+        '  if (urls && urls.count > 0) {',
+        '    const paths = [];',
+        '    const n = Math.min(8, Number(urls.count));',
+        '    for (let i = 0; i < n; i++) {',
+        '      const u = urls.objectAtIndex(i);',
+        '      const p = u && u.path ? ObjC.unwrap(u.path) : "";',
+        '      if (p) {',
+        '        const isDir = Ref();',
+        '        if (fm.fileExistsAtPathIsDirectory(p, isDir) && !isDir[0]) paths.push(String(p));',
+        '      }',
+        '    }',
+        '    if (paths.length > 0) out = { kind: "files", paths };',
+        '  }',
+        '} catch {}',
+        'if (out.kind === "empty") {',
+        '  try {',
+        '    let png = pb.dataForType($.NSPasteboardTypePNG);',
+        '    if (!png || Number(png.length) === 0) {',
+        '      const tiff = pb.dataForType($.NSPasteboardTypeTIFF);',
+        '      if (tiff && Number(tiff.length) > 0) {',
+        '        const rep = $.NSBitmapImageRep.imageRepWithData(tiff);',
+        '        if (rep) png = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));',
+        '      }',
+        '    }',
+        '    if (png && Number(png.length) > 0) {',
+        '      const d = new Date();',
+        '      const pad = (x) => String(x).padStart(2, "0");',
+        '      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;',
+        '      const tmp = ObjC.unwrap($.NSTemporaryDirectory()) + `fairy-clip-${Date.now()}.png`;',
+        '      if (png.writeToFileAtomically(tmp, true)) {',
+        '        out = { kind: "image-file", path: String(tmp), displayName: `screenshot-${stamp}.png` };',
+        '      }',
+        '    }',
+        '  } catch {}',
+        '}',
+        'if (out.kind === "empty") {',
+        '  try {',
+        '    const s = pb.stringForType($.NSPasteboardTypeString);',
+        '    const h = pb.stringForType($.NSPasteboardTypeHTML);',
+        '    const text = s ? String(ObjC.unwrap(s) || "") : "";',
+        '    const html = h ? String(ObjC.unwrap(h) || "") : "";',
+        '    if (text || html) out = { kind: "text", text, html };',
+        '  } catch {}',
+        '}',
+        'JSON.stringify(out);',
+      ].join('\n');
+      execFile(
+        'osascript',
+        ['-l', 'JavaScript', '-e', jxa],
+        { encoding: 'utf8', timeout: 5000, maxBuffer: 4 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err) {
+            resolve({ kind: 'empty' });
+            return;
+          }
+          resolve(parseClipboardJsonStdout(stdout) || { kind: 'empty' });
+        }
+      );
+      return;
+    }
+    resolve({ kind: 'empty' });
+  });
+}
+
 function openExternalNative(urlStr) {
   return new Promise((resolve, reject) => {
     try {
@@ -337,6 +468,7 @@ const handlePeerAction = createPeerActionHandler({
   pushState: () => pushStateToRenderer(),
   createPeerPairToken,
   pickLocalFiles: pickLocalFilesNative,
+  readClipboardPayload: readClipboardPayloadNative,
   openPathNative,
   openExternalNative,
   forwardDropToChat: (payload) => companion.executeCompanionAction('drop-payload', { ...payload, target: 'chat' }, readSnapshot()),

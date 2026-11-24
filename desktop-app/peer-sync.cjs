@@ -3566,12 +3566,83 @@ function computePeerStatusSig(ps) {
   ].join(':');
 }
 
+function decodeBasicHtmlAttr(val) {
+  return String(val || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .trim();
+}
+
+function extractClipboardPayloadMedia(html = '', rawText = '') {
+  const htmlStr = String(html || '');
+  const txt = String(rawText || '').trim();
+  let videoUrl = '';
+  let imageUrl = '';
+  let imageDataUrl = '';
+  let linkUrl = '';
+  let title = '';
+
+  if (htmlStr) {
+    const vidMatch = htmlStr.match(/<(?:video|source)\b[^>]*\bsrc=["']([^"']+)["']/i);
+    if (vidMatch && /^https?:\/\//i.test(decodeBasicHtmlAttr(vidMatch[1]))) {
+      videoUrl = decodeBasicHtmlAttr(vidMatch[1]);
+    }
+    const imgMatch = htmlStr.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i);
+    if (imgMatch) {
+      const src = decodeBasicHtmlAttr(imgMatch[1]);
+      if (/^data:image\//i.test(src)) imageDataUrl = src;
+      else if (/^https?:\/\//i.test(src)) imageUrl = src;
+      const altMatch = htmlStr.match(/<img\b[^>]*\b(?:alt|title)=["']([^"']+)["']/i);
+      if (altMatch) title = decodeBasicHtmlAttr(altMatch[1]).replace(/\s+/g, ' ').slice(0, 120);
+    }
+    const anchorMatch = htmlStr.match(/<a\b[^>]*\bhref=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (anchorMatch) {
+      const href = decodeBasicHtmlAttr(anchorMatch[1]);
+      if (/^https?:\/\//i.test(href)) {
+        linkUrl = href;
+        const inner = String(anchorMatch[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (inner && inner !== href && !title) title = inner.slice(0, 120);
+      }
+    }
+  }
+
+  const plainUrlMatch = txt ? txt.match(/https?:\/\/[^\s"'<>]+/i) : null;
+  const url = linkUrl || (plainUrlMatch ? plainUrlMatch[0] : '');
+  return { url, videoUrl, imageUrl, imageDataUrl, text: txt, title };
+}
+
+function formatVaultStoreOutcome(storedItems, defaultChipPrefix = '📦 +LƯU') {
+  const first = storedItems[0];
+  const extraCount = storedItems.length > 1 ? ` (+${storedItems.length - 1} mục)` : '';
+  let noun = 'dữ liệu';
+  let chip = `${defaultChipPrefix} TỆP`;
+  if (first.kind === 'link') {
+    noun = first.mediaType === 'video' ? 'liên kết video' : (first.mediaType === 'image' ? 'liên kết ảnh' : 'liên kết');
+    chip = first.mediaType === 'video' ? `${defaultChipPrefix} VIDEO` : `${defaultChipPrefix} LINK`;
+  } else if (first.kind === 'image') {
+    noun = 'hình ảnh';
+    chip = `${defaultChipPrefix} ẢNH`;
+  } else if (first.kind === 'video') {
+    noun = 'video';
+    chip = `${defaultChipPrefix} VIDEO`;
+  } else if (first.kind === 'text') {
+    noun = 'ghi chú';
+    chip = `${defaultChipPrefix} GHI CHÚ`;
+  } else {
+    noun = 'tệp';
+    chip = storedItems.length > 1 ? `📦 +${storedItems.length} MỤC` : `${defaultChipPrefix} TỆP`;
+  }
+  return { first, extraCount, noun, chip };
+}
+
 function createPeerActionHandler({
   peerSync,
   butler,
   pushState,
   createPeerPairToken,
   pickLocalFiles,
+  readClipboardPayload,
   openPathNative,
   openExternalNative,
   forwardDropToChat,
@@ -3594,7 +3665,7 @@ function createPeerActionHandler({
       });
       if (r?.ok && r.item) {
         items.push(r.item);
-        if (moveManaged && p.includes('fairy-hdd-drops')) {
+        if (moveManaged && (p.includes('fairy-hdd-drops') || basename(p).startsWith('fairy-clip-'))) {
           try { unlinkSync(p); } catch {}
         }
       } else {
@@ -3731,26 +3802,7 @@ function createPeerActionHandler({
           chip: 'LỖI LƯU KHO',
         };
       }
-      const first = storedItems[0];
-      const extraCount = storedItems.length > 1 ? ` (+${storedItems.length - 1} mục)` : '';
-      let noun = 'dữ liệu';
-      let chip = '📦 +LƯU TỆP';
-      if (first.kind === 'link') {
-        noun = first.mediaType === 'video' ? 'liên kết video' : (first.mediaType === 'image' ? 'liên kết ảnh' : 'liên kết');
-        chip = first.mediaType === 'video' ? '📦 +LƯU VIDEO' : '📦 +LƯU LINK';
-      } else if (first.kind === 'image') {
-        noun = 'hình ảnh';
-        chip = '📦 +LƯU ẢNH';
-      } else if (first.kind === 'video') {
-        noun = 'video';
-        chip = '📦 +LƯU VIDEO';
-      } else if (first.kind === 'text') {
-        noun = 'ghi chú';
-        chip = '📦 +LƯU GHI CHÚ';
-      } else {
-        noun = 'tệp';
-        chip = storedItems.length > 1 ? `📦 +${storedItems.length} MỤC` : '📦 +LƯU TỆP';
-      }
+      const { first, extraCount, noun, chip } = formatVaultStoreOutcome(storedItems);
       return {
         ok: true,
         kind: 'peer-vault-store',
@@ -3761,6 +3813,66 @@ function createPeerActionHandler({
         mood: 'smug',
         quip: `— Ting~ Đã lưu ${noun} ${first.name}${extraCount} vào Kho Dữ Liệu H.D.D.`,
         chip,
+      };
+    }
+
+    if (action === 'peer-vault-paste-clipboard') {
+      const clip = req?.clipboardPayload || (typeof readClipboardPayload === 'function' ? await readClipboardPayload() : null);
+      const storedItems = [];
+      const failed = [];
+      try {
+        if (clip && clip.kind === 'files' && Array.isArray(clip.paths) && clip.paths.length > 0) {
+          const filesRes = await sharePathsToVault(clip.paths);
+          if (Array.isArray(filesRes.items)) storedItems.push(...filesRes.items);
+          if (Array.isArray(filesRes.failed)) failed.push(...filesRes.failed);
+        } else if (clip && clip.kind === 'image-file' && clip.path) {
+          const imgRes = await sharePathsToVault([clip.path], {
+            moveManaged: true,
+            displayNames: [clip.displayName || 'clipboard-image.png'],
+          });
+          if (Array.isArray(imgRes.items)) storedItems.push(...imgRes.items);
+          if (Array.isArray(imgRes.failed)) failed.push(...imgRes.failed);
+        } else if (clip && clip.kind === 'text') {
+          const media = extractClipboardPayloadMedia(clip.html, clip.text);
+          if (media.url || media.videoUrl || media.imageUrl || media.imageDataUrl || media.text) {
+            const dataRes = await peerSync.saveDataToVault(media);
+            if (dataRes?.ok && dataRes.item) storedItems.push(dataRes.item);
+            else failed.push({ error: dataRes?.error || 'save_data_failed' });
+          }
+        }
+      } finally {
+        if (clip && clip.kind === 'image-file' && clip.path && basename(String(clip.path)).startsWith('fairy-clip-')) {
+          try { unlinkSync(clip.path); } catch {}
+        }
+      }
+
+      if (typeof pushState === 'function') pushState();
+      if (!storedItems.length) {
+        return {
+          ok: false,
+          kind: 'peer-vault-paste-clipboard',
+          empty: !failed.length,
+          items: [],
+          failed,
+          peerSync: peerSync.getStatusSnapshot(),
+          mood: failed.length ? 'alert' : 'neutral',
+          quip: failed.length
+            ? `Chưa dán được từ Clipboard (${failed[0]?.error || 'lỗi'}).`
+            : 'Clipboard hiện đang trống, chưa có tệp, ảnh hay liên kết để dán vào Kho Dữ Liệu H.D.D.',
+          chip: failed.length ? 'LỖI DÁN' : 'CLIP TRỐNG',
+        };
+      }
+      const { first, extraCount, noun } = formatVaultStoreOutcome(storedItems, '📋 +DÁN');
+      return {
+        ok: true,
+        kind: 'peer-vault-paste-clipboard',
+        items: storedItems,
+        count: storedItems.length,
+        failed,
+        peerSync: peerSync.getStatusSnapshot(),
+        mood: 'smug',
+        quip: `— Ting~ Đã dán ${noun} ${first.name}${extraCount} vào Kho Dữ Liệu H.D.D.`,
+        chip: '📋 +DÁN KHO',
       };
     }
 

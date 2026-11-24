@@ -173,6 +173,113 @@ async function openPathNativeElectron(targetPath) {
   }
 }
 
+function parseClipboardJsonStdoutElectron(stdout) {
+  const lines = String(stdout || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].startsWith('{')) {
+      try {
+        return JSON.parse(lines[i]);
+      } catch {
+        // Continue.
+      }
+    }
+  }
+  return null;
+}
+
+function readClipboardFileDropListElectron() {
+  return new Promise((resolve) => {
+    if (IS_WIN) {
+      const psScript = [
+        '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+        'Add-Type -AssemblyName System.Windows.Forms',
+        'if ([System.Windows.Forms.Clipboard]::ContainsFileDropList()) {',
+        '  $files = @([System.Windows.Forms.Clipboard]::GetFileDropList() | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 8)',
+        '  if ($files.Count -gt 0) { @{ paths = @($files) } | ConvertTo-Json -Compress; return }',
+        '}',
+        '@{ paths = @() } | ConvertTo-Json -Compress',
+      ].join('; ');
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-STA', '-Command', psScript],
+        { encoding: 'utf8', timeout: 3500, windowsHide: true },
+        (err, stdout) => {
+          if (err) {
+            resolve([]);
+            return;
+          }
+          const parsed = parseClipboardJsonStdoutElectron(stdout);
+          resolve(Array.isArray(parsed?.paths) ? parsed.paths : []);
+        }
+      );
+      return;
+    }
+    if (IS_MAC) {
+      const jxa = [
+        'ObjC.import("AppKit");',
+        'ObjC.import("Foundation");',
+        'const pb = $.NSPasteboard.generalPasteboard;',
+        'const fm = $.NSFileManager.defaultManager;',
+        'const paths = [];',
+        'try {',
+        '  const urls = pb.readObjectsForClassesOptions($([$.NSURL]), $({ NSPasteboardURLReadingFileURLsOnlyKey: true }));',
+        '  if (urls && urls.count > 0) {',
+        '    const n = Math.min(8, Number(urls.count));',
+        '    for (let i = 0; i < n; i++) {',
+        '      const u = urls.objectAtIndex(i);',
+        '      const p = u && u.path ? ObjC.unwrap(u.path) : "";',
+        '      if (p) {',
+        '        const isDir = Ref();',
+        '        if (fm.fileExistsAtPathIsDirectory(p, isDir) && !isDir[0]) paths.push(String(p));',
+        '      }',
+        '    }',
+        '  }',
+        '} catch {}',
+        'JSON.stringify({ paths });',
+      ].join('\n');
+      execFile('osascript', ['-l', 'JavaScript', '-e', jxa], { encoding: 'utf8', timeout: 3500 }, (err, stdout) => {
+        if (err) {
+          resolve([]);
+          return;
+        }
+        const parsed = parseClipboardJsonStdoutElectron(stdout);
+        resolve(Array.isArray(parsed?.paths) ? parsed.paths : []);
+      });
+      return;
+    }
+    resolve([]);
+  });
+}
+
+async function readClipboardPayloadElectron() {
+  try {
+    const filePaths = await readClipboardFileDropListElectron();
+    if (filePaths.length > 0) {
+      return { kind: 'files', paths: filePaths };
+    }
+    const img = clipboard.readImage();
+    if (img && !img.isEmpty()) {
+      const pngBuf = img.toPNG();
+      if (pngBuf && pngBuf.length > 0) {
+        const tmp = join(tmpdir(), `fairy-clip-${Date.now()}.png`);
+        writeFileSync(tmp, pngBuf);
+        return { kind: 'image-file', path: tmp, displayName: `screenshot-${Date.now()}.png` };
+      }
+    }
+    const text = clipboard.readText() || '';
+    const html = clipboard.readHTML() || '';
+    if (text || html) {
+      return { kind: 'text', text, html };
+    }
+  } catch {
+    // Ignore clipboard read error.
+  }
+  return { kind: 'empty' };
+}
+
 async function pickLocalFilesElectron() {
   try {
     const res = await dialog.showOpenDialog(mainWin && !mainWin.isDestroyed() ? mainWin : undefined, {
@@ -229,6 +336,7 @@ const handlePeerAction = createPeerActionHandler({
   pushState: () => pushStateToRenderer(),
   createPeerPairToken,
   pickLocalFiles: pickLocalFilesElectron,
+  readClipboardPayload: readClipboardPayloadElectron,
   openPathNative: openPathNativeElectron,
   openExternalNative: (u) => shell.openExternal(u),
 });
@@ -1911,7 +2019,7 @@ function createTray() {
   const shortcutHint = IS_MAC ? 'Cmd/Option+Shift+F' : 'Alt+Shift+F';
   const instantHint = IS_MAC ? 'Cmd/Option+Shift+A' : 'Alt+Shift+A';
   const readClipHint = IS_MAC ? 'Cmd/Option+Shift+R' : 'Alt+Shift+R';
-  const recallHint = IS_MAC ? 'Option+Shift+G' : 'Alt+Shift+G';
+  const recallHint = IS_MAC ? 'Option+G' : 'Alt+G';
   const contextMenu = Menu.buildFromTemplate([
     { label: `🧲 Gọi nhanh Fairy về máy này (${recallHint})`, click: () => sendCmd('peer-recall') },
     { label: '▶ Phát lại Boot + Âm thanh', click: () => sendCmd('replay-boot') },
@@ -3480,8 +3588,8 @@ app.whenReady().then(async () => {
     const extraHotkeys = [
       ['Alt+Shift+A', openInstant],
       ['Alt+Shift+R', readClipNow],
+      ['Alt+G', () => dispatchControlCommand('peer-recall')],
       ['Alt+Shift+G', () => dispatchControlCommand('peer-recall')],
-      ['CommandOrControl+Alt+Shift+J', () => dispatchControlCommand('peer-recall')],
       ...(IS_MAC ? [
         ['CommandOrControl+Option+A', openInstant],
         ['CommandOrControl+Option+R', readClipNow],

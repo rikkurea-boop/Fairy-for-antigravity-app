@@ -606,7 +606,10 @@ async fn quit_app(app: AppHandle, state: tauri::State<'_, AppState>) -> Result<(
 }
 
 fn setup_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let i_recall = MenuItem::with_id(app, "peer-recall", "🧲 Gọi nhanh Fairy về máy này (Alt+Shift+G)", true, None::<&str>)?;
+    #[cfg(target_os = "macos")]
+    let i_recall = MenuItem::with_id(app, "peer-recall", "🧲 Gọi nhanh Fairy về máy này (Option+G)", true, None::<&str>)?;
+    #[cfg(not(target_os = "macos"))]
+    let i_recall = MenuItem::with_id(app, "peer-recall", "🧲 Gọi nhanh Fairy về máy này (Alt+G)", true, None::<&str>)?;
     let i_boot = MenuItem::with_id(app, "replay-boot", "▶ Phát lại Boot + Âm thanh", true, None::<&str>)?;
     let i_greet = MenuItem::with_id(app, "replay-greet", "◈ Hiện lời chào H.D.D", true, None::<&str>)?;
     let i_persona = MenuItem::with_id(app, "switch-persona", "🎭 Đổi AI: Fairy ↔ Youkai", true, None::<&str>)?;
@@ -696,17 +699,8 @@ fn setup_shortcuts(app: &AppHandle) {
     let sc_ctrl_f = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyF);
     let sc_alt_a = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyA);
     let sc_alt_r = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyR);
-    let sc_alt_g = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyG);
-    #[cfg(target_os = "macos")]
-    let sc_ctrl_alt_j = Shortcut::new(
-        Some(Modifiers::SUPER | Modifiers::ALT | Modifiers::SHIFT),
-        Code::KeyJ,
-    );
-    #[cfg(not(target_os = "macos"))]
-    let sc_ctrl_alt_j = Shortcut::new(
-        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
-        Code::KeyJ,
-    );
+    let sc_alt_g_2key = Shortcut::new(Some(Modifiers::ALT), Code::KeyG);
+    let sc_alt_g_shift = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::KeyG);
 
     let plugin = tauri_plugin_global_shortcut::Builder::new()
         .with_handler(move |app_handle, shortcut, event| {
@@ -719,7 +713,7 @@ fn setup_shortcuts(app: &AppHandle) {
                 dispatch_control_command(app_handle, "open-instant");
             } else if *shortcut == sc_alt_r {
                 dispatch_control_command(app_handle, "read-clipboard");
-            } else if *shortcut == sc_alt_g || *shortcut == sc_ctrl_alt_j {
+            } else if *shortcut == sc_alt_g_2key || *shortcut == sc_alt_g_shift {
                 dispatch_control_command(app_handle, "peer-recall");
             }
         })
@@ -731,8 +725,8 @@ fn setup_shortcuts(app: &AppHandle) {
         let _ = gs.register(sc_ctrl_f);
         let _ = gs.register(sc_alt_a);
         let _ = gs.register(sc_alt_r);
-        let _ = gs.register(sc_alt_g);
-        let _ = gs.register(sc_ctrl_alt_j);
+        let _ = gs.register(sc_alt_g_2key);
+        let _ = gs.register(sc_alt_g_shift);
     }
 }
 

@@ -725,16 +725,49 @@
   let lastWindowLayout = { x: 0, y: 0, width: displayBounds.width, height: displayBounds.height, coreX: 130, coreY: 130, flip: false, side: 'right', fullscreen: true };
   let lastFocusable = null;
   let chatInputActive = false;
+  let corePasteFocusActive = false;
+  let corePasteFocusTimer = null;
 
-  function syncWindowFocusability() {
+  function syncWindowFocusability(forceFocus = false) {
     if (!window.fairyDesktop || !window.fairyDesktop.setFocusable) return;
     const needKeyboard =
       !settingsModal.classList.contains('hidden') ||
-      (!bubbleEl.classList.contains('hidden') && (bubbleEl.dataset.mode === 'hybrid' || chatInputActive));
-    if (needKeyboard === lastFocusable) return;
+      corePasteFocusActive ||
+      (!bubbleEl.classList.contains('hidden') && (bubbleEl.dataset.mode === 'hybrid' || bubbleEl.dataset.mode === 'usage' || chatInputActive));
+    if (needKeyboard === lastFocusable) {
+      if (forceFocus && needKeyboard) {
+        window.fairyDesktop.setFocusable(true);
+      }
+      return;
+    }
     lastFocusable = needKeyboard;
     window.fairyDesktop.setFocusable(needKeyboard);
   }
+
+  function disarmCorePasteFocus() {
+    clearTimeout(corePasteFocusTimer);
+    corePasteFocusTimer = null;
+    if (!corePasteFocusActive) return;
+    corePasteFocusActive = false;
+    syncWindowFocusability();
+  }
+
+  function armCorePasteFocus(durationMs = 15000) {
+    if (phase !== 'dock') return;
+    clearTimeout(corePasteFocusTimer);
+    corePasteFocusActive = true;
+    syncWindowFocusability(true);
+    try { window.focus(); } catch {}
+    corePasteFocusTimer = setTimeout(() => {
+      corePasteFocusTimer = null;
+      corePasteFocusActive = false;
+      syncWindowFocusability();
+    }, durationMs);
+  }
+
+  window.addEventListener('blur', () => {
+    disarmCorePasteFocus();
+  });
 
   // ---------- Dual Glitch System (`threads` + `blocks`) & Flicker ----------
   const randomBetween = (min, max) => min + Math.random() * (max - min);
@@ -1139,7 +1172,7 @@
         ? ((bubbleEl.dataset.speaker || activePersona) === 'youkai' ? 'bottom' : 'top')
         : (typeof forcedSideOrFlip === 'boolean'
             ? (forcedSideOrFlip ? 'left' : 'right')
-            : ((rightEdgeCx + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 336) > areaW - 12) ? 'left' : 'right'));
+            : ((rightEdgeCx + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 304) > areaW - 12) ? 'left' : 'right'));
 
     if (side === 'top' || side === 'bottom') {
       const W = Math.max(240, bubbleEl.offsetWidth || 288);
@@ -1159,7 +1192,7 @@
       bubbleEl.dataset.side = side;
     } else {
       bubbleEl.style.removeProperty('--tail-x');
-      const W = Math.max(268, bubbleEl.offsetWidth || 336);
+      const W = Math.max(268, bubbleEl.offsetWidth || 304);
       const H = Math.max(80, bubbleEl.offsetHeight || 190);
       const gap = 16;
       const margin = 12;
@@ -1267,7 +1300,7 @@
         const canBottom = (localY + halfEye + vGap + bubbleH + edgePad) <= displayBounds.height;
         side = preferTop ? (canTop || !canBottom ? 'top' : 'bottom') : (canBottom || !canTop ? 'bottom' : 'top');
       } else {
-        flip = (rightLocalX + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 336) + 12) > displayBounds.width;
+        flip = (rightLocalX + halfEye + 16 + Math.max(268, bubbleEl.offsetWidth || 304) + 12) > displayBounds.width;
         side = flip ? 'left' : 'right';
       }
       lastWindowLayout = {
@@ -1326,7 +1359,7 @@
       rawWinX = desiredLeft;
       rawWinY = desiredTop;
     } else if (bubbleOpen) {
-      const bubbleW = Math.max(268, bubbleEl.offsetWidth || 336);
+      const bubbleW = Math.max(268, bubbleEl.offsetWidth || 304);
       const bubbleH = Math.max(120, bubbleEl.offsetHeight || 240);
       const gap = 16;
       const bubbleEdgePad = 24;
@@ -1448,10 +1481,9 @@
     const speaker = (opts?.speaker === 'fairy' || opts?.speaker === 'youkai') ? opts.speaker : activePersona;
     bubbleEl.dataset.speaker = speaker;
     const isDialogue = mode === 'toast' || mode === 'turn';
-    $('bubble-head').textContent =
-      (mode === 'hybrid' || mode === 'usage')
-        ? 'H.D.D'
-        : (opts?.headTitle || (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY'));
+    if ($('bubble-head')) {
+      $('bubble-head').textContent = opts?.headTitle || (speaker === 'youkai' ? 'YOUKAI' : 'FAIRY');
+    }
     if (customQuip) {
       const cleanedQuip = isDialogue ? String(customQuip).replace(/^[—–-]\s*/, '') : String(customQuip);
       $('b-quip').textContent = cleanedQuip;
@@ -1473,9 +1505,10 @@
     }
   }
 
-  function closeBubble() {
+  function closeBubble(opts = {}) {
     clearTimeout(turnBubbleTimer);
     chatInputActive = false;
+    if (opts && opts.disarmPasteFocus) disarmCorePasteFocus();
     bubbleEl.classList.add('hidden');
     syncWindowLayout();
     if (phase === 'dock') setIgnoreMouse(true);
@@ -4505,6 +4538,7 @@
     }
 
     if (action === 'focus-chat') {
+      disarmCorePasteFocus();
       if (window.fairyDesktop && window.fairyDesktop.triggerVoice) {
         const res = await window.fairyDesktop.triggerVoice({ mode: 'focus-chat' });
         if (res && res.ok) {
@@ -4517,6 +4551,7 @@
     }
 
     // Voice Mode / Win+H toggle
+    disarmCorePasteFocus();
     const nextTalk = !talkingActive;
     const isWinVoice = action === 'win-voice';
     setTalkingState(nextTalk);
@@ -4927,6 +4962,7 @@
       writePref(KEYS.pos, customPos);
       syncWindowLayout();
     } else if (!holdUnlocked) {
+      armCorePasteFocus(15000);
       const now = performance.now();
       if (source === 'partner') {
         if (now - partnerLastClickAt <= DBL_CLICK_MS) {
@@ -5220,6 +5256,105 @@
     renderVaultUI();
     return lastRes;
   }
+
+  let lastVaultPasteAt = 0;
+  let vaultPasteInFlight = false;
+  let pendingKeydownPasteTimer = null;
+
+  function isEditableClipboardTarget(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+  }
+
+  async function pasteClipboardIntoVault(dtFromDom = null, chipFn = showCoreChip) {
+    const now = Date.now();
+    if (vaultPasteInFlight || now - lastVaultPasteAt < 350) return null;
+    lastVaultPasteAt = now;
+    vaultPasteInFlight = true;
+    try {
+      let res = await runButlerUiAction(
+        { action: 'peer-vault-paste-clipboard' },
+        { openToastIfClosed: false }
+      );
+      if ((!res || !res.ok) && dtFromDom) {
+        const extracted = extractDroppedTransfer(dtFromDom);
+        if (
+          extracted.files.length > 0 ||
+          extracted.imageDataUrl ||
+          extracted.imageUrl ||
+          extracted.videoUrl ||
+          extracted.url ||
+          extracted.text
+        ) {
+          res = await storeDropToVault(dtFromDom, chipFn);
+        }
+      }
+      if (res && res.ok) {
+        vaultDrawerOpen = true;
+        if (bubbleEl.classList.contains('hidden') || isVerticalBubbleMode()) {
+          openBubble('usage', res.quip || '— Ting~ Đã dán dữ liệu vào Kho Dữ Liệu H.D.D.');
+        } else {
+          if ($('b-quip') && res.quip) $('b-quip').textContent = res.quip;
+          renderBubble();
+        }
+        renderVaultUI();
+        syncWindowLayout();
+        if (chipFn) chipFn(res.chip || '📋 +DÁN KHO', 2400);
+        return res;
+      }
+      if (chipFn) chipFn(res?.chip || 'CLIP TRỐNG', 1800);
+      presentButlerResult(
+        res || {
+          mood: 'neutral',
+          quip: 'Clipboard hiện đang trống, chưa có ảnh, tệp hay liên kết để dán vào Kho Dữ Liệu H.D.D.',
+        },
+        { openToastIfClosed: true, durationMs: 4200 }
+      );
+      return res;
+    } finally {
+      vaultPasteInFlight = false;
+    }
+  }
+
+  bubbleEl.addEventListener('pointerdown', (e) => {
+    if (phase !== 'dock' || e.target.closest('#btn-close-bubble')) return;
+    armCorePasteFocus(15000);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (phase !== 'dock') return;
+    const isPasteKey =
+      (e.ctrlKey || e.metaKey) &&
+      !e.altKey &&
+      (e.code === 'KeyV' || String(e.key || '').toLowerCase() === 'v');
+    if (!isPasteKey) return;
+    if (isEditableClipboardTarget(document.activeElement)) return;
+    if (!settingsModal.classList.contains('hidden')) return;
+    clearTimeout(pendingKeydownPasteTimer);
+    pendingKeydownPasteTimer = setTimeout(() => {
+      pendingKeydownPasteTimer = null;
+      pasteClipboardIntoVault(null, showCoreChip);
+    }, 45);
+  });
+
+  document.addEventListener('paste', (e) => {
+    if (phase !== 'dock') return;
+    clearTimeout(pendingKeydownPasteTimer);
+    pendingKeydownPasteTimer = null;
+    if (isEditableClipboardTarget(document.activeElement)) {
+      const hasFiles = Boolean(e.clipboardData && e.clipboardData.files && e.clipboardData.files.length > 0);
+      if (!hasFiles) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pasteClipboardIntoVault(e.clipboardData, showCoreChip);
+      return;
+    }
+    if (!settingsModal.classList.contains('hidden')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pasteClipboardIntoVault(e.clipboardData || null, showCoreChip);
+  });
 
   function bindEyeDropZone(targetEl, getPersonaFn, chipFn) {
     if (!targetEl) return;
@@ -5746,7 +5881,7 @@
     if (!items.length) {
       const empty = document.createElement('div');
       empty.className = 'fz3-vault-empty';
-      empty.textContent = 'Kho trống · Kéo link/ảnh/video/tệp vào nửa TRÁI mắt Fairy hoặc vào đây';
+      empty.textContent = 'Kho trống · Kéo thả hoặc bấm Fairy rồi Ctrl+V / Cmd+V để dán';
       containerEl.appendChild(empty);
       return;
     }
@@ -6158,7 +6293,7 @@
 
   $('btn-close-bubble').addEventListener('click', () => {
     delete bubbleEl.dataset.richLock;
-    closeBubble();
+    closeBubble({ disarmPasteFocus: true });
   });
   if ($('btn-expand-bubble')) {
     $('btn-expand-bubble').addEventListener('click', () => {
@@ -6303,7 +6438,7 @@
       await runButlerUiAction({ action: 'duo-banter', speak: true }, { openToastIfClosed: true, durationMs: 12000 });
     });
   }
-  $('btn-b-settings').addEventListener('click', openSettings);
+  if ($('btn-b-settings')) $('btn-b-settings').addEventListener('click', openSettings);
   $('btn-close-settings').addEventListener('click', closeSettings);
   document.querySelectorAll('[data-set-tab]').forEach((btn) => {
     btn.addEventListener('click', () => setSettingsTab(btn.dataset.setTab));
@@ -6719,6 +6854,11 @@
     if (res?.chip) showCoreChip(res.chip, 2400);
   };
   if ($('btn-vault-pick')) $('btn-vault-pick').addEventListener('click', triggerVaultPick);
+  if ($('btn-vault-paste')) {
+    $('btn-vault-paste').addEventListener('click', () => {
+      pasteClipboardIntoVault(null, showCoreChip);
+    });
+  }
   if ($('btn-peer-vault-pick')) $('btn-peer-vault-pick').addEventListener('click', triggerVaultPick);
   if ($('btn-vault-open-dl')) {
     $('btn-vault-open-dl').addEventListener('click', () => {
