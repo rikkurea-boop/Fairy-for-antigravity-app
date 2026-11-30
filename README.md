@@ -6,15 +6,29 @@
 
 > **Nguồn gốc:** Đây là dự án độc lập. Ý tưởng skin Fairy ban đầu tham khảo [`AssassinVIX/fairy-zzz-plugin`](https://github.com/AssassinVIX/fairy-zzz-plugin). Hình dạng mắt tham khảo [`Chengzhibense/Fairy-DSH`](https://github.com/Chengzhibense/Fairy-DSH). Xem mục [Bản quyền](#bản-quyền--ghi-nhận).
 
-![Khởi động H.D.D](screenshots/01-boot.gif)
-![Chào đầu phiên H.D.D](screenshots/02-greet.png)
+## Hình ảnh
 
-| 8 biểu cảm mắt | Bảng cài đặt |
+### Fairy III · H.D.D
+
+![Fairy - Khởi động](screenshots/fairy-boot.gif)
+
+| Chào đầu phiên | Cài đặt |
 | --- | --- |
-| ![Biểu cảm mắt](screenshots/03-eye-states.png) | ![Cài đặt](screenshots/04-settings.png) |
+| ![Fairy - Chào](screenshots/fairy-greet.png) | ![Fairy - Cài đặt](screenshots/fairy-settings.png) |
+
+![Fairy - 8 biểu cảm mắt](screenshots/fairy-eye-states.png)
+
+### YoKai · Youkai Override System
+
+![YoKai - Khởi động](screenshots/youkai-boot.gif)
+
+| Chào đầu phiên | Cài đặt |
+| --- | --- |
+| ![YoKai - Chào](screenshots/youkai-greet.png) | ![YoKai - Cài đặt](screenshots/youkai-settings.png) |
+
+![YoKai - 8 biểu cảm mắt](screenshots/youkai-eye-states.png)
 
 ---
-
 ## Kiến trúc
 
 ```mermaid
