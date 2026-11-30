@@ -16,7 +16,7 @@
 | --- | --- |
 | ![Fairy - Chào](screenshots/fairy-greet.png) | ![Fairy - Cài đặt](screenshots/fairy-settings.png) |
 
-![Fairy - 8 biểu cảm mắt](screenshots/fairy-eye-states.png)
+![Fairy - 8 biểu cảm mắt (GIF lặp)](screenshots/fairy-eye-states.gif)
 
 ### YoKai · Youkai Override System
 
@@ -26,7 +26,7 @@
 | --- | --- |
 | ![YoKai - Chào](screenshots/youkai-greet.png) | ![YoKai - Cài đặt](screenshots/youkai-settings.png) |
 
-![YoKai - 8 biểu cảm mắt](screenshots/youkai-eye-states.png)
+![YoKai - 8 biểu cảm mắt (GIF lặp)](screenshots/youkai-eye-states.gif)
 
 ---
 ## Kiến trúc
